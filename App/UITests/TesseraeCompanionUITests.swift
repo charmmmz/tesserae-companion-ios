@@ -235,8 +235,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 4))
         XCTAssertLessThan(brand.frame.width, welcomeLogo.width)
         XCTAssertLessThan(brand.frame.midY, welcomeLogo.midY)
-        XCTAssertTrue(app.staticTexts["Find nearby displays over Bluetooth to set them up or service them."].exists)
-        XCTAssertFalse(app.staticTexts["Refresh Button"].exists)
+        assertNearbyEmptyLayout(in: app)
         readabilityAttachment(app, "Nearby devices page")
         page.buttons.firstMatch.tap()
         XCTAssertTrue(nearby.isHittable)
@@ -245,6 +244,75 @@ final class TesseraeCompanionUITests: XCTestCase {
             return abs(frame.width - welcomeLogo.width) <= 1 && abs(frame.midY - welcomeLogo.midY) <= 1
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [restoredLogo], timeout: 3), .completed)
+    }
+
+    func testNearbyLayoutsMatchFromWelcomeAndSettings() throws {
+        let app = try makeFixtureApp()
+        app.launchEnvironment["TESSERAE_UI_TEST_COLOR_SCHEME"] = "dark"
+        app.launch()
+
+        let nearby = app.onboardingShortcut("onboarding-nearby-devices")
+        XCTAssertTrue(nearby.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !nearby.isHittable { app.swipeUp() }
+        nearby.tap()
+        let welcomePage = app.navigationBars["Nearby Devices"]
+        XCTAssertTrue(welcomePage.waitForExistence(timeout: 5))
+        assertNearbyEmptyLayout(in: app)
+        let welcomeLogo = app.images["onboarding-brand"].frame
+        readabilityAttachment(app, "Nearby devices from welcome")
+        welcomePage.buttons.firstMatch.tap()
+
+        connectUsingPrefilledFixtureAddress(in: app)
+        let settings = app.buttons["root-settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        let settingsPage = app.navigationBars["Settings"]
+        XCTAssertTrue(settingsPage.waitForExistence(timeout: 5))
+        app.buttons["Nearby Setup & Maintenance"].tap()
+        let nearbyPage = app.navigationBars["Nearby Displays"]
+        XCTAssertTrue(nearbyPage.waitForExistence(timeout: 5))
+        assertNearbyEmptyLayout(in: app)
+
+        let settingsLogo = app.images["nearby-brand"]
+        XCTAssertTrue(settingsLogo.exists)
+        XCTAssertEqual(settingsLogo.frame.width, welcomeLogo.width, accuracy: 1)
+        XCTAssertEqual(settingsLogo.frame.midX, welcomeLogo.midX, accuracy: 1)
+        readabilityAttachment(app, "Nearby displays from settings")
+        nearbyPage.buttons.firstMatch.tap()
+        XCTAssertTrue(settingsPage.waitForExistence(timeout: 5))
+    }
+
+    private func assertNearbyEmptyLayout(in app: XCUIApplication) {
+        let empty = app.staticTexts["No displays found"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 4))
+        let content = app.scrollViews["nearby-displays-content"]
+        let maintenance = app.buttons["nearby-maintenance-guide"]
+        let networks = app.buttons["nearby-known-networks"]
+        XCTAssertTrue(maintenance.isHittable)
+        XCTAssertTrue(networks.isHittable)
+        XCTAssertGreaterThan(empty.frame.midY, content.frame.minY + content.frame.height * 0.25)
+        XCTAssertLessThan(empty.frame.midY, content.frame.minY + content.frame.height * 0.7)
+        XCTAssertGreaterThan(maintenance.frame.minY, content.frame.minY + content.frame.height * 0.7)
+        XCTAssertGreaterThanOrEqual(maintenance.frame.height.rounded(), 44)
+        XCTAssertGreaterThanOrEqual(networks.frame.height.rounded(), 44)
+        XCTAssertFalse(app.staticTexts["Find nearby displays over Bluetooth to set them up or service them."].exists)
+
+        let hold = app.staticTexts["Hold Refresh for 3 s or PicPak for 10 s."]
+        let release = app.staticTexts["Release before 20 s."]
+        XCTAssertFalse(hold.exists)
+        XCTAssertFalse(release.exists)
+        maintenance.tap()
+        XCTAssertTrue(hold.waitForExistence(timeout: 3))
+        XCTAssertTrue(release.exists)
+        maintenance.tap()
+        XCTAssertTrue(hold.waitForNonExistence(timeout: 3))
+
+        let noNetworks = app.staticTexts["No known networks"]
+        XCTAssertFalse(noNetworks.exists)
+        networks.tap()
+        XCTAssertTrue(noNetworks.waitForExistence(timeout: 3))
+        networks.tap()
+        XCTAssertTrue(noNetworks.waitForNonExistence(timeout: 3))
     }
 
     func testPicPakMaintenanceShowsRefreshSpeedsAndConfirmsSelection() {
@@ -3193,7 +3261,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["gallery-add-photos"].exists)
     }
 
-    private func launchFixtureConnectedApp() throws -> XCUIApplication {
+    private func makeFixtureApp() throws -> XCUIApplication {
         let baseURL = "http://127.0.0.1:18765"
         guard
             let probeURL = URL(string: "\(baseURL)/api/app/v1"),
@@ -3206,6 +3274,11 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.launchEnvironment["TESSERAE_SERVER_URL"] = baseURL
         app.launchEnvironment["TESSERAE_PAIRING_CODE"] = "482193"
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        return app
+    }
+
+    private func launchFixtureConnectedApp() throws -> XCUIApplication {
+        let app = try makeFixtureApp()
         app.launch()
 
         connectUsingPrefilledFixtureAddress(in: app)

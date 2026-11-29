@@ -524,18 +524,45 @@ final class ConnectionHost {
         })
     }
 
-    func createCloudDevicePairing(mac: String, context: CloudPresentationContext) async throws -> String {
-        guard cloudPresentationContext == context, let cloud, !isSwitching, !isSigningIn,
-              !cloud.needsSignIn, !cloud.isRestricted,
-              let account = cloud.snapshot?.account, account.role == "owner",
-              account.auth.scopes.contains(CloudTokenResponse.devicePairingScope) else {
+    func createSavedFirmwareDevicePairing(for id: ConnectionID, instance: TesseraeInstance) async throws -> String {
+        guard let runtime, !isSwitching, !isSigningIn,
+              let snapshot = try await runtime.stateStore.load(for: id),
+              snapshot.activeInstance.baseURL == instance.baseURL,
+              let fence = snapshot.connectionFence else {
             throw NearbyDeviceSetupError.serverConnectionChanged
         }
-        let code = try await cloud.client.createDevicePairing(mac: mac)
-        guard cloudPresentationContext == context, !isSwitching, !isSigningIn else {
+        let client = try runtime.client(for: snapshot)
+        let pairing = try await client.createFirmwareDevicePairing(instance: snapshot.activeInstance)
+        try await runtime.sessions.validate(fence)
+        return pairing.code
+    }
+
+    func createCloudDevicePairing(for id: ConnectionID, info: BLESetupDeviceInfo) async throws -> String {
+        guard let runtime, !isSwitching, !isSigningIn, let mac = info.hardwareMAC else {
             throw NearbyDeviceSetupError.serverConnectionChanged
         }
-        return code
+        let client = try await CloudReadClient(transport: runtime.cloudTransport(for: id))
+        guard info.cloudPairingURL == client.issuer else {
+            throw NearbyDeviceSetupError.serverConnectionChanged
+        }
+        let workspace = try await client.bootstrap()
+        guard workspace.account.role == "owner",
+              workspace.account.auth.scopes.contains(CloudTokenResponse.devicePairingScope) else {
+            throw NearbyDeviceSetupError.cloudPairingNotAuthorized
+        }
+        if workspace.devices.contains(where: { $0.id == info.id }) {
+            throw NearbyDeviceSetupError.cloudAlreadyRegistered
+        }
+        do {
+            if try await client.lookupDisplay(mac: mac) != nil {
+                throw NearbyDeviceSetupError.cloudAlreadyRegistered
+            }
+        } catch CloudReadError.notFound {
+            // Older Cloud deployments lack hardware lookup. The bootstrap ID
+            // check above and Cloud's registration check still apply.
+        }
+        try Task.checkCancellation()
+        return try await client.createDevicePairing(mac: mac)
     }
 
     func cloudSendPreferences(context: CloudPresentationContext) async throws -> CompanionSendPreferences? {

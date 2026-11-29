@@ -14,6 +14,12 @@ struct NearbyDeviceSetupView: View {
         case complete
     }
 
+    private enum ServerTarget: Hashable {
+        case connectedSelfHosted
+        case saved(ConnectionID)
+        case manual
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppModel.self) private var model
@@ -36,11 +42,10 @@ struct NearbyDeviceSetupView: View {
     @State private var recentEventsExpanded = false
     @State private var selectedDetent: PresentationDetent = .height(360)
     @State private var changingServer = false
-    @State private var cloudContext: CloudPresentationContext?
     @State private var useDisplayWiFi = false
     @State private var isLoadingPassword = false
     @State private var passwordLoad: Task<Void, Never>?
-    @State private var useConnectedServer = true
+    @State private var serverTarget: ServerTarget = .manual
     @State private var serverAddress = ""
     @State private var serverPairingCode = ""
 
@@ -94,7 +99,6 @@ struct NearbyDeviceSetupView: View {
                             if device.mode == .maintenance && (screen == .wifi || screen == .server) {
                                 Button("Cancel", systemImage: "xmark") {
                                     changingServer = false
-                                    cloudContext = nil
                                     serverPairingCode = ""
                                     screen = .maintenance
                                 }
@@ -156,14 +160,14 @@ struct NearbyDeviceSetupView: View {
         .onChange(of: nearby.connectionState) { _, state in
             switch state {
             case .ready:
-                if cloudContext == nil {
+                if cloudTarget == nil {
                     screen = device.mode == .maintenance ? .maintenance : .wifi
                 }
             case .configured:
                 isSubmitting = false
                 serverPairingCode = ""
                 rememberConfiguredNetwork()
-                if let cloudContext, cloudContext == host.cloudPresentationContext, let cloud = host.cloud {
+                if let cloudTarget, let cloud = host.cloud, cloudTarget.id == cloud.fence.connectionID {
                     Task { await cloud.refresh() }
                 }
             case .performingMaintenanceAction:
@@ -175,7 +179,6 @@ struct NearbyDeviceSetupView: View {
             case .failed(let message):
                 isSubmitting = false
                 screen = .authentication
-                cloudContext = nil
                 localError = message
             default:
                 break
@@ -190,17 +193,9 @@ struct NearbyDeviceSetupView: View {
             }
         }
         .onChange(of: nearby.cloudPairingError) { _, message in
-            guard let message, cloudContext != nil else { return }
+            guard let message, cloudTarget != nil else { return }
             isSubmitting = false
             localError = message
-        }
-        .onChange(of: host.cloudPresentationContext) { _, context in
-            guard let cloudContext, context != cloudContext else { return }
-            self.cloudContext = nil
-            isSubmitting = false
-            nearby.disconnect()
-            screen = .authentication
-            localError = NearbyDeviceSetupError.serverConnectionChanged.localizedDescription
         }
         .task {
             do { try await setupNetworks.load(aliases: host.setupNetworkAliases) }
@@ -351,14 +346,16 @@ struct NearbyDeviceSetupView: View {
 
             if changingServer {
                 Section("New Server") {
-                    Text(targetServerURL?.absoluteString ?? "")
+                    Text(cloudTarget?.name ?? targetServerURL?.absoluteString ?? "")
                         .font(.callout)
                         .textSelection(.enabled)
-                    Button("Edit Server") { screen = .server }
+                    if !isPicPakMaintenance {
+                        Button("Edit Server") { screen = .server }
+                    }
                 }
             }
 
-            if cloudContext != nil, let ssid = nearby.diagnostics?.ssid {
+            if cloudTarget != nil, let ssid = nearby.diagnostics?.ssid {
                 Section {
                     Toggle("Use Display’s Wi-Fi", isOn: $useDisplayWiFi)
                         .onChange(of: useDisplayWiFi) { _, useSaved in
@@ -470,11 +467,11 @@ struct NearbyDeviceSetupView: View {
                 Button(configurationButtonTitle) { submitConfiguration() }
                     .disabled(
                         isSubmitting || (!useDisplayWiFi && (chosenSSID.isEmpty || isLoadingPassword))
-                            || (cloudContext != nil && !useDisplayWiFi && requiresWiFiPassword && password.isEmpty)
-                        || (changingServer && !canContinueServerChange)
+                            || (cloudTarget != nil && !useDisplayWiFi && requiresWiFiPassword && password.isEmpty)
+                            || (changingServer && !canContinueServerChange)
                     )
             } footer: {
-                if cloudContext != nil {
+                if cloudTarget != nil {
                     Text(nearby.statusMessage ?? String(localized: "The display connects to Wi-Fi, then registers with Tesserae Cloud."))
                 } else {
                     Text(isPicPakMaintenance
@@ -489,49 +486,127 @@ struct NearbyDeviceSetupView: View {
 
     private var configurationButtonTitle: LocalizedStringKey {
         if isSubmitting { return "Connecting…" }
-        if cloudContext != nil, let name = host.cloud?.snapshot?.account.tenant.name {
-            return "Add to \(name)"
-        }
+        if cloudTarget != nil { return "Add to Tesserae Cloud" }
         if changingServer { return "Change Server" }
         return isPicPakMaintenance ? "Save Wi-Fi" : "Connect Display"
     }
 
-    private var targetServerURL: URL? {
-        if useConnectedServer {
-            return model.activeInstance.flatMap {
-                BLESetupConfiguration.serverURL(from: $0.baseURL.absoluteString)
+    private var selectedSavedConnection: SavedConnection? {
+        guard case let .saved(id) = serverTarget else { return nil }
+        return host.savedConnections.first { $0.id == id }
+    }
+
+    private var cloudTarget: SavedConnection? {
+        guard changingServer, let selected = selectedSavedConnection, case .cloud = selected.identity else { return nil }
+        return selected
+    }
+
+    private var currentCloudRegistration: String? {
+        guard let cloud = host.cloud, let info = nearby.deviceInfo,
+              let account = cloud.snapshot?.account else { return nil }
+        let registered = cloud.devices.contains { device in
+            if device.id == info.id { return true }
+            guard let mac = info.hardwareMAC else { return false }
+            return nearby.displayRecords.serverRecord(displayID: device.id,
+                serverID: cloud.fence.connectionID.rawValue)?.associationMAC == mac
+        }
+        return registered ? account.tenant.name : nil
+    }
+
+    private var savedPairingConnections: [SavedConnection] {
+        host.savedConnections.filter { connection in
+            switch connection.identity {
+            case .selfHosted:
+                guard let instance = connection.localInstance else { return false }
+                return !model.supportsDeviceSetup || model.activeInstance != instance
+            case let .cloud(issuer, _, _):
+                guard nearby.deviceInfo?.cloudPairingURL == issuer, nearby.deviceInfo?.hardwareMAC != nil,
+                      nearby.screenMode != .bluetooth else { return false }
+                if let cloud = host.cloud, cloud.fence.connectionID == connection.id {
+                    return currentCloudRegistration == nil
+                }
+                return true
             }
         }
-        return BLESetupConfiguration.serverURL(from: serverAddress)
+    }
+
+    private var targetServerURL: URL? {
+        let address: String? = switch serverTarget {
+        case .connectedSelfHosted: model.activeInstance?.baseURL.absoluteString
+        case .saved: selectedSavedConnection?.localInstance?.baseURL.absoluteString
+        case .manual: serverAddress
+        }
+        return address.flatMap(BLESetupConfiguration.serverURL(from:))
     }
 
     private var canContinueServerChange: Bool {
-        targetServerURL != nil && (useConnectedServer
-            ? model.supportsDeviceSetup
-            : BLESetupConfiguration.isValidPairingCode(serverPairingCode))
+        if let cloudTarget {
+            return savedPairingConnections.contains { $0.id == cloudTarget.id }
+        }
+        guard targetServerURL != nil else { return false }
+        return switch serverTarget {
+        case .connectedSelfHosted: model.supportsDeviceSetup
+        case .saved: true
+        case .manual: BLESetupConfiguration.isValidPairingCode(serverPairingCode)
+        }
+    }
+
+    private func startServerChange() {
+        changingServer = true
+        serverAddress = ""
+        serverPairingCode = ""
+        let selfHosted = savedPairingConnections.filter { $0.localInstance != nil }
+        serverTarget = if model.supportsDeviceSetup {
+            .connectedSelfHosted
+        } else if selfHosted.count == 1, let connection = selfHosted.first {
+            .saved(connection.id)
+        } else {
+            .manual
+        }
+        screen = .server
+    }
+
+    private func continueServerChange() {
+        passwordLoad?.cancel()
+        isLoadingPassword = false
+        selectedSSID = ""
+        customSSID = ""
+        password = ""
+        savePassword = false
+        useDisplayWiFi = cloudTarget != nil && nearby.diagnostics?.isWiFiConfigured == true
+            && nearby.diagnostics?.ssid != nil
+        screen = .wifi
+        if !useDisplayWiFi {
+            if let ssid = nearby.diagnostics?.ssid { selectNetwork(ssid) }
+            nearby.scanWiFi()
+        }
     }
 
     private var serverSetup: some View {
         Form {
-            Section {
-                Picker("Server", selection: $useConnectedServer) {
-                    Text("Connected in This App").tag(true)
-                    Text("Enter Manually").tag(false)
+            Section("New Server") {
+                Picker("Server", selection: $serverTarget) {
+                    if model.supportsDeviceSetup, let instance = model.activeInstance {
+                        Text("Self-Hosted: \(instance.name)").tag(ServerTarget.connectedSelfHosted)
+                    }
+                    ForEach(savedPairingConnections) { connection in
+                        if connection.localInstance != nil {
+                            Text("Self-Hosted: \(connection.name)").tag(ServerTarget.saved(connection.id))
+                        } else {
+                            Text("Cloud: \(connection.name)").tag(ServerTarget.saved(connection.id))
+                        }
+                    }
+                    Text("Self-Hosted: Enter Manually").tag(ServerTarget.manual)
                 }
-                if useConnectedServer {
-                    if let instance = model.activeInstance {
-                        Text(instance.name)
-                        Text(instance.baseURL.absoluteString)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                    if !model.supportsDeviceSetup {
-                        Text("Connect this app to a server that supports display setup, or enter a server and pairing code manually.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
+                .accessibilityIdentifier("nearby-server-target")
+                if let name = currentCloudRegistration {
+                    Label("Already registered in \(name)", systemImage: "checkmark.icloud")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if serverTarget == .manual {
+                Section {
                     TextField("Server URL", text: $serverAddress, prompt: Text(verbatim: "https://tesserae.example.com"))
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -543,22 +618,24 @@ struct NearbyDeviceSetupView: View {
                         .textContentType(.oneTimeCode)
                         .accessibilityLabel("Device Pairing Code")
                         .accessibilityIdentifier("nearby-server-pairing-code")
+                } footer: {
+                    Text("Enter a six-digit device pairing code from the new server, not the Bluetooth code on the display.")
                 }
-            } header: {
-                Text("New Server")
-            } footer: {
-                Text(useConnectedServer
-                     ? "A one-time device pairing code will be requested when you submit."
-                     : "Enter a six-digit device pairing code from the new server, not the Bluetooth code on the display.")
+            } else if let targetServerURL {
+                Section {
+                    Text(targetServerURL.absoluteString)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } footer: {
+                    Text("A one-time device pairing code will be requested when you submit.")
+                }
             }
+
             Section {
-                Button("Continue to Wi-Fi") {
-                    screen = .wifi
-                    if let ssid = nearby.diagnostics?.ssid { selectNetwork(ssid) }
-                    nearby.scanWiFi()
-                }
-                .disabled(!canContinueServerChange)
-                .accessibilityIdentifier("nearby-server-continue")
+                Button("Continue to Wi-Fi") { continueServerChange() }
+                    .disabled(!canContinueServerChange)
+                    .accessibilityIdentifier("nearby-server-continue")
             } footer: {
                 Text("Confirm Wi-Fi next. The display saves the new server after connection checks pass, then restarts to register there.")
             }
@@ -714,8 +791,13 @@ struct NearbyDeviceSetupView: View {
                 }
             }
 
-            if let cloud = host.cloud, let context = host.cloudPresentationContext,
-               let account = cloud.snapshot?.account, account.role == "owner" {
+            if let name = currentCloudRegistration {
+                Section("Tesserae Cloud") {
+                    Label("Already registered in \(name)", systemImage: "checkmark.icloud")
+                }
+            } else if isPicPakMaintenance, let cloud = host.cloud,
+                      let account = cloud.snapshot?.account, account.role == "owner",
+                      host.savedConnections.contains(where: { $0.id == cloud.fence.connectionID }) {
                 Section("Tesserae Cloud") {
                     if nearby.deviceInfo?.cloudPairingURL == cloud.client.issuer,
                        nearby.deviceInfo?.hardwareMAC != nil {
@@ -724,15 +806,9 @@ struct NearbyDeviceSetupView: View {
                                 .foregroundStyle(.secondary)
                         } else if account.auth.scopes.contains(CloudTokenResponse.devicePairingScope) {
                             Button("Add to \(account.tenant.name)", systemImage: "icloud.and.arrow.up") {
-                                changingServer = false
-                                cloudContext = context
-                                useDisplayWiFi = nearby.diagnostics?.isWiFiConfigured == true && nearby.diagnostics?.ssid != nil
-                                selectedSSID = ""
-                                customSSID = ""
-                                password = ""
-                                savePassword = false
-                                screen = .wifi
-                                if !useDisplayWiFi { nearby.scanWiFi() }
+                                changingServer = true
+                                serverTarget = .saved(cloud.fence.connectionID)
+                                continueServerChange()
                             }
                             .disabled(nearby.connectionState != .ready || nearby.isSavingScreenMode)
                             .accessibilityIdentifier("nearby-add-to-cloud")
@@ -754,14 +830,8 @@ struct NearbyDeviceSetupView: View {
                     screen = .wifi
                     nearby.scanWiFi()
                 }
-                if !isPicPakMaintenance && host.cloud == nil {
-                    Button("Change Server", systemImage: "server.rack") {
-                        changingServer = true
-                        useConnectedServer = model.supportsDeviceSetup
-                        serverAddress = ""
-                        serverPairingCode = ""
-                        screen = .server
-                    }
+                if !isPicPakMaintenance {
+                    Button("Change Server", systemImage: "server.rack") { startServerChange() }
                     .accessibilityIdentifier("nearby-change-server")
                 }
                 Button("Restart Display", systemImage: "arrow.clockwise") {
@@ -824,10 +894,10 @@ struct NearbyDeviceSetupView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 68))
                 .foregroundStyle(TesseraeTheme.success)
-            Text(cloudContext != nil ? "Added to Tesserae Cloud"
+            Text(cloudTarget != nil ? "Added to Tesserae Cloud"
                  : changingServer ? "Server Saved" : isPicPakMaintenance ? "Wi-Fi Saved" : "Display Connected")
                 .font(.title2.bold())
-            Text(cloudContext != nil
+            Text(cloudTarget != nil
                  ? "The display is restarting. You can find it in Displays."
                  : changingServer ? "The display is restarting to register with the new server."
                  : isPicPakMaintenance
@@ -922,35 +992,39 @@ struct NearbyDeviceSetupView: View {
     }
 
     private func submitConfiguration() {
+        let info = nearby.deviceInfo
+        let target = serverTarget
+        let targetCloud = cloudTarget
         isSubmitting = true
         Task {
             do {
-                if let cloudContext {
-                    guard let info = nearby.deviceInfo, let mac = info.hardwareMAC,
-                          info.cloudPairingURL == host.cloud?.client.issuer,
-                          nearby.activeDevice?.id == device.id else {
-                        throw NearbyDeviceSetupError.serverConnectionChanged
-                    }
-                    let code = try await host.createCloudDevicePairing(mac: mac, context: cloudContext)
-                    guard self.cloudContext == cloudContext else { return }
-                    guard nearby.applyCloudPairing(code: code, ssid: useDisplayWiFi ? nil : chosenSSID,
+                if let targetCloud, let info {
+                    let code = try await host.createCloudDevicePairing(for: targetCloud.id, info: info)
+                    guard serverTarget == target,
+                          nearby.applyCloudPairing(code: code, ssid: useDisplayWiFi ? nil : chosenSSID,
                                                    password: password, info: info) else {
                         throw NearbyDeviceSetupError.serverConnectionChanged
                     }
                     return
                 }
+                if targetCloud != nil { throw NearbyDeviceSetupError.serverConnectionChanged }
+
                 let pairingCode: String
                 let serverURL: URL?
-                if changingServer && !useConnectedServer {
-                    guard let target = targetServerURL,
+                if changingServer && target == .manual {
+                    guard let url = targetServerURL,
                           BLESetupConfiguration.isValidPairingCode(serverPairingCode) else {
                         throw NearbyDeviceSetupError.invalidServerConfiguration
                     }
-                    serverURL = target
+                    serverURL = url
                     pairingCode = serverPairingCode
+                } else if changingServer, case let .saved(id) = target {
+                    guard let instance = selectedSavedConnection?.localInstance,
+                          let url = targetServerURL else { throw NearbyDeviceSetupError.invalidServerConfiguration }
+                    serverURL = url
+                    pairingCode = try await host.createSavedFirmwareDevicePairing(for: id, instance: instance)
                 } else if device.mode == .maintenance && !changingServer {
-                    // Maintenance changes Wi-Fi only. Keep the display's exact
-                    // saved server URL and token, including any custom port.
+                    // A Wi-Fi-only repair preserves the exact saved server URL and token.
                     pairingCode = ""
                     serverURL = nil
                 } else if model.supportsDeviceSetup {
@@ -959,24 +1033,23 @@ struct NearbyDeviceSetupView: View {
                     }
                     let pairing = try await model.createFirmwareDevicePairing()
                     guard model.activeStorageID == model.storageID(for: instance),
-                          model.activeInstance?.baseURL == instance.baseURL,
-                          nearby.activeDevice?.id == device.id else {
+                          model.activeInstance?.baseURL == instance.baseURL else {
                         throw NearbyDeviceSetupError.serverConnectionChanged
                     }
                     pairingCode = pairing.code
-                    guard let target = BLESetupConfiguration.serverURL(from: instance.baseURL.absoluteString) else {
+                    guard let url = BLESetupConfiguration.serverURL(from: instance.baseURL.absoluteString) else {
                         throw NearbyDeviceSetupError.invalidServerConfiguration
                     }
-                    serverURL = target
+                    serverURL = url
                 } else {
                     throw NearbyDeviceSetupError.serverUpdateRequired
                 }
-                nearby.applyConfiguration(
-                    ssid: chosenSSID,
-                    password: password,
-                    serverURL: serverURL,
-                    pairingCode: pairingCode
-                )
+                guard serverTarget == target, nearby.activeDevice?.id == device.id,
+                      nearby.deviceInfo == info, nearby.connectionState == .ready else {
+                    throw NearbyDeviceSetupError.serverConnectionChanged
+                }
+                nearby.applyConfiguration(ssid: chosenSSID, password: password,
+                                          serverURL: serverURL, pairingCode: pairingCode)
             } catch {
                 isSubmitting = false
                 localError = error.localizedDescription
@@ -1103,20 +1176,33 @@ struct NearbyDisplaysView: View {
     @State private var selectedDevice: NearbyTesseraeDevice?
     @State private var photoConfirmation: TesseraeMessage?
     @State private var showsMaintenanceGuide = false
+    @State private var showsKnownNetworks = false
     @State private var networkError: String?
 
     var body: some View {
-        Group {
-            if fromOnboarding {
-                deviceList.listStyle(.plain)
-            } else {
-                deviceList
+        VStack(spacing: 0) {
+            if !fromOnboarding {
+                TesseraeBrandMark(size: TesseraeBrandMark.compactSize)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Tesserae Companion")
+                    .accessibilityAddTraits(.isImage)
+                    .accessibilityIdentifier("nearby-brand")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: TesseraeBrandMark.compactHeaderHeight)
+            }
+
+            GeometryReader { viewport in
+                if #available(iOS 27, *) {
+                    nearbyContent(height: viewport.size.height)
+                        .swipeActionsContainer()
+                } else {
+                    nearbyContent(height: viewport.size.height)
+                }
             }
         }
-        .scrollContentBackground(.hidden)
         .background {
             if !fromOnboarding {
-                Color.clear.tesseraeScreenBackground()
+                Color.clear.tesseraeScreenBackground(emphasizeGrid: true)
             }
         }
         .navigationTitle(fromOnboarding ? Text("Nearby Devices") : Text("Nearby Displays"))
@@ -1148,206 +1234,198 @@ struct NearbyDisplaysView: View {
         }
     }
 
-    private var deviceList: some View {
-        List {
-            if !setupNetworks.networks.isEmpty {
-                Section {
-                    ForEach(setupNetworks.networks) { network in
-                        HStack(spacing: 12) {
-                            Image(systemName: "wifi")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(nearbyAccent)
-                                .frame(width: 34, height: 34)
-                                .background(
-                                    nearbyAccent.opacity(0.12),
-                                    in: RoundedRectangle(
-                                        cornerRadius: 9,
-                                        style: .continuous
-                                    )
-                                )
-
-                            Text(network.ssid)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(2)
-
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .swipeActions {
-                            Button("Forget", role: .destructive) {
-                                Task {
-                                    do { try await setupNetworks.remove(ssid: network.ssid) }
-                                    catch { networkError = error.localizedDescription }
-                                }
-                            }
+    private func nearbyContent(height: CGFloat) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if nearby.nearbyDevices.isEmpty {
+                    Spacer(minLength: 12)
+                    emptyState
+                } else {
+                    LazyVStack(spacing: 8) {
+                        ForEach(nearby.nearbyDevices) { device in
+                            deviceRow(device)
                         }
                     }
-                } header: {
-                    Text("Known Networks")
-                } footer: {
-                    Text("Saved by Tesserae on this device.")
+                    .padding(.top, 12)
                 }
+
+                Spacer(minLength: 24)
+                utilityRows
             }
-            Section {
-                if fromOnboarding {
-                    Text("Find nearby displays over Bluetooth to set them up or service them.")
+            .padding(.horizontal, 24)
+            .padding(.bottom, 8)
+            .frame(minHeight: height)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("nearby-displays-content")
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.title2.weight(.medium))
+                .foregroundStyle(TesseraeTheme.accent)
+                .accessibilityHidden(true)
+
+            Text("No displays found")
+                .font(.headline)
+                .padding(.top, 4)
+
+            Text("Keep the display close to your phone.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func deviceRow(_ device: NearbyTesseraeDevice) -> some View {
+        Button {
+            selectedDevice = device
+        } label: {
+            let presentation = nearby.hardwarePresentation(for: device)
+
+            HStack(spacing: 13) {
+                Image(
+                    systemName: device.mode == .photo ? "photo" : device.mode == .setup
+                        ? "display.badge.checkmark"
+                        : "wrench.and.screwdriver"
+                )
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(TesseraeTheme.accent)
+                .frame(width: 44, height: 44)
+                .background(
+                    TesseraeTheme.accent.opacity(0.12),
+                    in: RoundedRectangle(
+                        cornerRadius: 12,
+                        style: .continuous
+                    )
+                )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(device.name)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(hardwareSummary(presentation))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
-                if nearby.nearbyDevices.isEmpty {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "dot.radiowaves.left.and.right")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(nearbyAccent)
-                            .frame(width: 34, height: 34)
-                            .background(
-                                nearbyAccent.opacity(0.12),
-                                in: RoundedRectangle(
-                                    cornerRadius: 9,
-                                    style: .continuous
-                                )
-                            )
-                            .accessibilityHidden(true)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("No displays found")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-
-                            Text("Keep the display close to your phone.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 3)
+                    Label(
+                        device.mode == .photo ? "Ready to receive a photo" : device.mode == .setup
+                            ? "Ready to set up"
+                            : "Maintenance mode",
+                        systemImage: device.mode == .photo ? "photo" : device.mode == .setup
+                            ? "sparkles"
+                            : "wrench.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(TesseraeTheme.accent)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .fixedSize(horizontal: false, vertical: true)
-                    .listRowBackground(fromOnboarding ? Color.clear : nil)
+                }
+
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var utilityRows: some View {
+        VStack(spacing: 0) {
+            DisclosureGroup(isExpanded: $showsMaintenanceGuide) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Hold Refresh for 3 s or PicPak for 10 s.")
+                        .foregroundStyle(.secondary)
+                    Text("Release before 20 s.")
+                        .foregroundStyle(TesseraeTheme.warning)
+                }
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
+            } label: {
+                utilityLabel("Maintenance Mode", symbol: "info.circle")
+            }
+            .accessibilityIdentifier("nearby-maintenance-guide")
+
+            DisclosureGroup(isExpanded: $showsKnownNetworks) {
+                if setupNetworks.networks.isEmpty {
+                    Text("No known networks")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 6)
                 } else {
-                    ForEach(nearby.nearbyDevices) { device in
-                        Button {
-                            selectedDevice = device
-                        } label: {
-                            let presentation = nearby.hardwarePresentation(for: device)
-
-                            HStack(spacing: 13) {
-                                Image(
-                                    systemName: device.mode == .photo ? "photo" : device.mode == .setup
-                                        ? "display.badge.checkmark"
-                                        : "wrench.and.screwdriver"
-                                )
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(nearbyAccent)
-                                .frame(width: 44, height: 44)
-                                .background(
-                                    nearbyAccent.opacity(0.12),
-                                    in: RoundedRectangle(
-                                        cornerRadius: 12,
-                                        style: .continuous
-                                    )
-                                )
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(device.name)
-                                        .font(.headline)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                                        .fixedSize(horizontal: false, vertical: true)
-
-                                    Text(hardwareSummary(presentation))
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                                        .fixedSize(horizontal: false, vertical: true)
-
-                                    Label(
-                                        device.mode == .photo ? "Ready to receive a photo" : device.mode == .setup
-                                            ? "Ready to set up"
-                                            : "Maintenance mode",
-                                        systemImage: device.mode == .photo ? "photo" : device.mode == .setup
-                                            ? "sparkles"
-                                            : "wrench.fill"
-                                    )
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(nearbyAccent)
-                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                }
-
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
+                    VStack(spacing: 0) {
+                        ForEach(setupNetworks.networks) { network in
+                            knownNetworkRow(network)
                         }
-                        .buttonStyle(.plain)
-                        .listRowBackground(fromOnboarding ? Color.clear : nil)
                     }
                 }
-            } header: {
-                if !fromOnboarding { Text("Displays Nearby") }
+            } label: {
+                utilityLabel("Known Networks", symbol: "wifi")
             }
+            .accessibilityIdentifier("nearby-known-networks")
+        }
+        .tint(.secondary)
+    }
 
-            if fromOnboarding {
-                DisclosureGroup("Enter Maintenance Mode", isExpanded: $showsMaintenanceGuide) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        maintenanceInstructions
-                        maintenanceNotes.font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 8)
-                }
-                .accessibilityIdentifier("nearby-maintenance-guide")
-                .listRowBackground(Color.clear)
-            } else {
-                Section {
-                    maintenanceInstructions
-                } header: {
-                    Text("Enter Maintenance Mode")
-                } footer: {
-                    maintenanceNotes
-                }
+    private func utilityLabel(_ title: LocalizedStringKey, symbol: String) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+        }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func knownNetworkRow(_ network: SetupKnownNetwork) -> some View {
+        HStack(spacing: 10) {
+            Text(network.ssid)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+
+            Menu {
+                forgetNetworkButton(network)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(Text("Manage \(network.ssid)"))
+        }
+        .frame(minHeight: 44)
+        .swipeActions {
+            forgetNetworkButton(network)
         }
     }
 
-    private var maintenanceInstructions: some View {
-        Group {
-            NearbyMaintenanceEntryRow(
-                title: "Refresh Button",
-                instruction: "Hold Refresh, then release.",
-                duration: "3 s"
-            )
-            NearbyMaintenanceEntryRow(
-                title: "PicPak Button",
-                instruction: "Hold the button, then release.",
-                duration: "10 s"
-            )
-            Label {
-                Text("Release before 20 seconds to avoid reset or setup.")
-            } icon: {
-                Image(systemName: "exclamationmark.triangle")
-                    .accessibilityHidden(true)
+    private func forgetNetworkButton(_ network: SetupKnownNetwork) -> some View {
+        Button("Forget", systemImage: "trash", role: .destructive) {
+            Task {
+                do { try await setupNetworks.remove(ssid: network.ssid) }
+                catch { networkError = error.localizedDescription }
             }
-            .font(.footnote)
-            .foregroundStyle(TesseraeTheme.warning)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .combine)
         }
-    }
-
-    private var maintenanceNotes: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Select the display above, then scan the code on its screen.")
-            Text("Closes after 5 minutes. To exit sooner, short-press the same button.")
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func showPhotoConfirmation() {
@@ -1363,44 +1441,5 @@ struct NearbyDisplaysView: View {
         return components.isEmpty
             ? String(localized: "Tesserae Display")
             : components.joined(separator: " · ")
-    }
-
-    private var nearbyAccent: Color {
-        TesseraeTheme.accent
-    }
-}
-
-private struct NearbyMaintenanceEntryRow: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    let title: LocalizedStringKey
-    let instruction: LocalizedStringKey
-    let duration: LocalizedStringKey
-
-    var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
-
-        layout {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(instruction)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text(duration)
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(TesseraeTheme.accent)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(TesseraeTheme.accentSoft, in: Capsule())
-        }
-        .padding(.vertical, 4)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
     }
 }

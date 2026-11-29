@@ -17,6 +17,9 @@ capabilities.
   going back from a dashboard, or refreshing.
 - Restored the fine paper grid across Cloud and self-hosted screens in light
   and dark appearance.
+- Bluetooth maintenance lets supported displays choose a saved Cloud workspace
+  or self-hosted server without changing the app's connection. The current Cloud
+  workspace is shown as already registered when it already holds the display.
 - Pressing **Continue with Apple** dims the whole button evenly.
 - Display battery icons follow the latest reported percentage in list and detail
   views. Unknown readings show a question mark. Wi-Fi labels use neutral styling.
@@ -52,6 +55,10 @@ capabilities.
   retain their existing protection.
 
 ### Changed
+
+- Welcome and Settings now share the Nearby Displays layout with a compact
+  logo, a centered empty state, and collapsed Maintenance Mode and Known
+  Networks entries below the device area.
 
 - Cloud and self-hosted Dashboards share navigation, search, grouping, card and
   list behavior. The large title collapses while scrolling. Cloud remembers

@@ -38,6 +38,9 @@ enum TesseraeTheme {
 }
 
 struct TesseraeBrandMark: View {
+    static let compactSize: CGFloat = 52
+    static let compactHeaderHeight: CGFloat = 84
+
     @Environment(\.colorScheme) private var colorScheme
     let size: CGFloat
 

@@ -22,10 +22,19 @@ private actor CloudAppHTTP: TesseraeHTTPTransporting {
     var bootstrap: [String: Any]
     var requests: [String] = []
     var status = 200
+    private(set) var pairingRequest: URLRequest?
+    var matchedDisplay: String?
     var held: [String: CheckedContinuation<Void, Never>] = [:]
     var blocked: Set<String> = []
     var png = Data([137, 80, 78, 71, 13, 10, 26, 10, 1])
     init(_ bootstrap: [String: Any]) { self.bootstrap = bootstrap }
+    init(serializedBootstrap: Data) throws {
+        guard let object = try JSONSerialization.jsonObject(with: serializedBootstrap) as? [String: Any] else {
+            throw CloudReadError.invalidResponse
+        }
+        bootstrap = object
+    }
+    func matchDisplay(_ id: String) { matchedDisplay = id }
     func configure(status: Int) { self.status = status }
     func block(_ path: String) { blocked.insert(path) }
     func release(_ path: String) { blocked.remove(path); held.removeValue(forKey: path)?.resume() }
@@ -70,6 +79,20 @@ private actor CloudAppHTTP: TesseraeHTTPTransporting {
         if capturedStatus == -1 { throw URLError(.notConnectedToInternet) }
         if capturedStatus != 200 {
             return TesseraeHTTPResponse(data: Data(#"{"reason":"membership_removed"}"#.utf8), statusCode: capturedStatus, headers: ["Retry-After": "17"])
+        }
+        if path.hasSuffix("/device-pairing") {
+            pairingRequest = request
+            return TesseraeHTTPResponse(data: Data(#"{"code":"1234567890abcdefghijklmnopqrstuv"}"#.utf8),
+                statusCode: 201)
+        }
+        if path.hasSuffix("/device-pairings") {
+            pairingRequest = request
+            let pairing = FirmwareDevicePairing(code: "482917", expiresAt: Date().addingTimeInterval(60))
+            return TesseraeHTTPResponse(data: try TesseraeJSON.encoder().encode(pairing), statusCode: 201)
+        }
+        if path.hasSuffix("/devices/lookup") {
+            let match: [String: Any] = ["device_id": matchedDisplay as Any? ?? NSNull()]
+            return TesseraeHTTPResponse(data: try JSONSerialization.data(withJSONObject: match), statusCode: 200)
         }
         if path.hasSuffix(".png") { return TesseraeHTTPResponse(data: capturedPreview, statusCode: 200) }
         let body: [String: Any]
@@ -153,6 +176,104 @@ final class CloudConnectionTests: XCTestCase {
         let client = try await CloudReadClient(transport: runtime.cloudTransport(for: fence.connectionID))
         return (CloudBrowseModel(client: client, preferences: preferences, now: clock.now), http)
     }
+    private struct DevicePairingFixture {
+        let host: ConnectionHost
+        let runtime: ConnectionRuntime
+        let http: CloudAppHTTP
+        let local: TesseraeInstance
+        let cloud: ConnectionID
+        let issuer: URL
+
+        func device(id: String = "nearby-e1003") -> BLESetupDeviceInfo {
+            BLESetupDeviceInfo(protocol: 1, id: id, sid: "session", connectionNonce: "nonce", hardware: 3,
+                model: "seeed_reterminal_e1003", firmware: "test", mode: "maintenance",
+                wifiMAC: "02:01:02:03:04:05", cloudPairingURL: issuer)
+        }
+    }
+
+    private func devicePairingFixture() async throws -> DevicePairingFixture {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appending(path: "Contracts/Fixtures/cloud-bootstrap.json"))
+        var bootstrap = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var account = try XCTUnwrap(bootstrap["me"] as? [String: Any])
+        var auth = try XCTUnwrap(account["auth"] as? [String: Any])
+        let cloudIssuer = URL(string: "https://cloud.example.invalid")!
+        let scope = CloudTokenResponse.devicePairingScope
+        auth["resource"] = cloudIssuer.appending(path: "api/t").absoluteString
+        auth["scopes"] = ["app:read", scope]
+        account["issuer"] = cloudIssuer.absoluteString
+        account["role"] = "owner"
+        account["auth"] = auth
+        bootstrap["me"] = account
+
+        let http = try CloudAppHTTP(serializedBootstrap: JSONSerialization.data(withJSONObject: bootstrap))
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let sessions = SharedSessionStore(directory: directory,
+            vault: CloudAppTestVault(directory: directory.appending(path: "vault")), transport: http)
+        let credentials = InMemoryCredentialStore()
+        let runtime = ConnectionRuntime(directory: directory,
+            identity: TesseraeClientIdentity(appVersion: "test", installationID: "test"),
+            credentials: credentials, sessions: sessions, legacy: InMemoryCompanionStateStore(),
+            isPrimary: true, transport: http)
+        let local = AppModel(liveClient: runtime.bootstrapClient(), connectionRuntime: runtime,
+            demoClient: MockTesseraeClient(latency: .zero), credentials: credentials, stateStore: runtime.stateStore,
+            sendPreferences: InMemoryCompanionSendPreferencesStore(), shareQueue: InMemoryShareQueueStore(),
+            linkShareQueue: InMemoryLinkShareQueueStore(), activityThumbnails: InMemoryActivityThumbnailStore(),
+            discovery: StaticDiscoveryService(results: []))
+        let host = ConnectionHost(local: local, runtime: runtime, vault: vault(), issuer: cloudIssuer)
+        let instance = TesseraeInstance(id: "local", name: "Home",
+            baseURL: URL(string: "https://local.example.invalid:8443")!, serverVersion: "1.0",
+            timezone: "UTC", webURL: "https://local.example.invalid:8443")
+        _ = try await runtime.installLocal(PairedSession(instance: instance, token: "local-token",
+            tokenID: "local-grant", scopes: ["device_setup:write"], createdAt: .now))
+        let tokens = try JSONDecoder().decode(CloudTokenResponse.self, from: Data("""
+        {"access_token":"cloud-token","token_type":"Bearer","expires_in":3600,"refresh_token":"synthetic-refresh","refresh_expires_in":86400,"scope":"app:read \(scope)","resource":"\(cloudIssuer.absoluteString)/api/t","grant_id":"g1","generation":0,"user":{"id":"u1","email":"u@example.invalid"},"tenant":{"id":"t1","name":"Test"},"role":"owner"}
+        """.utf8))
+        let cloud = try await runtime.installCloud(issuer: cloudIssuer, response: tokens)
+        return .init(host: host, runtime: runtime, http: http, local: instance,
+                     cloud: cloud.connectionID, issuer: cloudIssuer)
+    }
+
+    func testNearbyPairingCanUseSavedSelfHostedServerWhileCloudStaysSelected() async throws {
+        let fixture = try await devicePairingFixture()
+        try await fixture.runtime.activate(fixture.cloud)
+        let code = try await fixture.host.createSavedFirmwareDevicePairing(
+            for: fixture.local.connectionIdentity.id, instance: fixture.local)
+        let request = await fixture.http.pairingRequest
+        XCTAssertEqual(code, "482917")
+        XCTAssertEqual(request?.url?.host, "local.example.invalid")
+        XCTAssertEqual(request?.url?.port, 8443)
+        XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer local-token")
+        XCTAssertEqual(try fixture.runtime.registry.selectedID(), fixture.cloud)
+    }
+
+    func testNearbyPairingCanUseSavedCloudWhileSelfHostedStaysSelected() async throws {
+        let fixture = try await devicePairingFixture()
+        let code = try await fixture.host.createCloudDevicePairing(for: fixture.cloud, info: fixture.device())
+        let request = await fixture.http.pairingRequest
+        XCTAssertEqual(code, "1234567890abcdefghijklmnopqrstuv")
+        XCTAssertEqual(request?.url?.host, "cloud.example.invalid")
+        XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer cloud-token")
+        XCTAssertEqual(try fixture.runtime.registry.selectedID(), fixture.local.connectionIdentity.id)
+    }
+
+    func testNearbyPairingDoesNotIssueCloudCodeForRegisteredDisplay() async throws {
+        let fixture = try await devicePairingFixture()
+        do {
+            _ = try await fixture.host.createCloudDevicePairing(for: fixture.cloud, info: fixture.device(id: "same-device"))
+            XCTFail("Expected Cloud registration to prevent a pairing code for the same display ID")
+        } catch NearbyDeviceSetupError.cloudAlreadyRegistered {}
+
+        await fixture.http.matchDisplay("same-device")
+        do {
+            _ = try await fixture.host.createCloudDevicePairing(for: fixture.cloud, info: fixture.device())
+            XCTFail("Expected a verified hardware match to prevent a pairing code even when the IDs differ")
+        } catch NearbyDeviceSetupError.cloudAlreadyRegistered {}
+
+        let request = await fixture.http.pairingRequest
+        XCTAssertNil(request)
+    }
+
     func testBootstrapDeduplicatesAndNeverRequestsRender() async throws {
         let (model, http) = try await fixture()
         await http.block("/api/t/bootstrap")

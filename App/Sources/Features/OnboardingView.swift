@@ -102,12 +102,12 @@ struct OnboardingView: View {
         let spacious = !dynamicTypeSize.isAccessibilitySize && viewport.size.height >= 550
         let brandHeight = spacious ? max(132, screenHeight * 0.43 - insets.top) : 104
         let brandSize: CGFloat = spacious ? (viewport.size.width > 360 ? 104 : 88) : 72
-        let headerHeight: CGFloat = isChoosingServer ? 0 : (compactBrand ? 84 : brandHeight)
+        let headerHeight = isChoosingServer ? 0 : (compactBrand ? TesseraeBrandMark.compactHeaderHeight : brandHeight)
 
         return VStack(spacing: 0) {
             if !isChoosingServer {
                 TesseraeBrandMark(size: brandSize)
-                    .scaleEffect(compactBrand ? 52 / brandSize : 1)
+                    .scaleEffect(compactBrand ? TesseraeBrandMark.compactSize / brandSize : 1)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Tesserae Companion")
                     .accessibilityAddTraits(.isImage)
