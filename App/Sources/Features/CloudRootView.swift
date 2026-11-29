@@ -42,9 +42,9 @@ struct CloudRootView: View {
                 SettingsView()
             case .send:
                 if let context {
-                    CloudSendSheet(model: model, context: context) { id in
-                        sendAccepted(id, context: context)
-                    }
+                    CloudSendSheet(model: model, context: context, mode: .compose { draft in
+                        sendPhoto(draft, context: context)
+                    })
                 }
             case .uploads:
                 EmptyView()
@@ -97,13 +97,41 @@ struct CloudRootView: View {
     private func sendAccepted(_ id: UUID, context acceptedContext: CloudPresentationContext) {
         guard context == acceptedContext else { return }
         presentation.sheet = nil
-        guard feedbackTasks[id] == nil else { return }
-        let messageID = feedbackPrefix + id.uuidString
+        trackSend(id, context: acceptedContext) { id }
+    }
+
+    private func sendPhoto(_ draft: CloudPhotoSendDraft, context acceptedContext: CloudPresentationContext) {
+        guard context == acceptedContext else { return }
+        presentation.sheet = nil
+        trackSend(draft.decision, context: acceptedContext) {
+            try await host.submitCloudPhoto(media: draft.media, selectedIDs: draft.selectedIDs, fit: draft.fit,
+                framings: draft.framings, decision: draft.decision, context: acceptedContext)
+        }
+    }
+
+    private func trackSend(_ decision: UUID, context acceptedContext: CloudPresentationContext,
+                           submit: @escaping @MainActor () async throws -> UUID) {
+        guard context == acceptedContext, feedbackTasks[decision] == nil else { return }
+        let messageID = feedbackPrefix + decision.uuidString
         messageCenter.post(.init(id: messageID, text: String(localized: "Sending…"),
             kind: .progress(fraction: nil), lifetime: .persistent, survivesPresentationChange: true,
             accessibilityIdentifier: "cloud-send-progress"))
-        feedbackTasks[id] = Task {
-            defer { if !Task.isCancelled { feedbackTasks[id] = nil } }
+        feedbackTasks[decision] = Task {
+            defer { if !Task.isCancelled { feedbackTasks[decision] = nil } }
+            let id: UUID
+            do {
+                id = try await submit()
+            } catch {
+                guard !Task.isCancelled, context == acceptedContext else { return }
+                messageCenter.post(.init(id: messageID, text: error.localizedDescription,
+                    kind: .error, lifetime: .persistent, survivesPresentationChange: true,
+                    accessibilityIdentifier: "cloud-send-error", haptic: .error,
+                    action: .init(title: String(localized: "Retry")) {
+                        trackSend(decision, context: acceptedContext, submit: submit)
+                    }))
+                return
+            }
+            guard !Task.isCancelled, context == acceptedContext else { return }
             do {
                 let batch = try await host.waitForCloudResult(id, context: acceptedContext)
                 guard !Task.isCancelled, context == acceptedContext else { return }

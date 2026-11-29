@@ -1026,7 +1026,11 @@ struct SendPreviewTargetPicker: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
             if showsChevron {
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .fixedSize()
+                    .layoutPriority(2)
+                    .accessibilityHidden(true)
             }
         }
         .font(.footnote.weight(.semibold))

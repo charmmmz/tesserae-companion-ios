@@ -8,11 +8,23 @@ struct CloudPendingReview: Identifiable {
     var id: UUID { input.id }
 }
 
+struct CloudPhotoSendDraft {
+    let media: PreparedUploadImage
+    let selectedIDs: Set<String>
+    let fit: ImageFitMode
+    let framings: [PanelAspectRatio: ImageFraming]
+    let decision: UUID
+}
+
 struct CloudSendSheet: View {
+    enum Mode {
+        case compose(onSend: (CloudPhotoSendDraft) -> Void)
+        case review(CloudPendingReview, onAccepted: (UUID) -> Void)
+    }
+
     let model: CloudBrowseModel
     let context: CloudPresentationContext
-    var recovery: CloudPendingReview? = nil
-    let onAccepted: (UUID) -> Void
+    let mode: Mode
     @Environment(ConnectionHost.self) private var host
     @Environment(\.dismiss) private var dismiss
     @State private var media = MediaFrameSession()
@@ -35,6 +47,10 @@ struct CloudSendSheet: View {
     @State private var recoveryOutcome: CloudEntryCompletion?
     @State private var recoveryExpired = false
     @State private var recoverySubmissionTask: Task<Void, Never>?
+    private var recovery: CloudPendingReview? {
+        if case .review(let review, _) = mode { return review }
+        return nil
+    }
     private var reviewHasExpired: Bool { recoveryExpired || recovery.map { $0.input.expiresAt <= Date() } == true }
     private var unavailableIDs: [String] { selectedIDs.subtracting(devices.map(\.id)).sorted() }
 
@@ -265,30 +281,34 @@ struct CloudSendSheet: View {
     }
     private func send() {
         guard !isPreparing, !isLoadingMedia, let still = media.output, !media.isBusy, !media.isScrubbing,
-              !reviewHasExpired, unavailableIDs.isEmpty else { return }
+              !reviewHasExpired, !selectedIDs.isEmpty, unavailableIDs.isEmpty else { return }
+        let draft = CloudPhotoSendDraft(media: still, selectedIDs: selectedIDs, fit: fit,
+                                      framings: framing.framings, decision: decision)
+        switch mode {
+        case .compose(let onSend):
+            onSend(draft)
+        case .review(let recovery, let onAccepted):
+            sendRecovery(draft, recovery: recovery, onAccepted: onAccepted)
+        }
+    }
+
+    private func sendRecovery(_ draft: CloudPhotoSendDraft, recovery: CloudPendingReview,
+                              onAccepted: @escaping (UUID) -> Void) {
         framing.freeze(); isPreparing = true; error = nil
-        let selected = selectedIDs, fit = fit, framings = framing.framings, decision = decision
-        let task = Task {
+        recoverySubmissionTask = Task {
             defer { isPreparing = false }
             do {
-                if let recovery {
-                    let result = try await host.replaceCloudPending(recovery, media: still, selectedIDs: selected,
-                        fit: fit, framings: framings, decision: decision, context: context)
-                    host.withCurrentCloudPresentation(context) {
-                        if case .finished(let batch) = result { onAccepted(batch.id) }
-                        else if !reviewHasExpired { recoveryOutcome = result }
-                    }
-                    return
+                let result = try await host.replaceCloudPending(recovery, media: draft.media, selectedIDs: draft.selectedIDs,
+                    fit: draft.fit, framings: draft.framings, decision: draft.decision, context: context)
+                host.withCurrentCloudPresentation(context) {
+                    if case .finished(let batch) = result { onAccepted(batch.id) }
+                    else if !reviewHasExpired { recoveryOutcome = result }
                 }
-                let id = try await host.submitCloudPhoto(media: still, selectedIDs: selected, fit: fit,
-                    framings: framings, decision: decision, context: context)
-                host.withCurrentCloudPresentation(context) { onAccepted(id) }
             } catch {
                 guard !reviewHasExpired else { return }
                 self.error = error.localizedDescription
                 framing.resumeEditing()
             }
         }
-        if recovery != nil { recoverySubmissionTask = task }
     }
 }

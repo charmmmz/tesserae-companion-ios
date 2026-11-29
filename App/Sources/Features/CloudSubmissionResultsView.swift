@@ -850,7 +850,9 @@ private struct CloudPendingInputSheet: View {
             else { revision = UUID() }
         }
         .sheet(isPresented: $showReview, onDismiss: { preview = nil; review = nil; revision = UUID() }) {
-            if let review, let model = host.cloud { CloudSendSheet(model: model, context: context, recovery: review, onAccepted: onAccepted) }
+            if let review, let model = host.cloud {
+                CloudSendSheet(model: model, context: context, mode: .review(review, onAccepted: onAccepted))
+            }
         }
         .confirmationDialog("Discard this unsent item?", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Discard", role: .destructive) { discard() }

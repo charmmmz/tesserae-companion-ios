@@ -151,6 +151,11 @@ import XCTest
         XCTAssertEqual(zoom.label, portraitZoom)
         capture(app, "A3-portrait-crop-preserved-after-switch")
         submit.tap()
+        let close = app.buttons["root-send-close"]
+        XCTAssertTrue(close.waitForNonExistence(timeout: 2))
+        if app.descendants(matching: .any)["cloud-send-progress"].firstMatch.exists {
+            capture(app, "cloud-send-progress-after-dismissal")
+        }
         XCTAssertTrue(app.descendants(matching: .any)["cloud-send-ready"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["cloud-device-a3_land"].exists)
         XCTAssertFalse(app.navigationBars["Photo Details"].exists)
