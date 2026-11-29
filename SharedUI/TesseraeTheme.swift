@@ -197,26 +197,24 @@ enum TesseraeActionMetrics {
 private struct TesseraeScreenBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
-    let showsGrid: Bool
+    let emphasizeGrid: Bool
 
     var body: some View {
         TesseraeTheme.background
             .overlay {
-                if showsGrid {
-                    Canvas { context, size in
-                        let lineWidth = 1 / displayScale
-                        let spacing: CGFloat = 24
-                        var lines = Path()
-                        for x in stride(from: lineWidth / 2, to: size.width, by: spacing) {
-                            lines.move(to: CGPoint(x: x, y: 0))
-                            lines.addLine(to: CGPoint(x: x, y: size.height))
-                        }
-                        for y in stride(from: lineWidth / 2, to: size.height, by: spacing) {
-                            lines.move(to: CGPoint(x: 0, y: y))
-                            lines.addLine(to: CGPoint(x: size.width, y: y))
-                        }
-                        context.stroke(lines, with: .color(gridColor), lineWidth: lineWidth)
+                Canvas { context, size in
+                    let lineWidth = 1 / displayScale
+                    let spacing: CGFloat = 24
+                    var lines = Path()
+                    for x in stride(from: lineWidth / 2, to: size.width, by: spacing) {
+                        lines.move(to: CGPoint(x: x, y: 0))
+                        lines.addLine(to: CGPoint(x: x, y: size.height))
                     }
+                    for y in stride(from: lineWidth / 2, to: size.height, by: spacing) {
+                        lines.move(to: CGPoint(x: 0, y: y))
+                        lines.addLine(to: CGPoint(x: size.width, y: y))
+                    }
+                    context.stroke(lines, with: .color(gridColor), lineWidth: lineWidth)
                 }
             }
             .allowsHitTesting(false)
@@ -224,7 +222,12 @@ private struct TesseraeScreenBackdrop: View {
     }
 
     private var gridColor: Color {
-        colorScheme == .dark ? .white.opacity(0.07) : .black.opacity(0.06)
+        if emphasizeGrid {
+            return colorScheme == .dark ? .white.opacity(0.07) : .black.opacity(0.06)
+        }
+        return colorScheme == .dark
+            ? .white.opacity(0.015)
+            : Color(red: 16 / 255, green: 12 / 255, blue: 8 / 255).opacity(0.03)
     }
 }
 
@@ -244,8 +247,8 @@ extension View {
         modifier(TesseraeCardModifier())
     }
 
-    func tesseraeScreenBackground(grid: Bool = false) -> some View {
-        modifier(TesseraeScreenBackgroundModifier(showsGrid: grid))
+    func tesseraeScreenBackground(emphasizeGrid: Bool = false) -> some View {
+        modifier(TesseraeScreenBackgroundModifier(emphasizeGrid: emphasizeGrid))
     }
 
     func tesseraeIconActionLabel(compact: Bool = false) -> some View {
@@ -818,11 +821,11 @@ extension View {
 
 
 private struct TesseraeScreenBackgroundModifier: ViewModifier {
-    let showsGrid: Bool
+    let emphasizeGrid: Bool
 
     func body(content: Content) -> some View {
         content.background {
-            TesseraeScreenBackdrop(showsGrid: showsGrid)
+            TesseraeScreenBackdrop(emphasizeGrid: emphasizeGrid)
                 .ignoresSafeArea()
         }
     }

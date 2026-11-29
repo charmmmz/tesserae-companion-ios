@@ -35,7 +35,7 @@ struct OnboardingView: View {
                 connectionContent(viewport)
             }
             .tesseraeMessageCenter()
-            .tesseraeScreenBackground(grid: !isChoosingServer)
+            .tesseraeScreenBackground(emphasizeGrid: !isChoosingServer)
             .sheet(isPresented: $manualSetupPresented) {
                 ManualConnectionView(
                     initialServerAddress: manualServerAddress,

@@ -534,8 +534,9 @@ and Share Extension use the same light and dark appearances. The app's
 | Danger | `#B8352A` | `#E58474` |
 | Information / progress | `#2B4E9B` | `#7C9BE0` |
 
-Ordinary screens, sheets and nested settings use the adaptive paper background.
-The welcome screen adds a fine grid to that same background in both appearances.
+Cloud and self-hosted screens, sheets and nested settings share the adaptive
+paper background. A fine grid spaced 24 points apart sits over the paper in
+both appearances. The welcome screen uses a more visible version of the same grid.
 Forms and Lists hide their system scroll background and apply
 `tesseraeScreenBackground()`, including navigation destinations and selection
 pages. Native grouped rows keep their semantic fills; custom icon-picker tiles

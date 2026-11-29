@@ -13,6 +13,8 @@ capabilities.
 
 ### Fixed
 
+- Restored the fine paper grid across Cloud and self-hosted screens in light
+  and dark appearance.
 - Pressing **Continue with Apple** dims the whole button evenly.
 - Display battery icons follow the latest reported percentage in list and detail
   views. Unknown readings show a question mark. Wi-Fi labels use neutral styling.
