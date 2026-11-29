@@ -136,20 +136,10 @@ struct CloudSubmissionActivity: View {
         if error == nil {
             if !didLoadResults {
                 ProgressView("Loading Activity…").frame(maxWidth: .infinity, minHeight: 120)
-            } else if filter == .needsAttention {
-                ContentUnavailableView {
-                    Label("No Matching Activity", systemImage: "line.3.horizontal.decrease.circle")
-                } description: {
-                    Text("No items need attention in the activity loaded so far.")
-                } actions: {
-                    Button("Show All") { filter = .all }
-                        .accessibilityIdentifier("activity-show-all")
-                }
-                .accessibilityIdentifier("activity-attention-empty")
             } else {
-                ContentUnavailableView("No Activity Yet", systemImage: "clock.arrow.circlepath",
-                    description: Text("Photo sends and display refreshes appear here."))
-                    .accessibilityIdentifier("cloud-no-activity")
+                ActivityEmptyState(filter: $filter,
+                    description: "Dashboard sends, photo sends, and display refreshes will appear here.",
+                    identifier: "cloud-no-activity")
             }
         }
     }
@@ -497,24 +487,21 @@ private struct CloudSubmissionResultView: View {
                     .accessibilityAddTraits(selectedIDs.contains(target.id) ? .isSelected : [])
                     .accessibilityIdentifier("cloud-result-target-\(target.id)")
                 } else {
-                    HStack(alignment: .top, spacing: 10) {
+                    let layout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+                    layout {
                         targetStatus(target, value: value, isActive: batch.isActive)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("cloud-result-target-\(target.id)")
-                        if canResend(batch), canRetry(value) {
-                            Button {
+                        if canOfferResend(batch), canRetry(value) {
+                            let isRetrying = isResending && decisionTargets.contains(target.id)
+                            ActivityRepeatButton(title: isRetrying ? "Retrying…" : "Retry",
+                                accessibilityTitle: isRetrying ? Text("Retrying…") : Text("Try again for \(target.name)"),
+                                isWorking: isRetrying) {
                                 requestResend([target.id])
-                            } label: {
-                                Label("Try again for \(target.name)", systemImage: "arrow.clockwise")
-                                    .labelStyle(.iconOnly)
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(TesseraeTheme.accent)
-                                    .frame(width: 32, height: 32)
-                                    .background(TesseraeTheme.accent.opacity(0.08), in: Circle())
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .disabled(isResending)
                             .accessibilityIdentifier("cloud-result-retry-\(target.id)")
                         }
                     }
@@ -533,23 +520,20 @@ private struct CloudSubmissionResultView: View {
 
     private func targetStatus(_ target: CloudSubmissionTarget, value: CloudTargetOutcome?, isActive: Bool) -> some View {
         let status = CloudDisplayActivityStatus(outcome: value, isActive: isActive)
-        return HStack(spacing: 8) {
-            Image(systemName: status.symbol)
-                .font(.subheadline)
-                .foregroundStyle(status.color)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(target.name).font(.subheadline.weight(.semibold))
-                Text(status.label).font(.footnote.weight(.medium)).foregroundStyle(status.color)
-            }
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-            .fixedSize(horizontal: false, vertical: true)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(target.name).font(.subheadline.weight(.semibold))
+            ActivityResultStatus(label: status.label, color: status.color, symbol: status.symbol)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
     private func canResend(_ batch: CloudSubmissionBatch) -> Bool {
-        !batch.isActive && !isResending && !mediaHidden && !mediaUnavailable(batch)
+        !isResending && canOfferResend(batch)
+    }
+
+    private func canOfferResend(_ batch: CloudSubmissionBatch) -> Bool {
+        !batch.isActive && !mediaHidden && !mediaUnavailable(batch)
             && host.cloud?.snapshot?.account.auth.scopes.contains(batch.kind.requiredScope) == true
     }
 

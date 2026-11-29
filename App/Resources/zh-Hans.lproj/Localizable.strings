@@ -1372,7 +1372,7 @@
 "Photo Details" = "照片发送详情";
 "Photo ready for %@" = "照片已为 %@ 准备就绪";
 "Photo ready for %lld displays" = "照片已为 %lld 台屏幕准备就绪";
-"Photo sends and display refreshes appear here." = "照片发送和显示屏刷新记录会显示在这里。";
+"Dashboard sends, photo sends, and display refreshes will appear here." = "仪表盘发送、照片发送和显示屏刷新记录会显示在这里。";
 "Photo to %@" = "发送照片到 %@";
 "Photo to review" = "待检查的照片";
 "Prepares a fresh image for the display’s current dashboard." = "为这台显示屏当前的仪表盘准备新画面。";

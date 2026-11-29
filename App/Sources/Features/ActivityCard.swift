@@ -77,6 +77,96 @@ struct ActivityFilterMenu: View {
     }
 }
 
+struct ActivityEmptyState: View {
+    @Binding var filter: ActivityFilter
+    let description: LocalizedStringKey
+    var identifier = "activity-empty"
+
+    var body: some View {
+        if filter == .needsAttention {
+            ContentUnavailableView {
+                Label("No Matching Activity", systemImage: "line.3.horizontal.decrease.circle")
+                    .accessibilityIdentifier("activity-attention-empty")
+            } description: {
+                Text("No items need attention in the activity loaded so far.")
+            } actions: {
+                Button {
+                    filter = .all
+                } label: {
+                    Text("Show All")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("activity-show-all")
+            }
+        } else {
+            ContentUnavailableView("No Activity Yet", systemImage: "clock.arrow.circlepath",
+                                   description: Text(description))
+                .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+struct ActivityResultStatus: View {
+    let label: String
+    let color: Color
+    var symbol: String?
+    var explanation: String?
+    var explanationColor: Color = .secondary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol).accessibilityHidden(true)
+                }
+                Text(label).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            if let explanation {
+                Text(explanation)
+                    .font(.caption)
+                    .foregroundStyle(explanationColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ActivityRepeatButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let title: LocalizedStringKey
+    let accessibilityTitle: Text
+    var isWorking = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if isWorking {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+                Text(title)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(TesseraeTheme.accentFill, in: Capsule())
+            .opacity(isEnabled || isWorking ? 1 : 0.55)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isWorking)
+        .accessibilityLabel(accessibilityTitle)
+    }
+}
+
 struct ActivityStatusBadge: View {
     let label: String
     let symbol: String

@@ -46,7 +46,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
   <tr>
     <td align="center"><a href="docs/images/readme/gallery-folder-floating-send.png"><img src="docs/images/readme/gallery-folder-floating-send.png" width="220" alt="Photo Library showing a square grid of sample images, folder actions, and the floating Send button"></a></td>
     <td align="center"><a href="docs/images/readme/send-photo-compact-fit-toggle.png"><img src="docs/images/readme/send-photo-compact-fit-toggle.png" width="220" alt="Photo composer with a compact one-tap fit button, compact display choices and the upper-right Send action"></a></td>
-    <td align="center"><a href="docs/images/readme/activity-floating-send.png"><img src="docs/images/readme/activity-floating-send.png" width="220" alt="Activity showing recent content and send outcomes"></a></td>
+    <td align="center"><a href="docs/images/readme/activity-compact-resend.png"><img src="docs/images/readme/activity-compact-resend.png" width="220" alt="Activity showing recent content and send outcomes"></a></td>
     <td align="center"><a href="docs/images/readme/bluetooth-maintenance.png"><img src="docs/images/readme/bluetooth-maintenance.png" width="220" alt="Authenticated Bluetooth maintenance for a supported PicPak display"></a></td>
   </tr>
   <tr>

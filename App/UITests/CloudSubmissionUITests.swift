@@ -81,6 +81,36 @@ import XCTest
     private func capture(_ app: XCUIApplication, _ name: String) {
         let image = XCTAttachment(screenshot: app.screenshot()); image.name = name; image.lifetime = .keepAlways; add(image)
     }
+    func testActivityEmptyStatesAndDisplaysHome() async throws {
+        let app = launch()
+        if !app.buttons["cloud-device-a3_land"].waitForExistence(timeout: 4) {
+            try await authorize(app)
+        }
+        let card = app.buttons["cloud-device-a3_land"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertTrue(card.label.contains("Landscape A"))
+        XCTAssertFalse(card.label.contains("Wi-Fi"))
+        capture(app, "Cloud Displays Shared Cards")
+
+        app.buttons["root-send-action"].firstMatch.tap()
+        let close = app.buttons["root-send-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+
+        app.tabBars.buttons["Activity"].tap()
+        let empty = app.descendants(matching: .any)["cloud-no-activity"].firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        app.buttons["activity-filter"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
+            "activity-filter-needs-attention", "Needs Attention")).firstMatch.tap()
+        let showAll = app.buttons["activity-show-all"]
+        XCTAssertTrue(showAll.waitForExistence(timeout: 5))
+        capture(app, "Cloud Activity Shared Filter Empty State")
+        showAll.tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    }
+
     func testMarkerSendScreenPreviewsAndDurableResult() async throws {
         let app = launch()
         try await authorize(app)

@@ -41,7 +41,7 @@ struct ActivityView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 if isEmpty {
-                    emptyState
+                    ActivityEmptyState(filter: $filter, description: "Dashboard, photo, and link sends will appear here.")
                 }
                 ForEach(queuedImages) { request in
                     queuedImageCard(request)
@@ -107,27 +107,6 @@ struct ActivityView: View {
             }
         }
         .tesseraeScreenBackground()
-    }
-
-    @ViewBuilder
-    private var emptyState: some View {
-        if filter == .needsAttention {
-            ContentUnavailableView {
-                Label("No Matching Activity", systemImage: "line.3.horizontal.decrease.circle")
-            } description: {
-                Text("No items need attention in the activity loaded so far.")
-            } actions: {
-                Button("Show All") { filter = .all }
-                    .accessibilityIdentifier("activity-show-all")
-            }
-            .accessibilityIdentifier("activity-attention-empty")
-        } else {
-            ContentUnavailableView(
-                "No Activity Yet",
-                systemImage: "clock.arrow.circlepath",
-                description: Text("Dashboard, photo, and link sends will appear here.")
-            )
-        }
     }
 
     private func queuedLinkCard(
@@ -562,33 +541,14 @@ struct ActivityView: View {
                 .foregroundStyle(.tertiary)
 
                 if item.resendable {
-                    Button {
+                    ActivityRepeatButton(
+                        title: "Resend",
+                        accessibilityTitle: Text(isResending ? "Resending…" : "Resend"),
+                        isWorking: isResending
+                    ) {
                         Task { await model.resend(item) }
-                    } label: {
-                        HStack(spacing: 5) {
-                            if isResending {
-                                ProgressView()
-                                    .controlSize(.mini)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            Text("Resend")
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(TesseraeTheme.accentFill)
-                    .foregroundStyle(.white)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .disabled(isResending)
-                    .accessibilityLabel(
-                        isResending ? "Resending…" : "Resend"
-                    )
-                    .accessibilityIdentifier(
-                        "history-resend-\(item.id)"
-                    )
+                    .accessibilityIdentifier("history-resend-\(item.id)")
                 }
             } artwork: {
                 ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand composition preview",
@@ -892,18 +852,12 @@ struct ActivityView: View {
         _ status: ActivityStatusPresentation,
         isExpanded: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(status.label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(status.color)
-            if let explanation = status.explanation, isExpanded || status.needsAttention {
-                Text(explanation)
-                    .font(.caption)
-                    .foregroundStyle(status.needsAttention ? TesseraeTheme.danger : .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityElement(children: .combine)
+        ActivityResultStatus(
+            label: status.label,
+            color: status.color,
+            explanation: isExpanded || status.needsAttention ? status.explanation : nil,
+            explanationColor: status.needsAttention ? TesseraeTheme.danger : .secondary
+        )
         .accessibilityHint(status.explanation ?? "")
     }
 

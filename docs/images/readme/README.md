@@ -24,14 +24,20 @@ framing reset to 1.0×. App, Share and nearby Bluetooth mode switching, retained
 cropping, Live Photo frame selection and Chinese accessibility text were also
 checked in targeted UI flows on the same simulator.
 
-`dashboards-floating-send.png` and `activity-floating-send.png` were refreshed on 26 October 2026 from the working
+`dashboards-floating-send.png` was refreshed on 26 October 2026 from the working
 tree based on `830c083`, with the independent Send button and top-message layout.
-They are the original `Dashboards Root Toolbar` and `Activity Root Toolbar`
-attachments from
+It is the original `Dashboards Root Toolbar` attachment from
 `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent`
 in `/tmp/tesserae-floating-send/phone-unified.xcresult`, on the
 `Tesserae Adaptive iPhone` simulator. The navigation title, bottom tabs and Send
 placement were checked before replacing the superseded captures.
+
+`activity-compact-resend.png` shows the shared Activity action with a compact
+Resend label and a larger tap target. It is the original `Activity Root Toolbar`
+attachment from `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent`
+in `self-hosted-activity-final.xcresult`, captured on 29 November 2026 on the
+`Tesserae Dashboard Push QA` simulator (iPhone 18 Pro, iOS 27.0), in English
+and light appearance, from the working tree based on `d2fb65b`.
 
 `gallery-folder-floating-send.png` shows the shared Send button inside the
 Library's family folder. It is the original `Library folder shared toolbar`
@@ -70,7 +76,7 @@ were inspected before replacing the previous capture.
 | `lineup-editor-actions.png` | New Manual Lineup, native icon actions, selected display and two Dashboards |
 | `gallery-folder-floating-send.png` | Library → family folder, square image grid, More/Add capsule, and floating Send button |
 | `send-photo-compact-fit-toggle.png` | Send → Use Sample → reset framing, centered Fill at 1.0×, compact one-tap fit button and display choices |
-| `activity-floating-send.png` | Demo Mode → Activity |
+| `activity-compact-resend.png` | Demo Mode → Activity |
 | `bluetooth-maintenance.png` | Simulated PicPak → authenticated Maintenance, current battery status |
 | `dashboard-components-floating-send.png` | Pantry → Demo Reminders settings, before searching or editing a field |
 | `lineup-selection-actions.png` | New Manual Lineup → two selected Dashboards and shared Done capsule |
