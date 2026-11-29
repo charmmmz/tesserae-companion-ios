@@ -107,7 +107,6 @@ struct SendView: View {
     @State private var bluetoothSession: BluetoothShareSession?
     @State private var bluetoothTargetID: String?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var previewHeight: CGFloat = 276
     @State private var source: SendSource = .photo
     @State private var pickerItem: MediaPickerSelection?
@@ -592,67 +591,11 @@ struct SendView: View {
         isPhotoPickerPresented = true
     }
 
-    @ViewBuilder
     private var previewTargetPicker: some View {
-        if selectedDisplays.count > 1 {
-            Menu {
-                ForEach(selectedDisplays) { display in
-                    Button {
-                        previewDeviceID = display.id
-                    } label: {
-                        Label(
-                            "\(display.name) · \(PanelAspectRatio(panel: display.panel).displayName)",
-                            systemImage: previewDisplay?.id == display.id
-                                ? "checkmark.circle.fill"
-                                : "circle"
-                        )
-                    }
-                    .accessibilityIdentifier(
-                        "send-preview-display-\(display.id)"
-                    )
-                }
-            } label: {
-                previewTargetLabel(showsChevron: true)
-            }
-            .menuIndicator(.hidden)
-            .accessibilityIdentifier("send-preview-display-picker")
-        } else {
-            previewTargetLabel(showsChevron: false)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(previewTargetSummary)
-                .accessibilityIdentifier("send-preview-display-picker")
+        SendPreviewTargetPicker(targets: selectedDisplays.map { .init(id: $0.id, name: $0.name, panel: $0.panel) },
+            selectedID: previewDisplay?.id, summary: previewTargetSummary, hasDestination: hasSelectedDestination) {
+            previewDeviceID = $0
         }
-    }
-
-    private func previewTargetLabel(showsChevron: Bool) -> some View {
-        HStack(spacing: 5) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                Image(
-                    systemName: !hasSelectedDestination
-                        ? "rectangle.slash"
-                        : "rectangle.on.rectangle"
-                )
-                .accessibilityHidden(true)
-            }
-            Text(previewTargetSummary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            if showsChevron {
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-            }
-        }
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(TesseraeTheme.accent)
-        .padding(.horizontal, 2)
-        .padding(.vertical, 7)
-        .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 44)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .layoutPriority(1)
     }
 
     private var previewTargetName: String {
@@ -673,25 +616,11 @@ struct SendView: View {
 
 
     private var targetCard: some View {
-        VStack(
-            alignment: .leading,
-            spacing: TesseraeComposerLayout.selectionCardSpacing
-        ) {
-            Text("Displays")
-                .font(.headline)
-
+        SendDisplayTargetsCard {
             if sendTargets.isEmpty {
-                ContentUnavailableView {
-                    Label("No Displays", systemImage: "rectangle.slash")
-                } description: {
-                    Text("Refresh Displays before sending an image.")
-                } actions: {
-                    Button("Refresh") {
-                        Task { await model.refresh() }
-                    }
-                    .buttonStyle(.bordered)
+                SendNoDisplays {
+                    Task { await model.refresh() }
                 }
-                .frame(maxWidth: .infinity)
             } else {
                 VStack(spacing: 0) {
                     ForEach(sendTargets) { target in
@@ -716,9 +645,6 @@ struct SendView: View {
                 }
             }
         }
-        .tesseraeCard()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("send-displays-card")
     }
 
     private var imageSelectionLabel: String {
@@ -1045,6 +971,103 @@ struct SendView: View {
             displayMaxEdge,
             model.capabilities?.limits.imageMaxEdge ?? displayMaxEdge
         )
+    }
+}
+
+struct SendPreviewTarget: Identifiable {
+    let id: String
+    let name: String
+    let panel: PanelProfile
+}
+
+struct SendPreviewTargetPicker: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let targets: [SendPreviewTarget]
+    let selectedID: String?
+    let summary: String
+    let hasDestination: Bool
+    let select: (String) -> Void
+
+    var body: some View {
+        if targets.count > 1 {
+            Menu {
+                ForEach(targets) { target in
+                    Button {
+                        select(target.id)
+                    } label: {
+                        Label("\(target.name) · \(PanelAspectRatio(panel: target.panel).displayName)",
+                            systemImage: selectedID == target.id ? "checkmark.circle.fill" : "circle")
+                    }
+                    .accessibilityIdentifier("send-preview-display-\(target.id)")
+                }
+            } label: {
+                label(showsChevron: true)
+            }
+            .menuIndicator(.hidden)
+            .accessibilityIdentifier("send-preview-display-picker")
+        } else {
+            label(showsChevron: false)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(summary)
+                .accessibilityIdentifier("send-preview-display-picker")
+        }
+    }
+
+    private func label(showsChevron: Bool) -> some View {
+        HStack(spacing: 5) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: hasDestination ? "rectangle.on.rectangle" : "rectangle.slash")
+                    .accessibilityHidden(true)
+            }
+            Text(summary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            if showsChevron {
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            }
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(TesseraeTheme.accent)
+        .padding(.horizontal, 2)
+        .padding(.vertical, 7)
+        .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 44)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .layoutPriority(1)
+    }
+}
+
+struct SendDisplayTargetsCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TesseraeComposerLayout.selectionCardSpacing) {
+            Text("Displays").font(.headline)
+            content()
+        }
+        .tesseraeCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("send-displays-card")
+    }
+}
+
+struct SendNoDisplays: View {
+    let refresh: (() -> Void)?
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("No Displays", systemImage: "rectangle.slash")
+        } description: {
+            Text("Refresh Displays before sending an image.")
+        } actions: {
+            if let refresh {
+                Button("Refresh", action: refresh).buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

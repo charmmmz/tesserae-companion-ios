@@ -90,6 +90,8 @@ import XCTest
         let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'send-display-'"))
             .allElementsBoundByIndex.filter(\.isSelected)
         XCTAssertEqual(selected.count, 1)
+        XCTAssertTrue(app.descendants(matching: .any)["send-preview-display-picker"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["send-preview-display-picker"].exists)
         reveal(portrait, in: app); if !portrait.isSelected { portrait.tap() }
         let picker = app.buttons["send-preview-display-picker"]
         reveal(picker, in: app); picker.tap()
@@ -186,9 +188,15 @@ import XCTest
         XCTAssertTrue(app.buttons["cloud-device-a3_land"].waitForExistence(timeout: 15))
         capture(app, "cloud-displays-cards")
         app.tabBars.buttons["Dashboards"].tap()
-        let search = app.textFields["cloud-dashboard-search"]
+        let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         capture(app, "cloud-dashboard-cards")
+        let mode = app.buttons["dashboard-layout-toggle"]
+        XCTAssertTrue(mode.isHittable)
+        if mode.label == "Use Card View" { mode.tap() }
+        mode.tap()
+        XCTAssertEqual(mode.label, "Use Card View")
+        XCTAssertFalse(app.buttons["cloud-dashboard-push-a3_page_land"].exists)
         search.tap()
         search.typeText("Portrait")
         XCTAssertFalse(app.buttons["cloud-page-a3_page_land"].exists)
@@ -209,6 +217,10 @@ import XCTest
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
         capture(app, "A3-other-dashboard-read-only")
         app.navigationBars.buttons.firstMatch.tap()
+        let cancelSearch = app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Cancel"])).firstMatch
+        if !mode.exists, cancelSearch.exists, cancelSearch.isHittable { cancelSearch.tap() }
+        XCTAssertTrue(mode.waitForExistence(timeout: 5)); mode.tap()
+        XCTAssertEqual(mode.label, "Use List View")
         app.tabBars.buttons["Displays"].tap()
         app.buttons["cloud-device-a3_land"].tap()
         capture(app, "cloud-display-screen-preview")
@@ -217,6 +229,14 @@ import XCTest
         XCTAssertTrue(app.descendants(matching: .any)["cloud-refresh-ready"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertFalse(app.navigationBars["Refresh Details"].exists)
         capture(app, "cloud-display-refresh-confirmation")
+        let deviceDetails = app.buttons["display-device-details-a3_land"]
+        reveal(deviceDetails, in: app)
+        XCTAssertTrue(app.staticTexts["Connection & Power"].exists)
+        deviceDetails.tap()
+        XCTAssertEqual(deviceDetails.value as? String, "Expanded")
+        XCTAssertTrue(app.staticTexts["Device ID"].waitForExistence(timeout: 5))
+        capture(app, "cloud-shared-device-details")
+        deviceDetails.tap()
         openLatestResult(app)
         assertOutcome("Ready for next wake", device: "a3_land", in: app)
         capture(app, "cloud-refresh-activity-detail")
@@ -279,23 +299,45 @@ import XCTest
         let app = launch()
         try await authorize(app)
         app.tabBars.buttons["Dashboards"].tap()
+        let mode = app.buttons["dashboard-layout-toggle"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        if mode.label == "Use Card View" { mode.tap() }
+        let thumbnail = app.buttons.matching(identifier: "cloud-dashboard-preview-button-a3_page_portrait").firstMatch
+        reveal(thumbnail, in: app)
+        let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in thumbnail.isEnabled }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 10), .completed)
+        thumbnail.tap()
+        let expanded = app.descendants(matching: .any)["cloud-dashboard-preview-expanded-a3_page_portrait"].firstMatch
+        XCTAssertTrue(expanded.waitForExistence(timeout: 5))
+        thumbnail.tap()
+        XCTAssertTrue(expanded.waitForNonExistence(timeout: 5))
         let listPush = app.buttons.matching(identifier: "cloud-dashboard-push-a3_page_portrait").firstMatch
         reveal(listPush, in: app)
         listPush.tap()
         let submit = app.buttons["cloud-dashboard-submit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 8))
-        let portrait = app.switches["cloud-dashboard-target-a3_portrait"]
-        let other = app.switches["cloud-dashboard-target-a3_unbound"]
-        reveal(portrait, in: app)
-        if portrait.value as? String == "1" {
-            portrait.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["cloud-dashboard-sheet-title"].exists)
+        let preview = app.descendants(matching: .any)["cloud-dashboard-preview-a3_page_portrait"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        let caption = app.staticTexts["cloud-dashboard-preview-caption-a3_page_portrait"]
+        XCTAssertEqual(submit.frame.midX, caption.frame.midX, accuracy: 2)
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard-open-web"].firstMatch.isHittable)
+        let selectAll = app.buttons["Select All"]
+        reveal(selectAll, in: app)
+        selectAll.tap()
+        XCTAssertEqual(submit.label, "Push to 5 Displays")
+        for id in ["a3_land", "a3_portrait", "a3_large", "a3_native"] {
+            let display = app.buttons["cloud-dashboard-device-\(id)"]
+            reveal(display, in: app)
+            XCTAssertTrue(display.isSelected)
+            display.tap()
+            XCTAssertFalse(display.isSelected)
         }
-        XCTAssertEqual(portrait.value as? String, "0")
+        let other = app.buttons["cloud-dashboard-device-a3_unbound"]
         reveal(other, in: app)
-        if other.value as? String != "1" {
-            other.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        }
-        XCTAssertEqual(other.value as? String, "1")
+        XCTAssertTrue(other.isSelected)
+        XCTAssertEqual(submit.label, "Push to No assigned page A")
+        XCTAssertGreaterThanOrEqual(submit.frame.height, 44)
         capture(app, "cloud-dashboard-target-selection")
         submit.tap()
         let feedback = app.descendants(matching: .any)["cloud-send-ready"].firstMatch
@@ -316,7 +358,7 @@ import XCTest
         capture(app, "cloud-dashboard-detail-push")
         detailPush.tap()
         XCTAssertTrue(submit.waitForExistence(timeout: 8))
-        app.navigationBars.buttons["Cancel"].tap()
+        app.buttons["Cancel"].tap()
         XCTAssertTrue(detailPush.waitForExistence(timeout: 5))
     }
 

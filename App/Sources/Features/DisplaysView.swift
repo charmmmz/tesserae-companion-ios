@@ -625,91 +625,117 @@ struct DisplayDetailRow<Value: View>: View {
     }
 }
 
-private struct DisplayCard: View {
-    @Environment(AppModel.self) private var model
-    @Environment(NearbyDeviceManager.self) private var nearby
-    private var local: DisplayBluetoothPresentation {
-        nearby.displayRecords.presentation(for: display, serverID: model.activeStorageID)
-    }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+struct DisplayCardDetails: View {
+    let name: String
+    let hardware: DisplayHardwarePresentation
+    let local: DisplayBluetoothPresentation
+    let metricsIdentifier: String
+    let fallbackIcon: String
+    var canonicalIcon: String?
+    var freshness: DisplayFreshness?
+    var lastSeenAt: Date?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let display: DisplaySummary
-    let preview: PreviewImageState?
+
     var body: some View {
-        DisplayCardLayout {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center, spacing: 8) {
-                    displayIdentityIcon
-
-                    Text(display.name)
-                        .font(.headline)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .layoutPriority(1)
-                }
-
-                DisplayHardwareBadge(
-                    presentation: display.hardwarePresentation
-                )
-
-                (dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                    : AnyLayout(HStackLayout(spacing: 12))) {
-                    metric(
-                        local.batterySymbolName,
-                        local.batteryText
-                    )
-                    if local.isBluetooth {
-                        BluetoothModeLabel(compact: true)
-                    } else {
-                        metric("wifi", "Wi-Fi")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("display-metrics-\(display.id)")
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .center, spacing: 8) {
+                identityIcon
+                Text(name)
+                    .font(.headline)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
             }
-        } preview: { canvasSize in
-            panelPreview(in: canvasSize)
+
+            DisplayHardwareBadge(presentation: hardware)
+
+            let metrics = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            metrics {
+                Label(local.batteryText, systemImage: local.batterySymbolName)
+                    .labelStyle(.titleAndIcon)
+                if local.isBluetooth {
+                    BluetoothModeLabel(compact: true)
+                } else if freshness != nil {
+                    Label("Wi-Fi", systemImage: "wifi").labelStyle(.titleAndIcon)
+                } else if let lastSeenAt {
+                    Label {
+                        Text(lastSeenAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                    } icon: {
+                        Image(systemName: "clock")
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier(metricsIdentifier)
         }
     }
 
-    private var displayIdentityIcon: some View {
-        ZStack(alignment: .bottomTrailing) {
-            PhosphorIcon(
-                name: display.canonicalIconName,
-                size: 19,
-                fallbackSystemName: display.previewSymbol
-            )
-
-            Circle()
-                .fill(local.isBluetooth ? TesseraeTheme.info : display.freshnessColor)
-                .frame(width: 8, height: 8)
-                .overlay {
-                    Circle()
-                        .stroke(cardSurfaceColor, lineWidth: 1.5)
-                }
-                .offset(x: 2, y: 2)
+    private var identityIcon: some View {
+        let status = local.isBluetooth ? String(localized: "Bluetooth Mode") : freshness?.label
+        let statusColor = local.isBluetooth ? TesseraeTheme.info : freshness?.color
+        return ZStack(alignment: .bottomTrailing) {
+            PhosphorIcon(name: canonicalIcon, size: 19, fallbackSystemName: fallbackIcon)
+            if let statusColor {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 8, height: 8)
+                    .overlay { Circle().stroke(TesseraeTheme.surface, lineWidth: 1.5) }
+                    .offset(x: 2, y: 2)
+            }
         }
         .frame(width: 24, height: 24)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(local.isBluetooth ? String(localized: "Bluetooth Mode") : display.freshnessLabel)
+        .accessibilityLabel(status ?? "")
+        .accessibilityHidden(status == nil)
     }
+}
 
-    private var cardSurfaceColor: Color {
-        TesseraeTheme.surface
+struct DisplayCardPreview<Artwork: View>: View {
+    let panel: PanelProfile
+    let canvasSize: CGSize
+    var pendingDisplayID: String?
+    @ViewBuilder let artwork: () -> Artwork
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let size = panel.fittedPreviewSize(maxWidth: canvasSize.width, maxHeight: canvasSize.height)
+        ZStack(alignment: .topTrailing) {
+            artwork()
+            if let pendingDisplayID {
+                PendingRenderGlyph()
+                    .offset(x: 6, y: -6)
+                    .transition(.scale(scale: 0.75).combined(with: .opacity))
+                    .accessibilityElement()
+                    .accessibilityLabel("Waiting for display refresh")
+                    .accessibilityHint("A frame is queued. Device collection and screen appearance are not confirmed.")
+                    .accessibilityIdentifier("display-pending-indicator-\(pendingDisplayID)")
+            }
+        }
+        .frame(width: CGFloat(size.width), height: CGFloat(size.height))
+        .frame(width: canvasSize.width, height: canvasSize.height)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: pendingDisplayID)
     }
+}
 
-    private func panelPreview(in previewCanvasSize: CGSize) -> some View {
-        let previewSize = display.panel.fittedPreviewSize(
-            maxWidth: previewCanvasSize.width,
-            maxHeight: previewCanvasSize.height
-        )
+private struct DisplayCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(NearbyDeviceManager.self) private var nearby
+    let display: DisplaySummary
+    let preview: PreviewImageState?
 
-        return ZStack {
-            Color.clear
-
-            ZStack(alignment: .topTrailing) {
+    var body: some View {
+        let local = nearby.displayRecords.presentation(for: display, serverID: model.activeStorageID)
+        let isWaiting = display.hasPendingRender == true && !local.isBluetooth && !local.usesLocalPreview
+        DisplayCardLayout {
+            DisplayCardDetails(name: display.name, hardware: display.hardwarePresentation, local: local,
+                metricsIdentifier: "display-metrics-\(display.id)", fallbackIcon: display.previewSymbol,
+                canonicalIcon: display.canonicalIconName, freshness: display.freshness)
+        } preview: { canvasSize in
+            DisplayCardPreview(panel: display.panel, canvasSize: canvasSize, pendingDisplayID: isWaiting ? display.id : nil) {
                 PreviewArtwork(
                     state: local.preview ?? preview,
                     placeholderSystemName: display.previewSymbol,
@@ -718,44 +744,9 @@ private struct DisplayCard: View {
                     accessibilityIdentifier: "display-preview-\(display.id)",
                     placeholderDetail: "\(display.panel.width) × \(display.panel.height)"
                 )
-
-                if display.hasPendingRender == true && !local.isBluetooth && !local.usesLocalPreview {
-                    PendingRenderGlyph()
-                        .offset(x: 6, y: -6)
-                        .transition(
-                            .scale(scale: 0.75)
-                                .combined(with: .opacity)
-                        )
-                        .accessibilityElement()
-                        .accessibilityLabel("Waiting for display refresh")
-                        .accessibilityHint(
-                            "A frame is queued. Device collection and screen appearance are not confirmed."
-                        )
-                        .accessibilityIdentifier(
-                            "display-pending-indicator-\(display.id)"
-                        )
-                }
             }
-            .frame(
-                width: CGFloat(previewSize.width),
-                height: CGFloat(previewSize.height)
-            )
         }
-        .frame(
-            width: previewCanvasSize.width,
-            height: previewCanvasSize.height
-        )
-        .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.2),
-            value: display.hasPendingRender
-        )
     }
-
-    private func metric(_ symbol: String, _ value: String) -> some View {
-        Label(value, systemImage: symbol)
-            .labelStyle(.titleAndIcon)
-    }
-
 }
 
 private struct PendingRenderGlyph: View {
@@ -844,62 +835,12 @@ struct DisplayDetailView: View {
                     nextUpdateCard
                 }
 
-                detailCard(
-                    "Connection & Power",
-                    systemImage: "antenna.radiowaves.left.and.right"
-                ) {
-                    detailRow("Status") {
-                        if local.isBluetooth {
-                            BluetoothModeLabel()
-                        } else {
-                            Label(currentDisplay.freshnessLabel, systemImage: currentDisplay.freshnessSymbol)
-                                .foregroundStyle(currentDisplay.freshnessColor)
-                        }
-                    }
-
-                    detailRow("Last Seen") {
-                        if let lastSeenAt = local.lastSeenAt(fallback: currentDisplay.lastSeenAt) {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(lastSeenAt, style: .relative)
-                                Text(
-                                    lastSeenAt,
-                                    format: .dateTime
-                                        .year()
-                                        .month()
-                                        .day()
-                                        .hour()
-                                        .minute()
-                                )
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("Not reported")
-                        }
-                    }
-
-                    detailRow("Battery") {
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Label(local.batteryText, systemImage: local.batterySymbolName)
-                            if let voltage = local.voltageText, voltage != local.batteryText {
-                                Text(voltage).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let date = local.batteryDate {
-                                Text(date, format: .dateTime.month().day().hour().minute())
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
-                    if !local.isBluetooth {
-                        detailRow("Signal") {
-                            Text(currentDisplay.rssiDBM.map { "\($0) dBm" } ?? String(localized: "Not reported"))
-                                .accessibilityIdentifier("display-signal-\(currentDisplay.id)")
-                        }
-                    }
-                }
-
-                DisplayDeviceDetails(display: currentDisplay, firmwareVersion: local.firmwareVersion)
+                DisplayConnectionPowerCard(
+                    deviceID: currentDisplay.id, bluetooth: local, freshness: currentDisplay.freshness,
+                    lastSeenAt: currentDisplay.lastSeenAt, signal: currentDisplay.rssiDBM.map { "\($0) dBm" }
+                )
+                DisplayDeviceDetails(deviceID: currentDisplay.id, kind: currentDisplay.kind,
+                    panel: currentDisplay.panel, firmwareVersion: local.firmwareVersion)
             }
             .padding(16)
         }
@@ -1214,26 +1155,67 @@ struct DisplayDetailView: View {
         )
     }
 
-    private func detailCard<Content: View>(
-        _ title: LocalizedStringKey,
-        systemImage: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        DisplayDetailCard(title: title, systemImage: systemImage, content: content)
-    }
+}
 
-    private func detailRow<Value: View>(
-        _ title: LocalizedStringKey,
-        @ViewBuilder value: () -> Value
-    ) -> some View {
-        DisplayDetailRow(title: title, value: value)
+struct DisplayConnectionPowerCard: View {
+    let deviceID: String
+    let bluetooth: DisplayBluetoothPresentation
+    let freshness: DisplayFreshness
+    let lastSeenAt: Date?
+    let signal: String?
+
+    var body: some View {
+        DisplayDetailCard(title: "Connection & Power", systemImage: "antenna.radiowaves.left.and.right") {
+            DisplayDetailRow(title: "Status") {
+                if bluetooth.isBluetooth {
+                    BluetoothModeLabel()
+                } else {
+                    Label(freshness.label, systemImage: freshness.symbol)
+                        .foregroundStyle(freshness.color)
+                }
+            }
+            DisplayDetailRow(title: "Last Seen") {
+                if let date = bluetooth.lastSeenAt(fallback: lastSeenAt) {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(date, style: .relative)
+                        Text(date, format: .dateTime.year().month().day().hour().minute())
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Not reported")
+                }
+            }
+            DisplayDetailRow(title: "Battery") {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Label(bluetooth.batteryText, systemImage: bluetooth.batterySymbolName)
+                    if let voltage = bluetooth.voltageText, voltage != bluetooth.batteryText {
+                        Text(voltage).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let date = bluetooth.batteryDate {
+                        Text(date, format: .dateTime.month().day().hour().minute())
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if !bluetooth.isBluetooth {
+                DisplayDetailRow(title: "Signal") {
+                    Text(signal ?? String(localized: "Not reported"))
+                        .accessibilityIdentifier("display-signal-\(deviceID)")
+                }
+            }
+        }
     }
 }
 
-private struct DisplayDeviceDetails: View {
+struct DisplayDeviceDetails: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let display: DisplaySummary
+    let deviceID: String
+    let kind: String
+    let panel: PanelProfile
     let firmwareVersion: String?
+    private var hardware: DisplayHardwarePresentation { .init(kind: kind) }
     @State private var isExpanded = false
 
     var body: some View {
@@ -1245,31 +1227,31 @@ private struct DisplayDeviceDetails: View {
 
                 detailRow("Manufacturer") {
                     Text(
-                        display.hardwarePresentation.brand?.displayName
+                        hardware.brand?.displayName
                             ?? String(localized: "Not reported")
                     )
                 }
 
                 detailRow("Model") {
                     Text(
-                        display.hardwarePresentation.modelName
+                        hardware.modelName
                             ?? String(localized: "Not reported")
                     )
                 }
 
                 detailRow("Firmware") {
                     Text(firmwareVersion ?? String(localized: "Not reported"))
-                        .accessibilityIdentifier("display-firmware-\(display.id)")
+                        .accessibilityIdentifier("display-firmware-\(deviceID)")
                 }
 
                 detailRow("Device Type") {
-                    Text(display.kind)
+                    Text(kind)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                 }
 
                 detailRow("Device ID") {
-                    Text(display.id)
+                    Text(deviceID)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                 }
@@ -1277,16 +1259,16 @@ private struct DisplayDeviceDetails: View {
                 Divider()
 
                 detailRow("Resolution") {
-                    Text("\(display.panel.width) × \(display.panel.height)")
+                    Text("\(panel.width) × \(panel.height)")
                         .monospacedDigit()
                 }
 
                 detailRow("Orientation") {
-                    Text(display.orientationLabel)
+                    Text(panel.detailsOrientationLabel)
                 }
 
                 detailRow("Colour Gamut") {
-                    Text(display.gamutLabel)
+                    Text(panel.detailsGamutLabel)
                 }
 
             }
@@ -1306,7 +1288,7 @@ private struct DisplayDeviceDetails: View {
                         .font(.headline)
                         .foregroundStyle(Color.primary)
 
-                    DisplayHardwareBadge(presentation: display.hardwarePresentation)
+                    DisplayHardwareBadge(presentation: hardware)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1322,7 +1304,7 @@ private struct DisplayDeviceDetails: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
-        .accessibilityIdentifier("display-device-details-\(display.id)")
+        .accessibilityIdentifier("display-device-details-\(deviceID)")
     }
 
     private func detailRow<Value: View>(
@@ -1350,58 +1332,80 @@ private extension DisplaySummary {
         )
     }
 
-    var freshnessLabel: String {
-        switch freshness {
-        case .fresh: String(localized: "Recently seen")
-        case .stale: String(localized: "Last seen earlier")
-        case .unknown: String(localized: "Unknown")
-        }
-    }
+    var freshnessLabel: String { freshness.label }
+    var freshnessSymbol: String { freshness.symbol }
+    var freshnessColor: Color { freshness.color }
 
-    var freshnessSymbol: String {
-        switch freshness {
-        case .fresh: "checkmark.circle.fill"
-        case .stale: "clock.fill"
-        case .unknown: "questionmark.circle.fill"
-        }
-    }
-
-    var freshnessColor: Color {
-        switch freshness {
-        case .fresh: TesseraeTheme.success
-        case .stale: TesseraeTheme.warning
-        case .unknown: .secondary
-        }
-    }
-
-    var previewSymbol: String {
-        panel.height > panel.width
-            ? "rectangle.portrait.inset.filled"
-            : "rectangle.inset.filled"
-    }
+    var previewSymbol: String { panel.cardPreviewSymbol }
 
     var panelAspectRatio: CGFloat {
         guard panel.height > 0 else { return 1 }
         return CGFloat(panel.width) / CGFloat(panel.height)
     }
 
-    var orientationLabel: String {
-        switch panel.orientation.lowercased() {
+}
+
+private extension DisplayFreshness {
+    var label: String {
+        switch self {
+        case .fresh: String(localized: "Recently seen")
+        case .stale: String(localized: "Last seen earlier")
+        case .unknown: String(localized: "Unknown")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .fresh: "checkmark.circle.fill"
+        case .stale: "clock.fill"
+        case .unknown: "questionmark.circle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .fresh: TesseraeTheme.success
+        case .stale: TesseraeTheme.warning
+        case .unknown: .secondary
+        }
+    }
+}
+
+extension CloudDevice.Panel {
+    var displayProfile: PanelProfile {
+        let orientation = height > width ? "portrait" : width > height ? "landscape" : ""
+        return .init(width: width, height: height, gamut: gamut ?? "", orientation: orientation)
+    }
+}
+
+extension PanelProfile {
+    var cardPreviewSymbol: String {
+        height > width ? "rectangle.portrait.inset.filled" : "rectangle.inset.filled"
+    }
+}
+
+private extension PanelProfile {
+    var detailsOrientationLabel: String {
+        switch orientation.lowercased() {
         case "portrait":
             String(localized: "Portrait")
         case "landscape":
             String(localized: "Landscape")
+        case "":
+            String(localized: "Not reported")
         default:
-            panel.orientation.localizedCapitalized
+            orientation.localizedCapitalized
         }
     }
 
-    var gamutLabel: String {
-        switch panel.gamut.lowercased() {
+    var detailsGamutLabel: String {
+        switch gamut.lowercased() {
         case "spectra_6", "waveshare_e6", "e6":
             String(localized: "Spectra 6 · 6-color")
+        case "":
+            String(localized: "Not reported")
         default:
-            panel.gamut
+            gamut
                 .replacingOccurrences(of: "_", with: " ")
                 .localizedCapitalized
         }

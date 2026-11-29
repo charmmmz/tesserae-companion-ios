@@ -384,6 +384,35 @@ import XCTest
         XCTAssertFalse(app.buttons["send-submit"].isEnabled)
         capture(app, "Retained Review Unavailable Target Localized Layout")
     }
+
+    func testClosingRetainedPhotoReviewReturnsToPendingItem() async throws {
+        let app = launch()
+        try await authorize(app)
+        let identifier = try XCTUnwrap(ProcessInfo.processInfo.environment["TESSERAE_CLOUD_UI_PENDING_ID"])
+        app.tabBars.buttons["Activity"].tap()
+        let row = app.buttons["cloud-pending-" + identifier]
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        reveal(row, in: app)
+        row.tap()
+
+        let review = app.buttons["cloud-pending-review"]
+        let close = app.buttons["root-send-close"]
+        let preview = app.images["cloud-pending-preview"]
+        for _ in 0..<2 {
+            reveal(review, in: app)
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                review.exists && review.isEnabled
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+            review.tap()
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Close should dismiss Review Photo")
+            XCTAssertTrue(preview.waitForExistence(timeout: 5), "Closing must keep the unsent photo")
+        }
+        capture(app, "Pending Photo After Closing Review")
+    }
+
     func testPhotosColdShareReadOnlyLayout() async throws {
         let photos = try await openCloudLivePhotoShare()
         let send = photos.buttons["share-send"]

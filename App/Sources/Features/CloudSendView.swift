@@ -14,7 +14,7 @@ struct CloudSendSheet: View {
     var recovery: CloudPendingReview? = nil
     let onAccepted: (UUID) -> Void
     @Environment(ConnectionHost.self) private var host
-    @Environment(CompanionPresentation.self) private var presentation
+    @Environment(\.dismiss) private var dismiss
     @State private var media = MediaFrameSession()
     @State private var previewImage: UIImage?
     @State private var framing = PhotoFramingSession()
@@ -55,7 +55,8 @@ struct CloudSendSheet: View {
             isReady: fit == .fill && media.output != nil && !media.isBusy && !isPreparing && !selectedIDs.isEmpty)
     }
     var body: some View {
-        NavigationStack {
+        SendComposerPanel(title: String(localized: recovery == nil ? "Send" : "Review Photo"),
+            isSubmitting: isPreparing, close: { dismiss() }) {
             if reviewHasExpired {
                 ContentUnavailableView("Item Expired", systemImage: "clock.badge.exclamationmark",
                     description: Text("This unsent photo is no longer available."))
@@ -74,60 +75,55 @@ struct CloudSendSheet: View {
                     }
                     .tesseraeCard()
                 } controls: {
-                    VStack(alignment: .leading, spacing: TesseraeComposerLayout.selectionCardSpacing) {
-                        Text("Displays").font(.headline)
+                    SendDisplayTargetsCard {
                         if let savedDisplayWarning {
                             Text(savedDisplayWarning)
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("cloud-send-saved-displays-unavailable")
                         }
-                        ForEach(devices) { device in
-                            Button {
-                                savedDisplayWarning = nil
-                                if selectedIDs.contains(device.id) { selectedIDs.remove(device.id) }
-                                else { selectedIDs.insert(device.id); previewID = device.id }
-                            } label: {
-                                TesseraeDisplaySelectionRow(name: device.name,
-                                    resolution: "\(device.panel.width)×\(device.panel.height)",
-                                    isSelected: selectedIDs.contains(device.id), transport: nil, isAvailable: true)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!didLoadPreferences)
-                            .accessibilityIdentifier("send-display-\(device.id)")
-                        }
-                        ForEach(unavailableIDs, id: \.self) { id in
-                            Button { selectedIDs.remove(id) } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    TesseraeDisplaySelectionRow(name: recovery?.read.devices.first { $0.id == id }?.name ?? id,
-                                        resolution: "", isSelected: true, transport: nil, isAvailable: false)
-                                    Text(recovery?.read.devices.contains { $0.id == id } == true
-                                        ? "This display's panel configuration is not supported. Deselect it to continue."
-                                        : "This display is no longer available. Deselect it to continue.")
-                                        .font(.footnote).foregroundStyle(.secondary)
+                        if !devices.isEmpty || !unavailableIDs.isEmpty {
+                            VStack(spacing: 0) {
+                                ForEach(devices) { device in
+                                    Button {
+                                        savedDisplayWarning = nil
+                                        if selectedIDs.contains(device.id) { selectedIDs.remove(device.id) }
+                                        else { selectedIDs.insert(device.id); previewID = device.id }
+                                    } label: {
+                                        TesseraeDisplaySelectionRow(name: device.name,
+                                            resolution: "\(device.panel.width)×\(device.panel.height)",
+                                            isSelected: selectedIDs.contains(device.id), transport: nil, isAvailable: true)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!didLoadPreferences)
+                                    .accessibilityIdentifier("send-display-\(device.id)")
+                                }
+                                ForEach(unavailableIDs, id: \.self) { id in
+                                    Button { selectedIDs.remove(id) } label: {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            TesseraeDisplaySelectionRow(name: recovery?.read.devices.first { $0.id == id }?.name ?? id,
+                                                resolution: "", isSelected: true, transport: nil, isAvailable: false)
+                                            Text(recovery?.read.devices.contains { $0.id == id } == true
+                                                ? "This display's panel configuration is not supported. Deselect it to continue."
+                                                : "This display is no longer available. Deselect it to continue.")
+                                                .font(.footnote).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain).accessibilityIdentifier("cloud-review-unavailable-\(id)")
                                 }
                             }
-                            .buttonStyle(.plain).accessibilityIdentifier("cloud-review-unavailable-\(id)")
                         }
                         if devices.isEmpty {
-                            Text("Refresh Displays before sending an image.").foregroundStyle(.secondary)
+                            SendNoDisplays(refresh: recovery == nil ? { Task { await model.refresh() } } : nil)
                         }
                         Text("A generated frame appears on each display's next wake. Its dashboard binding stays unchanged.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    .tesseraeCard()
                 }
                 .disabled(isPreparing)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasHeight = composerCanvasHeight(in: $0) }
-                .navigationTitle(recovery == nil ? String(localized: "Send") : String(localized: "Review Photo"))
-                .navigationBarTitleDisplayMode(.inline)
                 .tesseraeScreenBackground()
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close", systemImage: "xmark") { presentation.sheet = nil }
-                            .labelStyle(.iconOnly).disabled(isPreparing)
-                            .accessibilityIdentifier("root-send-close")
-                    }
                     TesseraeToolbarActions(identifier: "send-toolbar-actions") {
                         Button("Send to Displays", systemImage: "paperplane.fill") { send() }
                             .disabled(media.output == nil || media.isBusy || media.isScrubbing || isLoadingMedia || selectedIDs.isEmpty || !unavailableIDs.isEmpty || isPreparing || reviewHasExpired)
@@ -136,11 +132,6 @@ struct CloudSendSheet: View {
                 }
             }
         }
-        .frame(idealWidth: 960, idealHeight: 760)
-        .presentationSizing(.fitted)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(isPreparing)
         .mediaLibraryPicker(isPresented: $pickerPresented, selection: $selection, livePhotosOnly: livePhotosOnly)
         .task(id: selection?.id) { await loadSelection() }
         .task {
@@ -148,20 +139,19 @@ struct CloudSendSheet: View {
             else { await loadPreferences() }
         }
         .sheet(isPresented: Binding(get: { recoveryOutcome != nil }, set: { if !$0 { recoveryOutcome = nil } })) {
-            if let recoveryOutcome {
+            if let outcome = recoveryOutcome {
                 NavigationStack {
-                    CloudEntryOutcomeView(completion: recoveryOutcome)
+                    CloudEntryOutcomeView(completion: outcome)
                         .toolbar { ToolbarItem(placement: .confirmationAction) {
-                            Button("Done", systemImage: "checkmark") { presentation.sheet = nil }
+                            Button("Done", systemImage: "checkmark") { recoveryOutcome = nil }
                                 .labelStyle(.iconOnly)
                         } }
                 }
             }
         }
-        .onAppear { presentation.isSendComposerPresented = true }
         .onDisappear {
             if recovery != nil { recoverySubmissionTask?.cancel() }
-            media.cancelWork(); framing.discardAnalysis(); presentation.isSendComposerPresented = false
+            media.cancelWork(); framing.discardAnalysis()
         }
         .task(id: recovery?.input.expiresAt) {
             guard let deadline = recovery?.input.expiresAt else { return }
@@ -185,8 +175,7 @@ struct CloudSendSheet: View {
 
     @ViewBuilder private var canvas: some View {
         if let preview {
-            let panel = PanelProfile(width: preview.panel.width, height: preview.panel.height,
-                gamut: preview.panel.gamut ?? "", orientation: preview.panel.width >= preview.panel.height ? "landscape" : "portrait")
+            let panel = preview.panel.displayProfile
             TesseraePanelImagePreview(image: image, panel: panel, contentInset: preview.panel.underscan ?? 0,
                 fit: fit, maximumCanvasHeight: canvasHeight - 14, emptyTitle: String(localized: "Choose a photo or video"),
                 accessibilityIdentifier: "send-panel-preview", imageAccessibilityIdentifier: "selected-image-preview",
@@ -200,29 +189,19 @@ struct CloudSendSheet: View {
             ContentUnavailableView("No Cloud Displays", systemImage: "display")
         }
     }
-    @ViewBuilder private var previewPicker: some View {
-        if selected.isEmpty {
-            Text("None selected").font(.footnote).foregroundStyle(.secondary)
-        } else {
-            selectedPreviewPicker
-        }
+    private var previewPicker: some View {
+        let targets = selected.map { SendPreviewTarget(id: $0.id, name: $0.name, panel: $0.panel.displayProfile) }
+        let summary = selected.isEmpty ? String(localized: "None selected") : previewSummary
+        return SendPreviewTargetPicker(targets: targets, selectedID: preview?.id, summary: summary,
+            hasDestination: !selected.isEmpty) { previewID = $0 }
     }
 
-    private var selectedPreviewPicker: some View {
-        Menu {
-            ForEach(selected) { device in
-                Button { previewID = device.id } label: {
-                    Label(device.name, systemImage: preview?.id == device.id ? "checkmark.circle.fill" : "circle")
-                }
-                .accessibilityIdentifier("send-preview-display-\(device.id)")
-            }
-        } label: {
-            Label(preview.map { "\($0.name) · \($0.panel.width) × \($0.panel.height)" } ?? String(localized: "None selected"),
-                  systemImage: "rectangle.on.rectangle")
-                .font(.footnote.weight(.semibold)).frame(minHeight: 44)
-        }
-        .accessibilityIdentifier("send-preview-display-picker")
+    private var previewSummary: String {
+        guard let preview else { return String(localized: "Preview Display") }
+        let panel = preview.panel.displayProfile
+        return "\(preview.name) · \(panel.width) × \(panel.height) · \(PanelAspectRatio(panel: panel).displayName)"
     }
+
     private func loadPreferences() async {
         guard !didLoadPreferences else { return }
         do {

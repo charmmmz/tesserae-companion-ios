@@ -2784,7 +2784,11 @@ final class TesseraeCompanionUITests: XCTestCase {
             imagePreview.frame.maxX,
             panelPreview.frame.maxX + 1
         )
-        app.buttons["Fill"].tap()
+        let fitToggle = app.buttons["photo-fit-toggle"]
+        XCTAssertEqual(fitToggle.value as? String, "Fill Display")
+        fitToggle.tap()
+        XCTAssertTrue((panelPreview.value as? String)?.contains("fit") == true)
+        fitToggle.tap()
         XCTAssertTrue((panelPreview.value as? String)?.contains("fill") == true)
         XCTAssertTrue(
             app.descendants(matching: .any)["send-framing-hint"]

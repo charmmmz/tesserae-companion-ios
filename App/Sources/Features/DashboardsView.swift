@@ -2,7 +2,7 @@ import SwiftUI
 import TesseraeKit
 import UIKit
 
-private struct DashboardOccurrenceID: Hashable {
+struct DashboardOccurrenceID: Hashable {
     let sectionID: String
     let dashboardID: String
 
@@ -23,9 +23,17 @@ private struct DashboardSection: Identifiable {
     let dashboards: [DashboardSummary]
 }
 
-private enum DashboardLayoutMode: String {
+enum DashboardLayoutMode: String {
     case cards
     case list
+
+    func columns(horizontalSizeClass: UserInterfaceSizeClass?, dynamicTypeSize: DynamicTypeSize) -> [GridItem] {
+        if horizontalSizeClass != .regular || self == .list || dynamicTypeSize.isAccessibilitySize {
+            [GridItem(.flexible())]
+        } else {
+            [GridItem(.adaptive(minimum: 340), spacing: 12)]
+        }
+    }
 }
 
 private struct DashboardPushContext: Identifiable {
@@ -197,11 +205,7 @@ struct DashboardsView: View {
     }
 
     private var dashboardColumns: [GridItem] {
-        if horizontalSizeClass != .regular || layoutMode == .list || dynamicTypeSize.isAccessibilitySize {
-            [GridItem(.flexible())]
-        } else {
-            [GridItem(.adaptive(minimum: 340), spacing: 12)]
-        }
+        layoutMode.columns(horizontalSizeClass: horizontalSizeClass, dynamicTypeSize: dynamicTypeSize)
     }
 
     @ViewBuilder
@@ -276,7 +280,7 @@ struct DashboardsView: View {
             .padding(16)
         }
         .accessibilityIdentifier("dashboard-list")
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Dashboards")
+        .dashboardBrowseSearch($query)
         .onChange(of: query) { _, _ in
             endDashboardDrag()
             expandedOccurrenceID = nil
@@ -298,19 +302,7 @@ struct DashboardsView: View {
         }
         .toolbar {
             TesseraeRootToolbar {
-                Button {
-                    toggleLayoutMode()
-                } label: {
-                    Label(
-                        layoutMode == .cards
-                            ? "Use List View"
-                            : "Use Card View",
-                        systemImage: layoutMode == .cards
-                            ? "rectangle.stack"
-                            : "list.bullet"
-                    )
-                }
-                .accessibilityIdentifier("dashboard-layout-toggle")
+                DashboardLayoutToggle(mode: layoutMode, toggle: toggleLayoutMode)
             }
         }
         .overlay {
@@ -577,29 +569,14 @@ struct DashboardsView: View {
                     .transition(.opacity)
                 }
             } else {
-                Button {
+                DashboardBrowseListRow(name: dashboard.name,
+                    subtitle: dashboardListSubtitle(dashboard, context: pushContext),
+                    titleID: "dashboard-title-\(occurrenceID.accessibilitySuffix)",
+                    openID: "dashboard-row-\(occurrenceID.accessibilitySuffix)") {
+                    dashboardIdentityIcon(dashboard)
+                } open: {
                     settingsDashboardID = dashboard.id
-                } label: {
-                    HStack(alignment: .center, spacing: 12) {
-                        dashboardIdentityIcon(dashboard)
-
-                        dashboardListDetails(
-                            dashboard,
-                            occurrenceID: occurrenceID,
-                            pushContext: pushContext
-                        )
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(
-                    "dashboard-row-\(occurrenceID.accessibilitySuffix)"
-                )
-                .accessibilityHint("Opens Dashboard settings.")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -618,103 +595,17 @@ struct DashboardsView: View {
         occurrenceID: DashboardOccurrenceID,
         pushContext: DashboardPushContext
     ) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Button {
-                settingsDashboardID = dashboard.id
-            } label: {
-                HStack {
-                    dashboardTitle(dashboard, occurrenceID: occurrenceID)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
+        DashboardBrowseCardDetails(name: dashboard.name, kind: dashboard.kind.rawValue.capitalized,
+            targetDescription: cardTargetDescription(pushContext),
+            titleID: "dashboard-title-\(occurrenceID.accessibilitySuffix)",
+            openID: "dashboard-settings-\(occurrenceID.accessibilitySuffix)",
+            open: { settingsDashboardID = dashboard.id }) {
+            DashboardBrowsePushButton(identifier: "dashboard-push-\(occurrenceID.accessibilitySuffix)",
+                isBusy: model.activeOperationIDs.contains(dashboard.id),
+                isDisabled: pushContext.initialDeviceIDs.isEmpty) {
+                dashboardToPush = pushContext
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("dashboard-settings-\(occurrenceID.accessibilitySuffix)")
-
-            Text(dashboard.kind.rawValue.capitalized)
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-
-            if let targetDescription = cardTargetDescription(pushContext) {
-                Label(
-                    targetDescription,
-                    systemImage: "rectangle.connected.to.line.below"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            }
-
-            dashboardPushButton(
-                dashboard,
-                occurrenceID: occurrenceID,
-                pushContext: pushContext
-            )
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func dashboardListDetails(
-        _ dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID,
-        pushContext: DashboardPushContext
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            dashboardTitle(dashboard, occurrenceID: occurrenceID)
-
-            Text(dashboardListSubtitle(dashboard, context: pushContext))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func dashboardTitle(
-        _ dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID
-    ) -> some View {
-        Text(dashboard.name)
-            .font(.headline)
-            .lineLimit(2)
-            .minimumScaleFactor(0.82)
-            .layoutPriority(1)
-            .accessibilityIdentifier(
-                "dashboard-title-\(occurrenceID.accessibilitySuffix)"
-            )
-    }
-
-    private func dashboardPushButton(
-        _ dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID,
-        pushContext: DashboardPushContext
-    ) -> some View {
-        Button {
-            dashboardToPush = pushContext
-        } label: {
-            HStack(spacing: 5) {
-                if model.activeOperationIDs.contains(dashboard.id) {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: "paperplane.fill")
-                }
-                Text("Push")
-            }
-            .font(.caption.weight(.semibold))
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(TesseraeTheme.accentFill)
-        .foregroundStyle(.white)
-        .controlSize(.small)
-        .fixedSize()
-        .accessibilityIdentifier(
-            "dashboard-push-\(occurrenceID.accessibilitySuffix)"
-        )
-        .disabled(
-            pushContext.initialDeviceIDs.isEmpty
-                || model.activeOperationIDs.contains(dashboard.id)
-        )
     }
 
     private func dashboardListSubtitle(
@@ -790,34 +681,15 @@ struct DashboardsView: View {
             height: previewCanvasSize.height
         )
 
-        return Button {
-            guard canExpand else { return }
+        return DashboardBrowsePreviewButton(name: dashboard.name,
+            identifier: "dashboard-preview-button-\(occurrenceID.accessibilitySuffix)",
+            canExpand: canExpand, isExpanded: isExpanded) {
             withAnimation(.smooth(duration: 0.28)) {
                 expandedOccurrenceID = isExpanded ? nil : occurrenceID
             }
-        } label: {
+        } artwork: {
             preview
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
-        .accessibilityIdentifier(
-            "dashboard-preview-button-\(occurrenceID.accessibilitySuffix)"
-        )
-        .accessibilityLabel("Preview \(dashboard.name)")
-        .accessibilityValue(
-            isExpanded ? Text("Expanded") : Text("Collapsed")
-        )
-        .accessibilityHint(
-            canExpand
-                ? Text(
-                    isExpanded
-                        ? "Collapse dashboard preview"
-                        : "Expand dashboard preview"
-                )
-                : Text("Dashboard preview unavailable")
-        )
-        .disabled(!canExpand)
     }
 
     private func dashboardPreviewImage(
@@ -836,27 +708,8 @@ struct DashboardsView: View {
         dashboard: DashboardSummary,
         occurrenceID: DashboardOccurrenceID
     ) -> some View {
-        FittedPreviewLayout(
-            aspectRatio: image.size.width / image.size.height,
-            maximumHeight: 420
-        ) {
-            Image(uiImage: image)
-                .resizable()
-                .interpolation(.none)
-                .scaledToFit()
-        }
-        .frame(maxWidth: .infinity)
-        .background(
-            Color.primary.opacity(0.055),
-            in: RoundedRectangle(cornerRadius: 15, style: .continuous)
-        )
-        .clipShape(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-        )
-        .accessibilityIdentifier(
-            "dashboard-preview-expanded-\(occurrenceID.accessibilitySuffix)"
-        )
-        .accessibilityLabel("Expanded preview for \(dashboard.name)")
+        DashboardExpandedPreview(image: image, name: dashboard.name,
+            identifier: "dashboard-preview-expanded-\(occurrenceID.accessibilitySuffix)")
     }
 
     private func dashboardPreviewSize(
@@ -977,7 +830,6 @@ enum DashboardPreviewAction {
 struct DashboardPreviewActionSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let dashboardID: String
     let dashboardName: String
@@ -990,7 +842,6 @@ struct DashboardPreviewActionSheet: View {
     @State private var selectedDeviceIDs: Set<String> = []
     @State private var didLoadInitialSelection = false
     @State private var isSubmitting = false
-    @State private var hapticEvent = TesseraeHapticEvent()
 
     private var selectedPreviewDeviceID: String? {
         if case .push = action { return previewDeviceID }
@@ -1000,114 +851,37 @@ struct DashboardPreviewActionSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            sheetHeader
-
-            ScrollView {
-                dashboardPushContent
-                    .frame(maxWidth: 760)
-                    .frame(maxWidth: .infinity)
+        let image = previewImage
+        DashboardActionPanel(
+            title: sheetTitle,
+            identifierPrefix: identifierPrefix,
+            dashboardID: dashboardID,
+            dashboardName: dashboardName,
+            image: image,
+            resolution: previewResolution(for: image),
+            webURL: webURL,
+            webLabel: String(localized: "Open in Tesserae"),
+            picker: showsDisplayPicker ? .init(title: displayPickerTitle, targets: displayTargets,
+                emptyTitle: emptyDisplaysTitle, emptyDescription: emptyDisplaysDescription) : nil,
+            selectedIDs: $selectedDeviceIDs,
+            submitTitle: actionButtonTitle,
+            submitSymbol: actionSystemImage,
+            isSubmitting: isSubmitting,
+            isSubmitDisabled: selectedDeviceIDs.isEmpty || isOperating || isSelectedScheduleStepOnAllTargets || !canPerformAction
+        ) {
+            guard !isSubmitting else { return }
+            isSubmitting = true
+            Task {
+                defer { isSubmitting = false }
+                await performAction()
             }
-            .scrollBounceBehavior(.basedOnSize)
-
-            Button {
-                guard !isSubmitting else { return }
-                isSubmitting = true
-                Task {
-                    defer { isSubmitting = false }
-                    await performAction()
-                }
-            } label: {
-                Label(
-                    actionButtonTitle,
-                    systemImage: actionSystemImage
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(TesseraeTheme.accentFill)
-            .foregroundStyle(.white)
-            .controlSize(.large)
-            .disabled(
-                selectedDeviceIDs.isEmpty
-                    || isSubmitting
-                    || isOperating
-                    || isSelectedScheduleStepOnAllTargets
-                    || !canPerformAction
-            )
-            .padding(.horizontal, TesseraeComposerLayout.pagePadding)
-            .padding(.vertical, TesseraeComposerLayout.selectionCardSpacing)
-            .padding(.top, TesseraeComposerLayout.pagePadding)
         }
-        .interactiveDismissDisabled(isSubmitting)
         .onChange(of: boundDeviceIDs) { _, ids in selectedDeviceIDs.formIntersection(ids) }
         .task(id: taskID) {
             loadInitialSelection()
             if case .playLineup = action, selectedPreviewDeviceID == nil { return }
-            await model.loadDashboardPreview(
-                id: dashboardID,
-                deviceID: selectedPreviewDeviceID
-            )
+            await model.loadDashboardPreview(id: dashboardID, deviceID: selectedPreviewDeviceID)
         }
-        .tesseraeHapticFeedback(trigger: hapticEvent)
-        .frame(idealWidth: 560, idealHeight: preferredSheetHeight)
-        .tesseraeScreenBackground()
-        .presentationSizing(.fitted)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(preferredSheetHeight), .large])
-        .presentationContentInteraction(.scrolls)
-        .presentationDragIndicator(.visible)
-    }
-
-    private var sheetHeader: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 12) {
-                    sheetActions
-                    sheetTitleLabel
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                ZStack {
-                    sheetTitleLabel
-                    sheetActions
-                }
-            }
-        }
-        .padding(.horizontal, TesseraeComposerLayout.pagePadding)
-        .padding(.top, 24)
-        .padding(.bottom, 12)
-    }
-
-    private var sheetTitleLabel: some View {
-        Text(sheetTitle)
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("\(identifierPrefix)-sheet-title")
-    }
-
-    private var sheetActions: some View {
-        HStack {
-            Button("Cancel", systemImage: "xmark") {
-                dismiss()
-            }
-            .tesseraeModalChromeButtonStyle()
-            .disabled(isSubmitting)
-            Spacer()
-            if let webURL {
-                Link(destination: webURL) {
-                    Label("Open in Tesserae", systemImage: "safari")
-                }
-                .tesseraeModalChromeButtonStyle()
-                .accessibilityIdentifier("dashboard-open-web")
-            }
-        }
-    }
-
-    private var preferredSheetHeight: CGFloat {
-        if dynamicTypeSize.isAccessibilitySize { return 760 }
-        let previewHeight = 440 + TesseraeComposerLayout.contentCardSpacing
-        let pickerHeight = 510 + CGFloat(displays.count) * 44
-        return min(720, (showsDisplayPicker ? pickerHeight : previewHeight) + TesseraeComposerLayout.pagePadding)
     }
 
     private var webURL: URL? {
@@ -1115,71 +889,6 @@ struct DashboardPreviewActionSheet: View {
               let dashboard = model.dashboards.first(where: { $0.id == dashboardID })
         else { return nil }
         return dashboardWebURL(dashboard.webURL, relativeTo: baseURL)
-    }
-
-    private var dashboardPushContent: some View {
-        let image = previewImage
-
-        return VStack(
-            alignment: .leading,
-            spacing: TesseraeComposerLayout.sectionSpacing
-        ) {
-            VStack(spacing: 9) {
-                if let image {
-                    FittedPreviewLayout(
-                        aspectRatio: image.size.width / image.size.height,
-                        maximumHeight: 220,
-                        shrinksWidthAtMaximumHeight: true
-                    ) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .interpolation(.none)
-                            .scaledToFit()
-                    }
-                    .background(
-                        Color.primary.opacity(0.055),
-                        in: RoundedRectangle(
-                            cornerRadius: 15,
-                            style: .continuous
-                        )
-                    )
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: 15,
-                            style: .continuous
-                        )
-                    )
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .accessibilityIdentifier(
-                        "\(identifierPrefix)-preview-\(dashboardID)"
-                    )
-                    .accessibilityLabel(
-                        "Preview for \(dashboardName)"
-                    )
-                }
-
-                Text(previewCaption(for: image))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .accessibilityIdentifier(
-                        "\(identifierPrefix)-preview-caption-\(dashboardID)"
-                    )
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .tesseraeCard()
-
-            if showsDisplayPicker {
-                boundDisplaysPicker
-            }
-        }
-        .padding(.horizontal, TesseraeComposerLayout.pagePadding)
-        .padding(.top, TesseraeComposerLayout.pagePadding)
-        .padding(.bottom, 12)
     }
 
     private var previewImage: UIImage? {
@@ -1190,13 +899,6 @@ struct DashboardPreviewActionSheet: View {
         )?
             .data
             .flatMap(UIImage.init(data:))
-    }
-
-    private func previewCaption(for image: UIImage?) -> String {
-        guard let resolution = previewResolution(for: image) else {
-            return dashboardName
-        }
-        return "\(dashboardName) · \(resolution)"
     }
 
     private func previewResolution(for image: UIImage?) -> String? {
@@ -1366,110 +1068,247 @@ struct DashboardPreviewActionSheet: View {
         }
     }
 
+    private var displayTargets: [DashboardActionTarget] {
+        displays.map { .init(id: $0.id, name: $0.name, width: $0.panel.width, height: $0.panel.height) }
+    }
+
     private var targetActionTitle: String {
+        if case .push = action {
+            return DashboardActionTarget.pushTitle(for: selectedDeviceIDs, in: displayTargets)
+        }
         if selectedDeviceIDs.count == 1,
-           let selectedID = selectedDeviceIDs.first,
-           let display = displays.first(where: { $0.id == selectedID })
-        {
-            switch action {
-            case .push:
-                return String(localized: "Push to \(display.name)")
-            case .playLineup:
-                return String(localized: "Play on \(display.name)")
-            }
+           let display = displays.first(where: { selectedDeviceIDs.contains($0.id) }) {
+            return String(localized: "Play on \(display.name)")
         }
         if selectedDeviceIDs.count > 1 {
-            switch action {
-            case .push:
-                return String(
-                    localized: "Push to \(selectedDeviceIDs.count) Displays"
-                )
-            case .playLineup:
-                return String(
-                    localized: "Play on \(selectedDeviceIDs.count) Displays"
-                )
+            return String(localized: "Play on \(selectedDeviceIDs.count) Displays")
+        }
+        return String(localized: "Play on Selected Displays")
+    }
+}
+
+struct DashboardActionTarget: Identifiable {
+    let id: String
+    let name: String
+    let width: Int
+    let height: Int
+
+    static func pushTitle(for selectedIDs: Set<String>, in targets: [Self]) -> String {
+        if selectedIDs.count == 1, let target = targets.first(where: { selectedIDs.contains($0.id) }) {
+            return String(localized: "Push to \(target.name)")
+        }
+        if selectedIDs.count > 1 {
+            return String(localized: "Push to \(selectedIDs.count) Displays")
+        }
+        return String(localized: "Push to Selected Displays")
+    }
+}
+
+struct DashboardActionPanel: View {
+    struct Picker {
+        let title: String
+        let targets: [DashboardActionTarget]
+        let emptyTitle: String
+        let emptyDescription: String
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var hapticEvent = TesseraeHapticEvent()
+
+    let title: String
+    let identifierPrefix: String
+    let dashboardID: String
+    let dashboardName: String
+    let image: UIImage?
+    let resolution: String?
+    let webURL: URL?
+    let webLabel: String
+    let picker: Picker?
+    var note: String?
+    var error: String?
+    @Binding var selectedIDs: Set<String>
+    let submitTitle: String
+    let submitSymbol: String
+    let isSubmitting: Bool
+    let isSubmitDisabled: Bool
+    let submit: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            sheetHeader
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: TesseraeComposerLayout.sectionSpacing) {
+                    previewCard
+                    if let picker { displayPicker(picker) }
+                    if let note {
+                        Text(note).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let error {
+                        Text(error).font(.footnote).foregroundStyle(TesseraeTheme.danger)
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
+                }
+                .padding(.horizontal, TesseraeComposerLayout.pagePadding)
+                .padding(.top, TesseraeComposerLayout.pagePadding)
+                .padding(.bottom, 12)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+
+            Button(action: submit) {
+                Label(submitTitle, systemImage: submitSymbol)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(TesseraeTheme.accentFill)
+            .foregroundStyle(.white)
+            .controlSize(.large)
+            .disabled(isSubmitting || isSubmitDisabled)
+            .accessibilityIdentifier("\(identifierPrefix)-submit")
+            .padding(.horizontal, TesseraeComposerLayout.pagePadding)
+            .padding(.vertical, TesseraeComposerLayout.selectionCardSpacing)
+            .padding(.top, TesseraeComposerLayout.pagePadding)
+        }
+        .interactiveDismissDisabled(isSubmitting)
+        .tesseraeHapticFeedback(trigger: hapticEvent)
+        .frame(idealWidth: 560, idealHeight: preferredSheetHeight)
+        .tesseraeScreenBackground()
+        .presentationSizing(.fitted)
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(preferredSheetHeight), .large])
+        .presentationContentInteraction(.scrolls)
+        .presentationDragIndicator(.visible)
+    }
+
+    private var sheetHeader: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 12) {
+                    sheetActions
+                    sheetTitleLabel.fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                ZStack {
+                    sheetTitleLabel
+                    sheetActions
+                }
             }
         }
-        switch action {
-        case .push:
-            return String(localized: "Push to Selected Displays")
-        case .playLineup:
-            return String(localized: "Play on Selected Displays")
+        .padding(.horizontal, TesseraeComposerLayout.pagePadding)
+        .padding(.top, 24)
+        .padding(.bottom, 12)
+    }
+
+    private var sheetTitleLabel: some View {
+        Text(title)
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("\(identifierPrefix)-sheet-title")
+    }
+
+    private var sheetActions: some View {
+        HStack {
+            Button("Cancel", systemImage: "xmark") { dismiss() }
+                .tesseraeModalChromeButtonStyle()
+                .disabled(isSubmitting)
+            Spacer()
+            if let webURL {
+                Link(destination: webURL) { Label(webLabel, systemImage: "safari") }
+                    .tesseraeModalChromeButtonStyle()
+                    .accessibilityIdentifier("dashboard-open-web")
+            }
         }
     }
 
-    private var boundDisplaysPicker: some View {
+    private var preferredSheetHeight: CGFloat {
+        if dynamicTypeSize.isAccessibilitySize { return 760 }
+        let contentHeight = picker.map { 510 + CGFloat($0.targets.count) * 44 }
+            ?? (440 + TesseraeComposerLayout.contentCardSpacing)
+        return min(720, contentHeight + TesseraeComposerLayout.pagePadding)
+    }
+
+    private var previewCard: some View {
+        VStack(spacing: 9) {
+            if let image {
+                FittedPreviewLayout(aspectRatio: image.size.width / image.size.height,
+                    maximumHeight: 220, shrinksWidthAtMaximumHeight: true) {
+                    Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
+                }
+                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("\(identifierPrefix)-preview-\(dashboardID)")
+                .accessibilityLabel("Preview for \(dashboardName)")
+            }
+
+            Text(resolution.map { "\(dashboardName) · \($0)" } ?? dashboardName)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("\(identifierPrefix)-preview-caption-\(dashboardID)")
+        }
+        .frame(maxWidth: .infinity)
+        .tesseraeCard()
+    }
+
+    private func displayPicker(_ picker: Picker) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(displayPickerTitle)
-                    .font(.headline)
+                Text(picker.title).font(.headline)
                 Spacer()
-                if !boundDeviceIDs.isEmpty {
+                if !picker.targets.isEmpty {
                     Button("Select All") {
-                        guard selectedDeviceIDs != boundDeviceIDs else { return }
-                        selectedDeviceIDs = boundDeviceIDs
+                        let ids = Set(picker.targets.map(\.id))
+                        guard selectedIDs != ids else { return }
+                        selectedIDs = ids
                         hapticEvent.trigger(.selection)
                     }
                     .font(.caption.weight(.semibold))
+                    .frame(minHeight: 44)
                 }
             }
 
-            if displays.isEmpty {
+            if picker.targets.isEmpty {
                 ContentUnavailableView {
-                    Label(
-                        emptyDisplaysTitle,
-                        systemImage: "rectangle.badge.xmark"
-                    )
+                    Label(picker.emptyTitle, systemImage: "rectangle.badge.xmark")
                 } description: {
-                    Text(emptyDisplaysDescription)
+                    Text(picker.emptyDescription)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
             } else {
-                ForEach(displays) { display in
+                ForEach(picker.targets) { target in
+                    let isSelected = selectedIDs.contains(target.id)
                     Button {
-                        if selectedDeviceIDs.contains(display.id) {
-                            selectedDeviceIDs.remove(display.id)
-                        } else {
-                            selectedDeviceIDs.insert(display.id)
-                        }
+                        if isSelected { selectedIDs.remove(target.id) }
+                        else { selectedIDs.insert(target.id) }
                         hapticEvent.trigger(.selection)
                     } label: {
                         HStack(spacing: 10) {
-                            Image(
-                                systemName: selectedDeviceIDs.contains(
-                                    display.id
-                                )
-                                    ? "checkmark.circle.fill"
-                                    : "circle"
-                            )
-                            .foregroundStyle(
-                                selectedDeviceIDs.contains(display.id)
-                                    ? TesseraeTheme.accent
-                                    : .secondary
-                            )
-
-                            Text(display.name)
-                                .foregroundStyle(.primary)
-
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isSelected ? TesseraeTheme.accent : .secondary)
+                                .accessibilityHidden(true)
+                            Text(target.name).foregroundStyle(.primary)
                             Spacer()
-
-                            Text(
-                                "\(display.panel.width)×\(display.panel.height)"
-                            )
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            Text("\(target.width)×\(target.height)")
+                                .font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
-                        .padding(.vertical, 7)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier(
-                        "\(identifierPrefix)-device-\(display.id)"
-                    )
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityIdentifier("\(identifierPrefix)-device-\(target.id)")
                 }
             }
         }
+        .disabled(isSubmitting)
         .tesseraeCard()
     }
 }
@@ -1496,6 +1335,158 @@ func dashboardWebURL(_ webURL: String?, relativeTo baseURL: URL) -> URL? {
     return url
 }
 
+
+extension View {
+    func dashboardBrowseSearch(_ query: Binding<String>) -> some View {
+        searchable(text: query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Dashboards")
+    }
+}
+
+struct DashboardLayoutToggle: View {
+    let mode: DashboardLayoutMode
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Label(mode == .cards ? "Use List View" : "Use Card View",
+                systemImage: mode == .cards ? "rectangle.stack" : "list.bullet")
+        }
+        .accessibilityIdentifier("dashboard-layout-toggle")
+    }
+}
+
+private struct DashboardBrowseTitle: View {
+    let name: String
+    let identifier: String
+
+    var body: some View {
+        Text(name).font(.headline).lineLimit(2).minimumScaleFactor(0.82)
+            .layoutPriority(1).accessibilityIdentifier(identifier)
+    }
+}
+
+struct DashboardBrowseListRow<Icon: View>: View {
+    let name: String
+    let subtitle: String
+    let titleID: String
+    let openID: String
+    @ViewBuilder let icon: () -> Icon
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .center, spacing: 12) {
+                icon()
+                VStack(alignment: .leading, spacing: 5) {
+                    DashboardBrowseTitle(name: name, identifier: titleID)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(openID)
+        .accessibilityHint("Opens Dashboard settings.")
+    }
+}
+
+struct DashboardBrowseCardDetails<Push: View>: View {
+    let name: String
+    let kind: String
+    let targetDescription: String?
+    let titleID: String
+    let openID: String
+    let open: () -> Void
+    @ViewBuilder let push: () -> Push
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Button(action: open) {
+                HStack {
+                    DashboardBrowseTitle(name: name, identifier: titleID)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(openID)
+            Text(kind).font(.caption.monospaced()).foregroundStyle(.secondary)
+            if let targetDescription {
+                Label(targetDescription, systemImage: "rectangle.connected.to.line.below")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            push()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct DashboardBrowsePushButton: View {
+    let identifier: String
+    var label = String(localized: "Push")
+    var isBusy = false
+    var isDisabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if isBusy { ProgressView().controlSize(.mini) }
+                else { Image(systemName: "paperplane.fill") }
+                Text("Push")
+            }
+            .font(.caption.weight(.semibold))
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(TesseraeTheme.accentFill)
+        .foregroundStyle(.white)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+        .disabled(isDisabled || isBusy)
+    }
+}
+
+struct DashboardBrowsePreviewButton<Artwork: View>: View {
+    let name: String
+    let identifier: String
+    let canExpand: Bool
+    let isExpanded: Bool
+    let toggle: () -> Void
+    @ViewBuilder let artwork: () -> Artwork
+
+    var body: some View {
+        Button(action: toggle) { artwork().contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier(identifier)
+            .accessibilityLabel("Preview \(name)")
+            .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
+            .accessibilityHint(canExpand ? Text(isExpanded ? "Collapse dashboard preview" : "Expand dashboard preview")
+                : Text("Dashboard preview unavailable"))
+            .disabled(!canExpand)
+    }
+}
+
+struct DashboardExpandedPreview: View {
+    let image: UIImage
+    let name: String
+    let identifier: String
+
+    var body: some View {
+        FittedPreviewLayout(aspectRatio: image.size.width / image.size.height, maximumHeight: 420) {
+            Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
+        }
+        .frame(maxWidth: .infinity)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .accessibilityIdentifier(identifier)
+        .accessibilityLabel("Expanded preview for \(name)")
+    }
+}
 
 struct DashboardCardRow<Icon: View, Details: View, Preview: View>: View {
     @ViewBuilder let icon: Icon

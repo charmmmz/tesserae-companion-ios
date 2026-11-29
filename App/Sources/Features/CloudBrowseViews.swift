@@ -35,6 +35,8 @@ struct CloudResourceList: View {
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
     @State private var connectionsPresented = false
     @State private var pushTarget: CloudDashboardPushTarget?
+    @AppStorage("dashboardLayoutMode") private var layoutMode = DashboardLayoutMode.cards
+    @State private var expandedDashboardID: DashboardOccurrenceID?
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var collapsedSections: Set<String> = ["other"]
@@ -49,51 +51,13 @@ struct CloudResourceList: View {
     }
 
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $preferredColumn) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    CloudNavigationTitle(title: title, tenant: model.snapshot?.account.tenant.name)
-                        .accessibilityIdentifier("cloud-current-tenant")
-                    if !isDevice { searchField }
-                    if let problem = model.problem { readProblem(problem) }
-                    if ids.isEmpty {
-                        emptyState
-                    } else if isDevice {
-                        displays
-                    } else {
-                        dashboards
-                    }
-                }
-                .frame(maxWidth: 820, alignment: .leading)
-                .padding(16)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollBounceBehavior(.always)
-            .scrollDismissesKeyboard(.interactively)
-            .accessibilityIdentifier("cloud-resource-list")
-            .refreshable { await model.refresh() }
-            .accessibilityAction(named: Text("Refresh List")) { Task { await model.refresh() } }
-            .tesseraeScreenBackground()
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                TesseraeRootToolbar(showsGlobalActions: horizontalSizeClass == .compact || selectedID == nil) {
-                    EmptyView()
-                }
-            }
-            .tesseraeMessageCenter()
-        } detail: {
-            NavigationStack {
-                if let selectedID {
-                    CloudResourceDetail(model: model, id: selectedID, isDevice: isDevice, isActive: isActive, showResult: showResult,
-                        pushDashboard: canPushDashboard ? { page in beginPush(page) } : nil)
-                        .id(selectedID)
-                } else {
-                    ContentUnavailableView("Select an Item", systemImage: icon)
-                        .tesseraeScreenBackground()
-                }
+        Group {
+            if isDevice {
+                displayNavigation
+            } else {
+                dashboardNavigation
             }
         }
-        .navigationSplitViewStyle(.balanced)
         .onChange(of: ids) { _, ids in
             if let selectedID, !ids.contains(selectedID) {
                 self.selectedID = nil
@@ -110,6 +74,87 @@ struct CloudResourceList: View {
                 onDashboardAccepted(id, target.context)
             }
         }
+    }
+
+    private var displayNavigation: some View {
+        NavigationSplitView(preferredCompactColumn: $preferredColumn) {
+            browseContent
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    TesseraeRootToolbar(showsGlobalActions: horizontalSizeClass == .compact || selectedID == nil) {
+                        EmptyView()
+                    }
+                }
+        } detail: {
+            NavigationStack {
+                if let selectedID {
+                    CloudResourceDetail(model: model, id: selectedID, isDevice: true, isActive: isActive,
+                        showResult: showResult, pushDashboard: nil)
+                        .id(selectedID)
+                } else {
+                    ContentUnavailableView("Select an Item", systemImage: icon)
+                        .tesseraeScreenBackground()
+                }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private var dashboardNavigation: some View {
+        NavigationStack {
+            browseContent
+                .navigationTitle("Dashboards")
+                .navigationBarTitleDisplayMode(.inline)
+                .dashboardBrowseSearch($query)
+                .searchFocused($searchFocused)
+                .onChange(of: query) { _, _ in expandedDashboardID = nil }
+                .toolbar {
+                    ToolbarItem(id: "cloud-dashboard-browse-title", placement: .principal) {
+                        CloudNavigationTitle(title: title, compact: true, tenant: model.snapshot?.account.tenant.name)
+                            .accessibilityIdentifier("cloud-current-tenant")
+                    }
+                    TesseraeRootToolbar {
+                        DashboardLayoutToggle(mode: layoutMode) {
+                            expandedDashboardID = nil
+                            layoutMode = layoutMode == .cards ? .list : .cards
+                        }
+                    }
+                }
+                .navigationDestination(item: $selectedID) { id in
+                    CloudResourceDetail(model: model, id: id, isDevice: false, isActive: isActive, showResult: showResult,
+                        pushDashboard: canPushDashboard ? { page in beginPush(page) } : nil)
+                        .id(id)
+                }
+        }
+    }
+
+    private var browseContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if isDevice {
+                    CloudNavigationTitle(title: title, tenant: model.snapshot?.account.tenant.name)
+                        .accessibilityIdentifier("cloud-current-tenant")
+                }
+                if let problem = model.problem { readProblem(problem) }
+                if ids.isEmpty {
+                    emptyState
+                } else if isDevice {
+                    displays
+                } else {
+                    dashboards
+                }
+            }
+            .frame(maxWidth: 820, alignment: .leading)
+            .padding(16)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.always)
+        .scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("cloud-resource-list")
+        .refreshable { await model.refresh() }
+        .accessibilityAction(named: Text("Refresh List")) { Task { await model.refresh() } }
+        .tesseraeScreenBackground()
+        .tesseraeMessageCenter()
     }
 
     private func beginPush(_ page: CloudPage, preferredDeviceID: String? = nil) {
@@ -137,34 +182,6 @@ struct CloudResourceList: View {
     }
 
     private var loadsPreviews: Bool { isActive && (horizontalSizeClass != .compact || preferredColumn == .sidebar) }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("Search Dashboards", text: $query)
-                .focused($searchFocused)
-                .submitLabel(.search)
-                .onSubmit { searchFocused = false }
-                .accessibilityIdentifier("cloud-dashboard-search")
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                } label: {
-                    Label("Clear Search", systemImage: "xmark.circle.fill")
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
-        .background(TesseraeTheme.surface, in: Capsule())
-    }
 
     private struct PageSection: Identifiable {
         let id: String
@@ -195,10 +212,9 @@ struct CloudResourceList: View {
     }
 
     private var dashboardColumns: [GridItem] {
-        horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.adaptive(minimum: 340), spacing: 12)]
-            : [GridItem(.flexible())]
+        layoutMode.columns(horizontalSizeClass: horizontalSizeClass, dynamicTypeSize: dynamicTypeSize)
     }
+
 
     @ViewBuilder private var dashboards: some View {
         let sections = sections
@@ -211,7 +227,15 @@ struct CloudResourceList: View {
                     Section {
                         if !collapsed {
                             ForEach(section.pages) { page in
-                                CloudDashboardCard(model: model, page: page, loadsPreview: loadsPreviews,
+                                let occurrenceID = DashboardOccurrenceID(sectionID: section.id, dashboardID: page.id)
+                                CloudDashboardCard(model: model, page: page, layoutMode: layoutMode,
+                                    loadsPreview: isActive && selectedID == nil,
+                                    isExpanded: expandedDashboardID == occurrenceID,
+                                    togglePreview: {
+                                        withAnimation(.smooth(duration: 0.28)) {
+                                            expandedDashboardID = expandedDashboardID == occurrenceID ? nil : occurrenceID
+                                        }
+                                    },
                                     open: { open(page.id) },
                                     push: canPushDashboard ? { beginPush(page, preferredDeviceID: section.deviceID) } : nil)
                             }
@@ -265,7 +289,7 @@ struct CloudResourceList: View {
     private func open(_ id: String) {
         searchFocused = false
         selectedID = id
-        preferredColumn = .detail
+        if isDevice { preferredColumn = .detail }
     }
 }
 
@@ -273,49 +297,21 @@ private struct CloudDisplayCard: View {
     let model: CloudBrowseModel
     let device: CloudDevice
     let loadsPreview: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(NearbyDeviceManager.self) private var nearby
 
     var body: some View {
+        let panel = device.panel.displayProfile
         let local = nearby.displayRecords.presentation(for: device, connectionID: model.fence.connectionID)
         DisplayCardLayout {
-            VStack(alignment: .leading, spacing: 9) {
-                Label {
-                    Text(device.name)
-                } icon: {
-                    Image(systemName: device.panel.height > device.panel.width ? "rectangle.portrait" : "display")
-                        .foregroundStyle(TesseraeTheme.accent)
-                }
-                .font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
-                DisplayHardwareBadge(presentation: DisplayHardwarePresentation(kind: device.kind))
-                let metrics = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                    : AnyLayout(HStackLayout(spacing: 12))
-                metrics {
-                    if local.hasBatteryReading {
-                        Label(local.batteryText, systemImage: local.batterySymbolName)
-                    }
-                    if local.isBluetooth {
-                        BluetoothModeLabel(compact: true)
-                    } else if let seen = device.lastSeenAt {
-                        Label {
-                            Text(seen, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                        } icon: {
-                            Image(systemName: "clock")
-                        }
-                    }
-                }
-                .font(.caption).foregroundStyle(.secondary)
-            }
+            DisplayCardDetails(name: device.name, hardware: DisplayHardwarePresentation(kind: device.kind), local: local,
+                metricsIdentifier: "display-metrics-\(device.id)", fallbackIcon: panel.cardPreviewSymbol,
+                lastSeenAt: local.lastSeenAt(fallback: device.lastSeenAt))
         } preview: { canvasSize in
-            let scale = min(canvasSize.width / CGFloat(max(device.panel.width, 1)),
-                            canvasSize.height / CGFloat(max(device.panel.height, 1)))
-            CloudCardPreview(model: model, id: device.id, isDevice: true,
-                loadsPreview: loadsPreview && device.frame != nil, title: device.name,
-                symbol: "display", detail: "\(device.panel.width) × \(device.panel.height)", localPreview: local.preview)
-                .frame(width: CGFloat(device.panel.width) * scale, height: CGFloat(device.panel.height) * scale)
-                .frame(width: canvasSize.width, height: canvasSize.height)
+            DisplayCardPreview(panel: panel, canvasSize: canvasSize) {
+                CloudCardPreview(model: model, id: device.id, isDevice: true,
+                    loadsPreview: loadsPreview && device.frame != nil, title: device.name,
+                    symbol: panel.cardPreviewSymbol, detail: "\(panel.width) × \(panel.height)", localPreview: local.preview)
+            }
         }
     }
 }
@@ -323,28 +319,69 @@ private struct CloudDisplayCard: View {
 private struct CloudDashboardCard: View {
     let model: CloudBrowseModel
     let page: CloudPage
+    let layoutMode: DashboardLayoutMode
     let loadsPreview: Bool
+    let isExpanded: Bool
+    let togglePreview: () -> Void
     let open: () -> Void
     let push: (() -> Void)?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var artwork: (version: String, state: PreviewImageState, image: UIImage)?
+
+    private var version: String? {
+        guard layoutMode == .cards, loadsPreview, !model.needsSignIn, !model.isRestricted else { return nil }
+        return model.previewVersion(id: page.id, isDevice: false)
+    }
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) { icon; details }
-                previewButton
+        let currentArtwork = version == artwork?.version ? artwork : nil
+        VStack(alignment: .leading, spacing: isExpanded ? 14 : 0) {
+            if layoutMode == .cards {
+                DashboardCardRow {
+                    icon
+                } details: {
+                    DashboardBrowseCardDetails(name: page.name, kind: page.kind.capitalized, targetDescription: nil,
+                        titleID: "cloud-dashboard-title-\(page.id)", openID: "cloud-page-\(page.id)", open: open) {
+                        if let push {
+                            DashboardBrowsePushButton(identifier: "cloud-dashboard-push-\(page.id)",
+                                label: String(localized: "Push \(page.name)"), action: push)
+                        }
+                    }
+                } preview: {
+                    DashboardBrowsePreviewButton(name: page.name, identifier: "cloud-dashboard-preview-button-\(page.id)",
+                        canExpand: currentArtwork != nil, isExpanded: isExpanded, toggle: togglePreview) {
+                        PreviewArtwork(state: currentArtwork?.state, placeholderSystemName: "rectangle.stack",
+                            placeholderLabel: String(localized: "Dashboard preview placeholder"),
+                            imageLabel: String(localized: "Preview for \(page.name)"),
+                            accessibilityIdentifier: "cloud-card-preview-\(page.id)", cachesDecodedImage: false)
+                            .frame(width: 112, height: 118)
+                            .accessibilityHidden(true)
+                    }
+                }
+                if let currentArtwork, isExpanded {
+                    DashboardExpandedPreview(image: currentArtwork.image, name: page.name,
+                        identifier: "cloud-dashboard-preview-expanded-\(page.id)")
+                        .transition(.opacity)
+                }
+            } else {
+                DashboardBrowseListRow(name: page.name, subtitle: page.kind.capitalized,
+                    titleID: "cloud-dashboard-title-\(page.id)", openID: "cloud-page-\(page.id)") {
+                    icon
+                } open: {
+                    open()
+                }
             }
-            .tesseraeCard()
-        } else {
-            DashboardCardRow {
-                icon
-            } details: {
-                details
-            } preview: {
-                previewButton
-            }
-            .tesseraeCard()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tesseraeCard()
+        .task(id: version) {
+            artwork = nil
+            guard let version,
+                  let preview = await model.cardPreview(id: page.id, isDevice: false, version: version),
+                  !Task.isCancelled, self.version == version,
+                  let image = UIImage(data: preview) else { return }
+            artwork = (version, PreviewImageState(data: preview, eTag: nil, phase: .ready), image)
+        }
+        .onDisappear { artwork = nil }
     }
 
     private var icon: some View {
@@ -354,58 +391,6 @@ private struct CloudDashboardCard: View {
             .frame(width: 36, height: 36)
             .background(TesseraeTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
             .accessibilityHidden(true)
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button(action: open) { title.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("cloud-page-\(page.id)")
-            if let push {
-                Button(action: push) {
-                    Label("Push", systemImage: "paperplane.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 11)
-                        .frame(minHeight: 44)
-                        .background {
-                            Capsule().fill(TesseraeTheme.accentFill)
-                                .frame(height: 26)
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.white)
-                .accessibilityLabel(Text("Push \(page.name)"))
-                .accessibilityIdentifier("cloud-dashboard-push-\(page.id)")
-            }
-        }
-    }
-
-    private var previewButton: some View {
-        Button(action: open) { preview.contentShape(Rectangle()) }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
-    }
-
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Text(page.name).font(.headline)
-                Image(systemName: "chevron.right")
-                    .font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
-            }
-            Text(page.kind.capitalized).font(.caption.monospaced()).foregroundStyle(.secondary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var preview: some View {
-        CloudCardPreview(model: model, id: page.id, isDevice: false, loadsPreview: loadsPreview,
-            title: page.name, symbol: "rectangle.stack", detail: nil)
-            .frame(width: 112, height: 118)
     }
 }
 
@@ -528,7 +513,7 @@ private struct CloudResourceDetail: View {
                 CloudNavigationTitle(title: name, compact: true)
             }
             TesseraeRootToolbar(showsGlobalActions: isDevice || horizontalSizeClass != .compact) {
-                if let page, model.verifiedDetails.contains(key), let url = dashboardURL(page) {
+                if let page, model.verifiedDetails.contains(key), let url = cloudDashboardURL(page, issuer: model.client.issuer) {
                     Link(destination: url) {
                         Label("Open in Cloud", systemImage: "safari")
                     }
@@ -582,8 +567,11 @@ private struct CloudResourceDetail: View {
                 if let device, let bluetooth, model.verifiedDetails.contains(key) {
                     displayPreviewCard(device)
                     if !bluetooth.isBluetooth { nextInLine }
-                    connectionCard(device, bluetooth: bluetooth)
-                    deviceDetails(device, firmwareVersion: bluetooth.firmwareVersion)
+                    DisplayConnectionPowerCard(deviceID: device.id, bluetooth: bluetooth, freshness: .unknown,
+                        lastSeenAt: device.lastSeenAt,
+                        signal: device.rssi.map { "\($0.formatted(.number.precision(.fractionLength(0)))) dBm" })
+                    DisplayDeviceDetails(deviceID: device.id, kind: device.kind,
+                        panel: device.panel.displayProfile, firmwareVersion: bluetooth.firmwareVersion)
                 } else {
                     detailStatus
                 }
@@ -750,56 +738,6 @@ private struct CloudResourceDetail: View {
         }
     }
 
-    private func connectionCard(_ device: CloudDevice, bluetooth: DisplayBluetoothPresentation) -> some View {
-        DisplayDetailCard(title: "Connection & Power", systemImage: "antenna.radiowaves.left.and.right") {
-            if bluetooth.isBluetooth {
-                DisplayDetailRow(title: "Status") { BluetoothModeLabel() }
-            }
-            DisplayDetailRow(title: "Last Seen") {
-                if let seen = bluetooth.lastSeenAt(fallback: device.lastSeenAt) {
-                    Text(seen, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                } else {
-                    Text("Not reported")
-                }
-            }
-            DisplayDetailRow(title: "Battery") {
-                if bluetooth.hasBatteryReading {
-                    Label(bluetooth.batteryText, systemImage: bluetooth.batterySymbolName)
-                } else {
-                    Text("Not reported")
-                }
-            }
-            DisplayDetailRow(title: "Signal") {
-                if let rssi = device.rssi {
-                    Text("\(rssi.formatted(.number.precision(.fractionLength(0)))) dBm")
-                } else {
-                    Text("Not reported")
-                }
-            }
-        }
-    }
-
-    private func deviceDetails(_ device: CloudDevice, firmwareVersion: String?) -> some View {
-        DisclosureGroup {
-            VStack(spacing: 12) {
-                DisplayDetailRow(title: "Model") {
-                    DisplayHardwareBadge(presentation: DisplayHardwarePresentation(kind: device.kind))
-                }
-                DisplayDetailRow(title: "Panel") { Text("\(device.panel.width) × \(device.panel.height)") }
-                if let firmware = firmwareVersion {
-                    DisplayDetailRow(title: "Firmware") { Text(firmware) }
-                }
-            }
-            .padding(.top, 8)
-        } label: {
-            Label("Device Details", systemImage: "info.circle")
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .frame(minHeight: 44)
-        }
-        .tesseraeCard()
-    }
-
     private func dashboardDetails(_ page: CloudPage) -> some View {
         let names = model.devices.filter { $0.pageID == page.id }.map(\.name)
         return Section("General") {
@@ -810,13 +748,6 @@ private struct CloudResourceDetail: View {
             }
             LabeledContent("Updated", value: page.updatedAt.formatted())
         }
-    }
-
-    private func dashboardURL(_ page: CloudPage) -> URL? {
-        var url = URLComponents(url: model.client.issuer.appending(path: "app/"), resolvingAgainstBaseURL: false)
-        let editor = page.kind == "ink" || page.kind == "album" ? page.kind : "editor"
-        url?.fragment = "/\(editor)/\(page.id)"
-        return url?.url
     }
 
     private func reloadPreview() async {
@@ -962,81 +893,76 @@ private struct CloudDashboardPushTarget: Identifiable {
     let deviceIDs: Set<String>
 }
 
+private func cloudDashboardURL(_ page: CloudPage, issuer: URL) -> URL? {
+    var url = URLComponents(url: issuer.appending(path: "app/"), resolvingAgainstBaseURL: false)
+    let editor = page.kind == "ink" || page.kind == "album" ? page.kind : "editor"
+    url?.fragment = "/\(editor)/\(page.id)"
+    return url?.url
+}
+
 private struct CloudDashboardPushSheet: View {
     let model: CloudBrowseModel
     let target: CloudDashboardPushTarget
     let onAccepted: (UUID) -> Void
     @Environment(ConnectionHost.self) private var host
-    @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<String> = []
     @State private var decision = UUID()
     @State private var isSubmitting = false
     @State private var error: String?
+    @State private var preview: (version: String, image: UIImage)?
 
-    private var devices: [CloudDevice] {
-        model.devices.filter { $0.panel.compositionGeometry != nil }
+    private var displays: [DashboardActionTarget] {
+        model.devices.compactMap { device in
+            guard device.panel.compositionGeometry != nil else { return nil }
+            return .init(id: device.id, name: device.name, width: device.panel.width, height: device.panel.height)
+        }
+    }
+
+    private var displayIDs: Set<String> { Set(displays.map(\.id)) }
+    private var previewVersion: String? {
+        guard host.cloudPresentationContext == target.context, !model.needsSignIn, !model.isRestricted else { return nil }
+        return model.previewVersion(id: target.page.id, isDevice: false)
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    CloudCardPreview(model: model, id: target.page.id, isDevice: false, loadsPreview: true,
-                        title: target.page.name, symbol: "rectangle.stack", detail: nil)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 180)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                    Text(target.page.name).font(.headline)
-                }
-                Section {
-                    ForEach(devices) { device in
-                        Toggle(device.name, isOn: Binding(get: { selected.contains(device.id) }, set: { on in
-                            if on { selected.insert(device.id) } else { selected.remove(device.id) }
-                            decision = UUID()
-                        }))
-                        .disabled(isSubmitting)
-                        .accessibilityIdentifier("cloud-dashboard-target-\(device.id)")
-                    }
-                } header: {
-                    Text("Displays")
-                } footer: {
-                    Text("This assigns the Dashboard to the selected displays. They can collect the new frame on their next wake.")
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(TesseraeTheme.danger) }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .tesseraeScreenBackground()
-            .navigationTitle("Push Dashboard")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
-                        .labelStyle(.iconOnly)
-                        .disabled(isSubmitting)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button(action: submit) {
-                    Group {
-                        if isSubmitting { ProgressView().accessibilityLabel("Sending…") }
-                        else { Label("Push Dashboard", systemImage: "paperplane.fill") }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(selected.isEmpty || isSubmitting || host.cloudPresentationContext != target.context)
-                .accessibilityIdentifier("cloud-dashboard-submit")
-                .padding()
-                .background(.bar)
-            }
+        let displays = displays
+        let image = preview?.version == previewVersion ? preview?.image : nil
+        DashboardActionPanel(
+            title: String(localized: "Push Dashboard"),
+            identifierPrefix: "cloud-dashboard",
+            dashboardID: target.page.id,
+            dashboardName: target.page.name,
+            image: image,
+            resolution: image?.cgImage.map { "\($0.width) × \($0.height)" },
+            webURL: cloudDashboardURL(target.page, issuer: model.client.issuer),
+            webLabel: String(localized: "Open in Cloud"),
+            picker: .init(title: String(localized: "Displays"), targets: displays,
+                emptyTitle: String(localized: "No Available Displays"),
+                emptyDescription: String(localized: "No displays can receive this Dashboard.")),
+            note: String(localized: "This assigns the Dashboard to the selected displays. They can collect the new frame on their next wake."),
+            error: error,
+            selectedIDs: Binding(get: { selected }, set: select),
+            submitTitle: isSubmitting ? String(localized: "Sending…") : DashboardActionTarget.pushTitle(for: selected, in: displays),
+            submitSymbol: "paperplane.fill",
+            isSubmitting: isSubmitting,
+            isSubmitDisabled: selected.isEmpty || host.cloudPresentationContext != target.context,
+            submit: submit
+        )
+        .onAppear { selected = target.deviceIDs.intersection(displayIDs) }
+        .onChange(of: displayIDs) { _, ids in select(selected.intersection(ids)) }
+        .task(id: previewVersion) {
+            guard let version = previewVersion,
+                  let data = await model.cardPreview(id: target.page.id, isDevice: false, version: version),
+                  !Task.isCancelled, previewVersion == version,
+                  let image = UIImage(data: data) else { return }
+            preview = (version, image)
         }
-        .onAppear { selected = target.deviceIDs.intersection(devices.map(\.id)) }
-        .interactiveDismissDisabled(isSubmitting)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+    }
+
+    private func select(_ ids: Set<String>) {
+        guard ids != selected else { return }
+        selected = ids
+        decision = UUID()
     }
 
     private func submit() {

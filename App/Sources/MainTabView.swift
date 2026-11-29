@@ -220,28 +220,9 @@ struct SendComposerSheet: View {
     let close: () -> Void
 
     var body: some View {
-        NavigationStack {
+        SendComposerPanel(title: String(localized: "Send"), isSubmitting: submission.isSubmitting, close: close) {
             SendView(initialImage: initialImage, prioritizesFramingGesture: true, submission: submission)
-                .tesseraeMessageCenter()
-                .navigationTitle("Send")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close", systemImage: "xmark") {
-                            close()
-                        }
-                        .labelStyle(.iconOnly)
-                        .disabled(submission.isSubmitting)
-                        .accessibilityIdentifier("root-send-close")
-                    }
-                }
         }
-        .frame(idealWidth: 960, idealHeight: 760)
-        .presentationSizing(.fitted)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .onAppear { presentation.isSendComposerPresented = true }
-        .onDisappear { presentation.isSendComposerPresented = false }
         .alert("Something Went Wrong", isPresented: Binding(
             get: { model.lastError != nil && !submission.isSubmitting },
             set: { if !$0 && !submission.isSubmitting { model.lastError = nil } }
@@ -250,5 +231,37 @@ struct SendComposerSheet: View {
         } message: {
             Text(model.lastError ?? "")
         }
+    }
+}
+
+struct SendComposerPanel<Content: View>: View {
+    @Environment(CompanionPresentation.self) private var presentation
+    let title: String
+    let isSubmitting: Bool
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        NavigationStack {
+            content()
+                .tesseraeMessageCenter()
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark", action: close)
+                            .labelStyle(.iconOnly)
+                            .disabled(isSubmitting)
+                            .accessibilityIdentifier("root-send-close")
+                    }
+                }
+        }
+        .frame(idealWidth: 960, idealHeight: 760)
+        .presentationSizing(.fitted)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(isSubmitting)
+        .onAppear { presentation.isSendComposerPresented = true }
+        .onDisappear { presentation.isSendComposerPresented = false }
     }
 }

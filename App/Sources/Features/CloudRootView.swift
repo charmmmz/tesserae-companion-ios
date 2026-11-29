@@ -28,7 +28,7 @@ struct CloudRootView: View {
             CloudResourceList(model: model, isDevice: false, isActive: tab == .dashboards && presentation.sheet == nil,
                 showResult: showActivity, onDashboardAccepted: sendAccepted)
                 .tesseraeTabSendViewport(isSelected: tab == .dashboards)
-                .tabItem { Label("Dashboards", systemImage: "rectangle.stack").accessibilityIdentifier("cloud-pages-tab") }
+                .tabItem { Label("Dashboards", systemImage: "rectangle.grid.2x2").accessibilityIdentifier("cloud-pages-tab") }
                 .tag(Tab.dashboards)
             activity
                 .tesseraeTabSendViewport(isSelected: tab == .activity)
