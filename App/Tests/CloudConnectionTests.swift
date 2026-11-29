@@ -28,6 +28,7 @@ private actor CloudAppHTTP: TesseraeHTTPTransporting {
     func configure(status: Int) { self.status = status }
     func block(_ path: String) { blocked.insert(path) }
     func release(_ path: String) { blocked.remove(path); held.removeValue(forKey: path)?.resume() }
+    func replacePreview() { png.append(2) }
     func deletePages() { bootstrap["pages"] = [] }
     func deleteAllResources() { bootstrap["devices"] = []; bootstrap["pages"] = [] }
     func expandPages(_ count: Int) {
@@ -169,6 +170,73 @@ final class CloudConnectionTests: XCTestCase {
         XCTAssertFalse(model.verifiedDetails.contains(CloudBrowseModel.key(id, false)))
         count = await http.count(path); XCTAssertEqual(count, 3)
     }
+    func testDisplayCardKeepsLastFrameWhileSameVersionReloads() async throws {
+        let (model, http) = try await fixture()
+        await model.refresh()
+        let id = try XCTUnwrap(model.devices.first?.id)
+        let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
+        let path = "/api/t/devices/\(id)/frame.png"
+        let first = await model.cardPreview(id: id, isDevice: true, version: version)
+        let oldFrame = try XCTUnwrap(first)
+        XCTAssertEqual(model.deviceCardFrames[id], oldFrame)
+
+        await http.block(path)
+        await http.replacePreview()
+        let refresh = Task { await model.cardPreview(id: id, isDevice: true, version: version) }
+        try await waitForRequest(http, path: path, atLeast: 2)
+        XCTAssertEqual(model.deviceCardFrames[id], oldFrame)
+        await http.release(path)
+
+        let refreshedFrame = await refresh.value
+        XCTAssertNotNil(refreshedFrame)
+        XCTAssertNotEqual(refreshedFrame, oldFrame)
+        XCTAssertEqual(model.deviceCardFrames[id], refreshedFrame)
+    }
+    func testDisplayCardKeepsFrameOnServiceFailureAndClearsItWhenMissing() async throws {
+        let (model, http) = try await fixture()
+        await model.refresh()
+        let id = try XCTUnwrap(model.devices.first?.id)
+        let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
+        let first = await model.cardPreview(id: id, isDevice: true, version: version)
+        let oldFrame = try XCTUnwrap(first)
+
+        await http.configure(status: 503)
+        let unavailable = await model.cardPreview(id: id, isDevice: true, version: version)
+        XCTAssertNil(unavailable)
+        XCTAssertEqual(model.deviceCardFrames[id], oldFrame)
+
+        await http.configure(status: 404)
+        let missing = await model.cardPreview(id: id, isDevice: true, version: version)
+        XCTAssertNil(missing)
+        XCTAssertNil(model.deviceCardFrames[id])
+    }
+    func testDisplayCardClearsPrivateFramesAndRejectsLateResponses() async throws {
+        for accessRevoked in [false, true] {
+            let (model, http) = try await fixture()
+            await model.refresh()
+            let id = try XCTUnwrap(model.devices.first?.id)
+            let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
+            let path = "/api/t/devices/\(id)/frame.png"
+            _ = await model.cardPreview(id: id, isDevice: true, version: version)
+            XCTAssertNotNil(model.deviceCardFrames[id])
+
+            await http.block(path)
+            let refresh = Task { await model.cardPreview(id: id, isDevice: true, version: version) }
+            try await waitForRequest(http, path: path, atLeast: 2)
+            if accessRevoked {
+                await http.configure(status: 403)
+                await model.refresh()
+                XCTAssertTrue(model.isRestricted)
+            } else {
+                model.invalidate()
+            }
+            XCTAssertTrue(model.deviceCardFrames.isEmpty)
+            await http.release(path)
+            let lateFrame = await refresh.value
+            XCTAssertNil(lateFrame)
+            XCTAssertTrue(model.deviceCardFrames.isEmpty)
+        }
+    }
     func testPermissionFailureFencesConcurrentLatePreviewAndEndsLoading() async throws {
         let (model, http) = try await fixture()
         await model.refresh()
@@ -226,6 +294,9 @@ final class CloudConnectionTests: XCTestCase {
         let (model, http) = try await fixture()
         await model.refresh()
         let id = try XCTUnwrap(model.devices.first?.id)
+        let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
+        _ = await model.cardPreview(id: id, isDevice: true, version: version)
+        XCTAssertNotNil(model.deviceCardFrames[id])
         await http.reviseDevice()
         await model.openDetail(id: id, isDevice: true)
         XCTAssertEqual(model.devices.first?.name, "Latest device name")
@@ -234,6 +305,7 @@ final class CloudConnectionTests: XCTestCase {
         await model.refresh()
         XCTAssertNotNil(model.snapshot)
         XCTAssertTrue(model.devices.isEmpty); XCTAssertTrue(model.pages.isEmpty)
+        XCTAssertTrue(model.deviceCardFrames.isEmpty)
         XCTAssertNil(model.problem)
     }
     func testLimitServiceAndOfflineKeepCurrentDataWhilePermissionFailureClearsIt() async throws {
@@ -271,12 +343,12 @@ final class CloudConnectionTests: XCTestCase {
         model.closeDetail(id: "cache-19", isDevice: false)
         XCTAssertEqual(model.previews.count, 1)
     }
-    private func waitForRequest(_ http: CloudAppHTTP, path: String) async throws {
+    private func waitForRequest(_ http: CloudAppHTTP, path: String, atLeast expected: Int = 1) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
-        while await http.count(path) == 0, ContinuousClock.now < deadline {
+        while await http.count(path) < expected, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         let count = await http.count(path)
-        XCTAssertGreaterThan(count, 0, "Expected request was not dispatched: \(path)")
+        XCTAssertGreaterThanOrEqual(count, expected, "Expected request was not dispatched: \(path)")
     }
 }

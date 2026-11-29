@@ -308,7 +308,7 @@ private struct CloudDisplayCard: View {
                 lastSeenAt: local.lastSeenAt(fallback: device.lastSeenAt))
         } preview: { canvasSize in
             DisplayCardPreview(panel: panel, canvasSize: canvasSize) {
-                CloudCardPreview(model: model, id: device.id, isDevice: true,
+                CloudDisplayCardPreview(model: model, id: device.id,
                     loadsPreview: loadsPreview && device.frame != nil, title: device.name,
                     symbol: panel.cardPreviewSymbol, detail: "\(panel.width) × \(panel.height)", localPreview: local.preview)
             }
@@ -394,28 +394,25 @@ private struct CloudDashboardCard: View {
     }
 }
 
-private struct CloudCardPreview: View {
+private struct CloudDisplayCardPreview: View {
     let model: CloudBrowseModel
     let id: String
-    let isDevice: Bool
     let loadsPreview: Bool
     let title: String
     let symbol: String
     let detail: String?
     var localPreview: PreviewImageState?
-    @State private var data: Data?
-    @State private var loadedVersion: String?
 
     private var version: String? {
         guard localPreview == nil, loadsPreview, !model.needsSignIn, !model.isRestricted else { return nil }
-        return model.previewVersion(id: id, isDevice: isDevice)
+        return model.previewVersion(id: id, isDevice: true)
     }
 
     var body: some View {
         PreviewArtwork(
-            state: localPreview ?? (version == loadedVersion ? data.map {
+            state: localPreview ?? model.deviceCardFrames[id].map {
                 PreviewImageState(data: $0, eTag: nil, phase: .ready)
-            } : nil),
+            },
             placeholderSystemName: symbol,
             placeholderLabel: String(localized: "Preview unavailable for \(title)"),
             imageLabel: String(localized: "Preview for \(title)"),
@@ -425,15 +422,9 @@ private struct CloudCardPreview: View {
         )
         .accessibilityHidden(true)
         .task(id: version) {
-            data = nil
-            loadedVersion = nil
-            guard let request = version else { return }
-            let preview = await model.cardPreview(id: id, isDevice: isDevice, version: request)
-            guard !Task.isCancelled, version == request else { return }
-            loadedVersion = request
-            data = preview
+            guard let version else { return }
+            _ = await model.cardPreview(id: id, isDevice: true, version: version)
         }
-        .onDisappear { data = nil; loadedVersion = nil }
     }
 }
 

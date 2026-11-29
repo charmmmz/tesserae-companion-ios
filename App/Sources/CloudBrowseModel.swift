@@ -10,12 +10,20 @@ final class CloudBrowseModel {
     }
     let client: CloudReadClient
     var fence: ConnectionFence { client.fence }
-    private(set) var snapshot: CloudBootstrap?
+    private(set) var snapshot: CloudBootstrap? {
+        didSet {
+            if !deviceCardFrames.isEmpty {
+                let devicesWithFrames = Set(devices.lazy.filter { $0.frame != nil }.map(\.id))
+                deviceCardFrames = deviceCardFrames.filter { devicesWithFrames.contains($0.key) }
+            }
+        }
+    }
     private(set) var fetchedAt: Date?
     private(set) var isLoading = false
     private(set) var problem: String?
     private(set) var needsSignIn = false
     private(set) var isRestricted = false
+    private(set) var deviceCardFrames: [String: Data] = [:]
     private(set) var previews: [String: Preview] = [:]
     private(set) var verifiedDetails: Set<String> = []
     private var previewDates: [String: Date] = [:]
@@ -47,13 +55,8 @@ final class CloudBrowseModel {
     }
     func invalidate() {
         isActive = false
-        generation = UUID()
-        refreshTask?.cancel(); refreshTask = nil
-        previewTasks.values.forEach { $0.cancel() }; previewTasks = [:]
-        snapshot = nil; previews = [:]; fetchedAt = nil; verifiedDetails = []
-        visibleDetails = []
-        previewDates = [:]; pageVersions = [:]
-        isLoading = false; problem = nil
+        clearPrivateState()
+        problem = nil
     }
     func refresh() async {
         guard isActive else { return }
@@ -98,6 +101,9 @@ final class CloudBrowseModel {
             let data = try await (isDevice ? client.devicePreview(id: id) : client.pagePreview(id: id))
             guard self.generation == generation, !Task.isCancelled,
                   previewVersion(id: id, isDevice: isDevice) == version else { return nil }
+            if isDevice {
+                deviceCardFrames[id] = data
+            }
             return data
         } catch {
             guard self.generation == generation, !Task.isCancelled else { return nil }
@@ -227,6 +233,7 @@ final class CloudBrowseModel {
         generation = UUID()
         refreshTask?.cancel(); refreshTask = nil
         previewTasks.values.forEach { $0.cancel() }; previewTasks = [:]
+        deviceCardFrames.removeAll()
         snapshot = nil; previews = [:]; fetchedAt = nil; verifiedDetails = []
         visibleDetails = []
         previewDates = [:]; pageVersions = [:]

@@ -19,6 +19,11 @@ The client verifies the account's issuer, resource, user and tenant against the 
 
 JSON reads and device frames are `no-store`. Page thumbnails may be privately cached for 60 seconds and vary by Authorization and Cookie. The App bypasses the shared URL cache and scopes its in-memory images to the connection fence and resource. No conditional 304 behavior is assumed. Switching or signing out invalidates visible private data and in-flight UI updates.
 
+The Displays list can keep showing the last received frame while it requests a
+fresh one when the card becomes active again. This display state lives only in
+the active connection's memory. A missing frame, lost access, or a connection
+change clears it.
+
 | Status | Client meaning |
 | --- | --- |
 | 401 | A1 may renew and retry a safe read once. A repeated rejection requires sign-in recovery. |
