@@ -68,6 +68,7 @@
 		59A4C59F6ADE317BF4F66B1A /* DraftEditingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA6516AC76BFF5C21FAAE27 /* DraftEditingSession.swift */; };
 		5A01B168EA0272D1154E06BA /* PhotoFramingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90C9F22206234BD938D1E5B1 /* PhotoFramingSession.swift */; };
 		5A369EE1C0A1B4C46F414077 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E10BE2603FB01EFAAE4419 /* SettingsView.swift */; };
+		46A1AAD8FC6748E0E7736ED7 /* DashboardBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF03614254DFAC31B9EEF7E /* DashboardBrowser.swift */; };
 		5CC2CC564A1BE6925C43F4D5 /* DashboardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05849C6115D35450BA3707F /* DashboardSettingsView.swift */; };
 		5EB4D303FD2F67C98154415C /* DisplayHardwareBadgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 834AF00906D63D9F2A468C94 /* DisplayHardwareBadgeTests.swift */; };
 		5EC9A7DAA43DC020D3D5DE6D /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68D757E72A99A23D9A75B361 /* OnboardingView.swift */; };
@@ -291,6 +292,7 @@
 		9A04E5CC172EAC80A6C24F75 /* FittedPreviewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPreviewLayout.swift; sourceTree = "<group>"; };
 		9A5B1ACBB0D226BC89B9674D /* ActivityPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityPresentationTests.swift; sourceTree = "<group>"; };
 		9BC6F53F178D10E050100D5A /* TesseraeCompanionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TesseraeCompanionApp.swift; sourceTree = "<group>"; };
+		DEF03614254DFAC31B9EEF7E /* DashboardBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardBrowser.swift; sourceTree = "<group>"; };
 		A05849C6115D35450BA3707F /* DashboardSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardSettingsView.swift; sourceTree = "<group>"; };
 		A6B1174AA85BE4EB711F746F /* DisplaysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplaysView.swift; sourceTree = "<group>"; };
 		B9E065900F704150AD6B463D /* DisplayUpcomingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayUpcomingViews.swift; sourceTree = "<group>"; };
@@ -588,6 +590,7 @@
 				392FCC1E3CDA7DF07E4B4444 /* DashboardComponentSettingsView.swift */,
 				B82CA7105E33E8A55AF36F4B /* DashboardNativeSettingControls.swift */,
 				0BB7F1822FF079CC4AABFAFD /* DashboardSettingChoicesView.swift */,
+				DEF03614254DFAC31B9EEF7E /* DashboardBrowser.swift */,
 				A05849C6115D35450BA3707F /* DashboardSettingsView.swift */,
 				DA9D7AD75F28CF202A22080E /* DashboardsView.swift */,
 				A6B1174AA85BE4EB711F746F /* DisplaysView.swift */,
@@ -898,6 +901,7 @@
 				6C45BF99D82AB95DD6A2B979 /* DashboardComponentSettingsView.swift in Sources */,
 				4670092828199124FD2032DF /* DashboardNativeSettingControls.swift in Sources */,
 				B70394B493B56F40CF840CA5 /* DashboardSettingChoicesView.swift in Sources */,
+				46A1AAD8FC6748E0E7736ED7 /* DashboardBrowser.swift in Sources */,
 				5CC2CC564A1BE6925C43F4D5 /* DashboardSettingsView.swift in Sources */,
 				F2B69015E438D0D45B00B241 /* DashboardsView.swift in Sources */,
 				78BD5F20FF35935BF1ED6F68 /* DeviceSetupQRScanner.swift in Sources */,

@@ -287,7 +287,7 @@ final class CloudBrowsingUITests: XCTestCase {
         app.tabBars.buttons["Dashboards"].tap()
         let page = app.buttons["cloud-page-a2_page_no_preview"]
         if !page.exists {
-            let other = app.buttons["cloud-dashboard-section-other"]
+            let other = app.buttons["cloud-dashboard-section-unassigned"]
             reveal(other, app: app)
             other.tap()
         }
@@ -490,6 +490,142 @@ final class CloudBrowsingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["root-send-action"].exists)
         capture(app, "cloud-unknown-callback-kept-demo")
     }
+    func testDashboardListKeepsThumbnailWhenReturningAndRefreshing() async throws {
+        try await selectBrowserAccount("owner_a")
+        try await fault("pass")
+        let app = launch(readProxy: true)
+        authorize(app)
+
+        let dashboardTab = app.tabBars.buttons["Dashboards"]
+        dashboardTab.tap()
+        let list = app.scrollViews["cloud-resource-list"]
+        let title = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Dashboards")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+
+        let layout = app.buttons["dashboard-layout-toggle"]
+        if layout.label == "Use Card View" { layout.tap() }
+        let group = app.buttons["cloud-dashboard-section-display-a2_shared"]
+        if group.value as? String == "Collapsed" { group.tap() }
+        let thumbnail = app.buttons["cloud-dashboard-preview-button-a2_page_shared"].firstMatch
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            thumbnail.exists && thumbnail.isEnabled
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed)
+        capture(app, "cloud-dashboards-large-title")
+
+        app.tabBars.buttons["Displays"].tap()
+        try await fault("status", status: 503)
+        dashboardTab.tap()
+        XCTAssertTrue(thumbnail.isEnabled)
+
+        try await fault("pass")
+        app.buttons["cloud-page-a2_page_shared"].firstMatch.tap()
+        XCTAssertTrue(app.images["cloud-preview-image"].waitForExistence(timeout: 10))
+        try await fault("status", status: 503)
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(thumbnail.isEnabled)
+
+        let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertTrue(app.descendants(matching: .any)["cloud-read-problem"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(thumbnail.isEnabled)
+        try await fault("pass")
+    }
+
+    func testDashboardTitleCollapsesWhileScrolling() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TESSERAE_CLOUD_UI_LONG_DASHBOARD_LIST"] == "1",
+            "Requires a Cloud fixture with enough dashboards to scroll.")
+        try await selectBrowserAccount("owner_a")
+        let app = launch()
+        authorize(app)
+        app.tabBars.buttons["Dashboards"].tap()
+
+        let layout = app.buttons["dashboard-layout-toggle"]
+        XCTAssertTrue(layout.waitForExistence(timeout: 8))
+        if layout.label == "Use Card View" { layout.tap() }
+        let group = app.buttons["cloud-dashboard-section-unassigned"]
+        if group.value as? String == "Collapsed" { group.tap() }
+
+        let title = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Dashboards")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        let largeHeight = title.frame.height
+        XCTAssertGreaterThan(largeHeight, 30)
+        capture(app, "cloud-dashboards-title-expanded")
+        app.scrollViews["cloud-resource-list"].swipeUp()
+        let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            title.exists && title.frame.height < largeHeight
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
+        capture(app, "cloud-dashboards-title-collapsed")
+    }
+
+    func testDashboardSearchRevealsAStoredCollapsedGroup() async throws {
+        try await selectBrowserAccount("owner_a")
+        let app = launch()
+        authorize(app)
+        app.tabBars.buttons["Dashboards"].tap()
+
+        let group = app.buttons["cloud-dashboard-section-display-a2_shared"]
+        let dashboard = app.buttons["cloud-page-a2_page_shared"].firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 8))
+        if group.value as? String != "Collapsed" { group.tap() }
+        XCTAssertFalse(dashboard.exists)
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("  MORNING  ")
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
+        XCTAssertFalse(group.isEnabled)
+
+        search.buttons["Clear text"].tap()
+        XCTAssertEqual(group.value as? String, "Collapsed")
+        XCTAssertFalse(dashboard.exists)
+        search.typeText("Morning")
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
+        let close = app.navigationBars.buttons["Close"]
+        (close.exists ? close : app.navigationBars.buttons["Cancel"]).tap()
+        XCTAssertFalse(dashboard.exists)
+        app.tabBars.buttons["Displays"].tap()
+        app.tabBars.buttons["Dashboards"].tap()
+        XCTAssertEqual(group.value as? String, "Collapsed")
+        group.tap()
+    }
+
+    func testDashboardPushFromDisplayGroupAndDetailOfferDifferentTargets() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TESSERAE_CLOUD_UI_DASHBOARD_PUSH"] == "1",
+            "Requires a Cloud fixture offering dashboard push authorization.")
+        try await selectBrowserAccount("owner_a")
+        let app = launch()
+        authorize(app)
+        app.tabBars.buttons["Dashboards"].tap()
+
+        let layout = app.buttons["dashboard-layout-toggle"]
+        XCTAssertTrue(layout.waitForExistence(timeout: 8))
+        if layout.label == "Use Card View" { layout.tap() }
+        let group = app.buttons["cloud-dashboard-section-display-a2_shared"]
+        if group.value as? String == "Collapsed" { group.tap() }
+
+        let push = app.buttons["cloud-dashboard-push-a2_page_shared"].firstMatch
+        XCTAssertTrue(push.waitForExistence(timeout: 8))
+        push.tap()
+        let submit = app.buttons["cloud-dashboard-submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertEqual(submit.label, "Push to Studio A Display")
+        XCTAssertFalse(app.buttons["cloud-dashboard-device-a2_shared"].exists)
+        app.buttons["Cancel"].tap()
+
+        app.buttons["cloud-page-a2_page_shared"].firstMatch.tap()
+        let detailPush = app.buttons["cloud-dashboard-detail-push"]
+        XCTAssertTrue(detailPush.waitForExistence(timeout: 8))
+        detailPush.tap()
+        let selected = app.buttons["cloud-dashboard-device-a2_shared"]
+        XCTAssertTrue(selected.waitForExistence(timeout: 8))
+        XCTAssertTrue(selected.isSelected)
+        XCTAssertTrue(app.buttons["Select All"].exists)
+    }
+
     func testCloudColdAndTwentyWarmListPresentations() async throws {
         try await selectBrowserAccount("owner_a")
         let app = launch(); startBrowser(app)

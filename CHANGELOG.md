@@ -13,6 +13,8 @@ capabilities.
 
 ### Fixed
 
+- Cloud Dashboards keeps showing loaded thumbnails when returning to the tab,
+  going back from a dashboard, or refreshing.
 - Restored the fine paper grid across Cloud and self-hosted screens in light
   and dark appearance.
 - Pressing **Continue with Apple** dims the whole button evenly.
@@ -50,6 +52,11 @@ capabilities.
   retain their existing protection.
 
 ### Changed
+
+- Cloud and self-hosted Dashboards share navigation, search, grouping, card and
+  list behavior. The large title collapses while scrolling. Cloud remembers
+  group collapse and dashboard order per connection, and Push from a display
+  group targets that display.
 
 - The welcome screen uses shorter Cloud sign-in and **Enter Server Address**
   buttons with a shared text size. The email button is labeled **Continue with

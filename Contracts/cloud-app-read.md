@@ -24,6 +24,12 @@ fresh one when the card becomes active again. This display state lives only in
 the active connection's memory. A missing frame, lost access, or a connection
 change clears it.
 
+Dashboard cards keep their last received thumbnail in the active connection's
+memory while the app requests an updated image. The app refreshes visible cards
+when returning to the list or refreshing it, even if the dashboard metadata is
+unchanged. A temporary read failure keeps the previous image. A missing
+thumbnail, deleted dashboard, lost access, or connection change clears it.
+
 | Status | Client meaning |
 | --- | --- |
 | 401 | A1 may renew and retry a safe read once. A repeated rejection requires sign-in recovery. |

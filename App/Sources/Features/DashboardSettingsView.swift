@@ -25,6 +25,25 @@ struct DashboardDetailPreview<Artwork: View, Action: View>: View {
   }
 }
 
+struct DashboardDetailPushButton: View {
+  let identifier: String
+  var isDisabled = false
+  let push: () -> Void
+
+  var body: some View {
+    Button(action: push) {
+      Label("Push", systemImage: "paperplane.fill")
+        .tesseraeIconActionLabel()
+        .background(.regularMaterial, in: Circle())
+        .shadow(color: .black.opacity(0.12), radius: 3, y: 2)
+    }
+    .buttonStyle(.plain)
+    .disabled(isDisabled)
+    .accessibilityIdentifier(identifier)
+    .padding(10)
+  }
+}
+
 struct DashboardSettingsView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -177,18 +196,9 @@ struct DashboardSettingsView: View {
             imageLabel: "Dashboard preview", accessibilityIdentifier: "dashboard-settings-preview"
           )
         } action: {
-          Button {
+          DashboardDetailPushButton(identifier: "dashboard-settings-push", isDisabled: dirty || isSaving) {
             pushTarget = dashboard
-          } label: {
-            Label("Push", systemImage: "paperplane.fill")
-              .tesseraeIconActionLabel()
-              .background(.regularMaterial, in: Circle())
-              .shadow(color: .black.opacity(0.12), radius: 3, y: 2)
           }
-          .buttonStyle(.plain)
-          .disabled(dirty || isSaving)
-          .accessibilityIdentifier("dashboard-settings-push")
-          .padding(10)
         }
       }
       if saved { Label("Settings saved", systemImage: "checkmark.circle").foregroundStyle(.green) }

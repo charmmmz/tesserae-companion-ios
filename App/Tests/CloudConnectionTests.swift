@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 import TesseraeKit
+import UIKit
 import XCTest
 @testable import Tesserae_Companion
 
@@ -29,7 +30,17 @@ private actor CloudAppHTTP: TesseraeHTTPTransporting {
     func block(_ path: String) { blocked.insert(path) }
     func release(_ path: String) { blocked.remove(path); held.removeValue(forKey: path)?.resume() }
     func replacePreview() { png.append(2) }
+    func setPreview(_ data: Data) { png = data }
     func deletePages() { bootstrap["pages"] = [] }
+    func assignFirstPageToAllDisplays() {
+        let page = (bootstrap["pages"] as! [[String: Any]])[0]
+        let devices = bootstrap["devices"] as! [[String: Any]]
+        bootstrap["devices"] = devices.map { device in
+            var assigned = device
+            assigned["page_id"] = page["id"]
+            return assigned
+        }
+    }
     func deleteAllResources() { bootstrap["devices"] = []; bootstrap["pages"] = [] }
     func expandPages(_ count: Int) {
         let template = (bootstrap["pages"] as! [[String: Any]])[0]
@@ -54,12 +65,13 @@ private actor CloudAppHTTP: TesseraeHTTPTransporting {
         let path = request.url!.path
         requests.append(path)
         let capturedStatus = status
+        let capturedPreview = png
         if blocked.contains(path) { await withCheckedContinuation { held[path] = $0 } }
         if capturedStatus == -1 { throw URLError(.notConnectedToInternet) }
         if capturedStatus != 200 {
             return TesseraeHTTPResponse(data: Data(#"{"reason":"membership_removed"}"#.utf8), statusCode: capturedStatus, headers: ["Retry-After": "17"])
         }
-        if path.hasSuffix(".png") { return TesseraeHTTPResponse(data: png, statusCode: 200) }
+        if path.hasSuffix(".png") { return TesseraeHTTPResponse(data: capturedPreview, statusCode: 200) }
         let body: [String: Any]
         if path.hasSuffix("/devices") { body = ["devices": bootstrap["devices"]!] }
         else if path.hasSuffix("/pages") { body = ["pages": bootstrap["pages"]!] }
@@ -124,7 +136,9 @@ final class CloudConnectionTests: XCTestCase {
         try store.invalidate()
     }
 
-    private func fixture(clock: CloudTestClock = CloudTestClock()) async throws -> (CloudBrowseModel, CloudAppHTTP) {
+    private func fixture(
+        clock: CloudTestClock = CloudTestClock(), preferences: UserDefaults = .standard
+    ) async throws -> (CloudBrowseModel, CloudAppHTTP) {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let body = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "Contracts/Fixtures/cloud-bootstrap.json"))) as! [String: Any]
         let http = CloudAppHTTP(body)
@@ -137,7 +151,7 @@ final class CloudConnectionTests: XCTestCase {
         """.utf8))
         let fence = try await runtime.installCloud(issuer: issuer, response: response)
         let client = try await CloudReadClient(transport: runtime.cloudTransport(for: fence.connectionID))
-        return (CloudBrowseModel(client: client, now: clock.now), http)
+        return (CloudBrowseModel(client: client, preferences: preferences, now: clock.now), http)
     }
     func testBootstrapDeduplicatesAndNeverRequestsRender() async throws {
         let (model, http) = try await fixture()
@@ -176,13 +190,13 @@ final class CloudConnectionTests: XCTestCase {
         let id = try XCTUnwrap(model.devices.first?.id)
         let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
         let path = "/api/t/devices/\(id)/frame.png"
-        let first = await model.cardPreview(id: id, isDevice: true, version: version)
+        let first = await model.loadDisplayCardFrame(id: id, version: version)
         let oldFrame = try XCTUnwrap(first)
         XCTAssertEqual(model.deviceCardFrames[id], oldFrame)
 
         await http.block(path)
         await http.replacePreview()
-        let refresh = Task { await model.cardPreview(id: id, isDevice: true, version: version) }
+        let refresh = Task { await model.loadDisplayCardFrame(id: id, version: version) }
         try await waitForRequest(http, path: path, atLeast: 2)
         XCTAssertEqual(model.deviceCardFrames[id], oldFrame)
         await http.release(path)
@@ -197,16 +211,16 @@ final class CloudConnectionTests: XCTestCase {
         await model.refresh()
         let id = try XCTUnwrap(model.devices.first?.id)
         let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
-        let first = await model.cardPreview(id: id, isDevice: true, version: version)
+        let first = await model.loadDisplayCardFrame(id: id, version: version)
         let oldFrame = try XCTUnwrap(first)
 
         await http.configure(status: 503)
-        let unavailable = await model.cardPreview(id: id, isDevice: true, version: version)
+        let unavailable = await model.loadDisplayCardFrame(id: id, version: version)
         XCTAssertNil(unavailable)
         XCTAssertEqual(model.deviceCardFrames[id], oldFrame)
 
         await http.configure(status: 404)
-        let missing = await model.cardPreview(id: id, isDevice: true, version: version)
+        let missing = await model.loadDisplayCardFrame(id: id, version: version)
         XCTAssertNil(missing)
         XCTAssertNil(model.deviceCardFrames[id])
     }
@@ -217,11 +231,11 @@ final class CloudConnectionTests: XCTestCase {
             let id = try XCTUnwrap(model.devices.first?.id)
             let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
             let path = "/api/t/devices/\(id)/frame.png"
-            _ = await model.cardPreview(id: id, isDevice: true, version: version)
+            _ = await model.loadDisplayCardFrame(id: id, version: version)
             XCTAssertNotNil(model.deviceCardFrames[id])
 
             await http.block(path)
-            let refresh = Task { await model.cardPreview(id: id, isDevice: true, version: version) }
+            let refresh = Task { await model.loadDisplayCardFrame(id: id, version: version) }
             try await waitForRequest(http, path: path, atLeast: 2)
             if accessRevoked {
                 await http.configure(status: 403)
@@ -237,6 +251,167 @@ final class CloudConnectionTests: XCTestCase {
             XCTAssertTrue(model.deviceCardFrames.isEmpty)
         }
     }
+    func testCloudDashboardGroupingAndSavedOrderUseTheSharedBrowserRules() async throws {
+        let suite = "cloud-dashboards-\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let (model, http) = try await fixture(preferences: preferences)
+        await http.assignFirstPageToAllDisplays()
+        await model.refresh()
+        let page = try XCTUnwrap(model.pages.first)
+        let devices = model.sortedDashboardDisplays
+        let displays = devices.map {
+            DashboardBrowseDisplay(id: $0.id, name: $0.name, panel: $0.panel.displayProfile)
+        }
+        let sections = DashboardBrowseSection.sections(
+            items: model.sortedDashboards, displays: displays, search: "", name: { $0.name },
+            assign: { model.assignedDisplayIDs(for: $0) }
+        )
+        XCTAssertEqual(sections.map(\.id), displays.map { "display-\($0.id)" } + ["shared", "unassigned"])
+        XCTAssertEqual(sections.first(where: { $0.id == "shared" })?.items.map(\.id), [page.id])
+        let single = try XCTUnwrap(sections.first?.scope)
+        XCTAssertFalse(single.showsTargetPicker)
+        XCTAssertEqual(single.pushTargets(devices, assignedIDs: model.assignedDisplayIDs(for: page)).map(\.id),
+                       [displays[0].id])
+
+        let first = try XCTUnwrap(model.sortedDashboards.first)
+        model.moveDashboard(first.id, to: 1)
+        model.setDashboardSectionCollapsed("shared", isCollapsed: true)
+        let reopened = CloudBrowseModel(client: model.client, preferences: preferences)
+        await reopened.refresh()
+        XCTAssertEqual(reopened.sortedDashboards.map(\.id), model.sortedDashboards.map(\.id))
+        XCTAssertEqual(reopened.sortedDashboards.last?.id, first.id)
+        XCTAssertEqual(reopened.collapsedDashboardSectionIDs, ["shared"])
+    }
+
+    func testCloudDashboardDetailKeepsVerifiedImageWhenRefreshFails() async throws {
+        let (model, http) = try await fixture()
+        await model.refresh()
+        let page = try XCTUnwrap(model.pages.first)
+        let key = CloudBrowseModel.key(page.id, false)
+        await model.openDetail(id: page.id, isDevice: false)
+        let previous = try XCTUnwrap(model.previews[key])
+        guard case .image = previous else { return XCTFail("Expected a loaded dashboard image") }
+
+        await http.configure(status: 503)
+        await model.openDetail(id: page.id, isDevice: false, reuseCached: false)
+        XCTAssertEqual(model.previews[key], previous)
+        XCTAssertTrue(model.verifiedDetails.contains(key))
+    }
+
+    func testDashboardThumbnailKeepsPreviousImageUntilSameVersionRefreshCompletes() async throws {
+        let (model, http) = try await fixture()
+        await model.refresh()
+        let page = try XCTUnwrap(model.pages.first)
+        let path = "/api/t/pages/\(page.id)/thumb.png"
+        let previous = thumbnailPNG(.red)
+        let replacement = thumbnailPNG(.blue)
+        await http.setPreview(previous)
+        let firstRequest = dashboardThumbnailRequest(for: page, in: model)
+        await model.loadDashboardThumbnail(firstRequest)
+
+        await model.refresh()
+        let refreshRequest = dashboardThumbnailRequest(for: page, in: model)
+        XCTAssertNotEqual(firstRequest, refreshRequest)
+        XCTAssertEqual(model.dashboardThumbnails[page.id], previous)
+
+        await http.setPreview(replacement)
+        await http.block(path)
+        let load = Task { await model.loadDashboardThumbnail(refreshRequest) }
+        try await waitForRequest(http, path: path, atLeast: 2)
+        XCTAssertEqual(model.dashboardThumbnails[page.id], previous)
+        await http.release(path)
+        await load.value
+        XCTAssertEqual(model.dashboardThumbnails[page.id], replacement)
+    }
+
+    func testDashboardThumbnailIgnoresResponseFromBeforeRefresh() async throws {
+        let (model, http) = try await fixture()
+        await model.refresh()
+        let page = try XCTUnwrap(model.pages.first)
+        let path = "/api/t/pages/\(page.id)/thumb.png"
+        let previous = thumbnailPNG(.red)
+        let request = dashboardThumbnailRequest(for: page, in: model)
+        await http.setPreview(previous)
+        await model.loadDashboardThumbnail(request)
+
+        await http.setPreview(thumbnailPNG(.blue))
+        await http.block(path)
+        let oldLoad = Task { await model.loadDashboardThumbnail(request) }
+        try await waitForRequest(http, path: path, atLeast: 2)
+        await http.revisePage()
+        await model.refresh()
+        await http.release(path)
+        await oldLoad.value
+        XCTAssertEqual(model.dashboardThumbnails[page.id], previous)
+
+        let revisedPage = try XCTUnwrap(model.pages.first)
+        let replacement = thumbnailPNG(.green)
+        await http.setPreview(replacement)
+        await model.loadDashboardThumbnail(dashboardThumbnailRequest(for: revisedPage, in: model))
+        XCTAssertEqual(model.dashboardThumbnails[page.id], replacement)
+    }
+
+    func testDashboardThumbnailRetainsImageOnTemporaryFailureAndClearsWhenMissing() async throws {
+        let (model, http) = try await fixture()
+        await model.refresh()
+        let page = try XCTUnwrap(model.pages.first)
+        let request = dashboardThumbnailRequest(for: page, in: model)
+        let previous = thumbnailPNG(.red)
+        await http.setPreview(previous)
+        await model.loadDashboardThumbnail(request)
+
+        await http.configure(status: 503)
+        await model.loadDashboardThumbnail(request)
+        XCTAssertEqual(model.dashboardThumbnails[page.id], previous)
+
+        await http.configure(status: 404)
+        await model.loadDashboardThumbnail(request)
+        XCTAssertNil(model.dashboardThumbnails[page.id])
+    }
+
+    func testDashboardThumbnailClearsWhenConnectionIsInvalidatedOrAccessIsLost() async throws {
+        for accessRevoked in [false, true] {
+            let (model, http) = try await fixture()
+            await model.refresh()
+            let page = try XCTUnwrap(model.pages.first)
+            let request = dashboardThumbnailRequest(for: page, in: model)
+            let path = "/api/t/pages/\(page.id)/thumb.png"
+            await http.setPreview(thumbnailPNG(.red))
+            await model.loadDashboardThumbnail(request)
+            XCTAssertNotNil(model.dashboardThumbnails[page.id])
+
+            await http.block(path)
+            let oldLoad = Task { await model.loadDashboardThumbnail(request) }
+            try await waitForRequest(http, path: path, atLeast: 2)
+            if accessRevoked {
+                await http.configure(status: 403)
+                await model.refresh()
+                XCTAssertTrue(model.isRestricted)
+            } else {
+                model.invalidate()
+            }
+            XCTAssertTrue(model.dashboardThumbnails.isEmpty)
+            await http.release(path)
+            await oldLoad.value
+            XCTAssertTrue(model.dashboardThumbnails.isEmpty)
+        }
+    }
+
+    private func dashboardThumbnailRequest(
+        for page: CloudPage, in model: CloudBrowseModel
+    ) -> CloudBrowseModel.DashboardThumbnailRequest {
+        .init(id: page.id, updatedAt: page.updatedAt, revision: model.dashboardThumbnailRevision)
+    }
+
+    private func thumbnailPNG(_ color: UIColor) -> Data {
+        let size = CGSize(width: 2, height: 2)
+        return UIGraphicsImageRenderer(size: size).pngData { context in
+            context.cgContext.setFillColor(color.cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
     func testPermissionFailureFencesConcurrentLatePreviewAndEndsLoading() async throws {
         let (model, http) = try await fixture()
         await model.refresh()
@@ -295,7 +470,7 @@ final class CloudConnectionTests: XCTestCase {
         await model.refresh()
         let id = try XCTUnwrap(model.devices.first?.id)
         let version = try XCTUnwrap(model.previewVersion(id: id, isDevice: true))
-        _ = await model.cardPreview(id: id, isDevice: true, version: version)
+        _ = await model.loadDisplayCardFrame(id: id, version: version)
         XCTAssertNotNil(model.deviceCardFrames[id])
         await http.reviseDevice()
         await model.openDetail(id: id, isDevice: true)

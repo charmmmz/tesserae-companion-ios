@@ -333,27 +333,7 @@ final class AppModel {
     }
 
     var sortedDashboards: [DashboardSummary] {
-        var ranking: [String: Int] = [:]
-        for dashboardID in dashboardOrderIDs where ranking[dashboardID] == nil {
-            ranking[dashboardID] = ranking.count
-        }
-
-        return dashboards.sorted { lhs, rhs in
-            switch (ranking[lhs.id], ranking[rhs.id]) {
-            case let (lhsRank?, rhsRank?):
-                return lhsRank < rhsRank
-            case (_?, nil):
-                return true
-            case (nil, _?):
-                return false
-            case (nil, nil):
-                let nameOrder = lhs.name.localizedStandardCompare(rhs.name)
-                if nameOrder != .orderedSame {
-                    return nameOrder == .orderedAscending
-                }
-                return lhs.id < rhs.id
-            }
-        }
+        DashboardBrowseOrder.sorted(dashboards, preferredIDs: dashboardOrderIDs) { $0.name }
     }
 
     var sortedDisplays: [DisplaySummary] {
@@ -1912,15 +1892,9 @@ final class AppModel {
         _ dashboardID: String,
         to destinationIndex: Int
     ) {
-        var orderedIDs = sortedDashboards.map(\.id)
-        guard let sourceIndex = orderedIDs.firstIndex(of: dashboardID) else {
-            return
-        }
-
-        orderedIDs.remove(at: sourceIndex)
-        let boundedIndex = min(max(0, destinationIndex), orderedIDs.count)
-        orderedIDs.insert(dashboardID, at: boundedIndex)
-        guard orderedIDs != dashboardOrderIDs else { return }
+        guard let orderedIDs = DashboardBrowseOrder.moving(
+            dashboardID, in: sortedDashboards.map(\.id), to: destinationIndex
+        ), orderedIDs != dashboardOrderIDs else { return }
 
         dashboardOrderIDs = orderedIDs
         saveDashboardOrder()

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import TesseraeKit
+import UIKit
 
 @MainActor @Observable
 final class CloudBrowseModel {
@@ -8,6 +9,12 @@ final class CloudBrowseModel {
         case loading, image(Data), missing, unavailable(String)
         case rateLimited(until: Date?)
     }
+    struct DashboardThumbnailRequest: Hashable {
+        let id: String
+        let updatedAt: Date
+        let revision: Int
+    }
+
     let client: CloudReadClient
     var fence: ConnectionFence { client.fence }
     private(set) var snapshot: CloudBootstrap? {
@@ -15,6 +22,10 @@ final class CloudBrowseModel {
             if !deviceCardFrames.isEmpty {
                 let devicesWithFrames = Set(devices.lazy.filter { $0.frame != nil }.map(\.id))
                 deviceCardFrames = deviceCardFrames.filter { devicesWithFrames.contains($0.key) }
+            }
+            if !dashboardThumbnails.isEmpty {
+                let pageIDs = Set(pages.map(\.id))
+                dashboardThumbnails = dashboardThumbnails.filter { pageIDs.contains($0.key) }
             }
         }
     }
@@ -24,6 +35,10 @@ final class CloudBrowseModel {
     private(set) var needsSignIn = false
     private(set) var isRestricted = false
     private(set) var deviceCardFrames: [String: Data] = [:]
+    private(set) var dashboardThumbnails: [String: Data] = [:]
+    private(set) var dashboardThumbnailRevision = 0
+    private(set) var collapsedDashboardSectionIDs: Set<String>
+    private var dashboardOrderIDs: [String]
     private(set) var previews: [String: Preview] = [:]
     private(set) var verifiedDetails: Set<String> = []
     private var previewDates: [String: Date] = [:]
@@ -33,12 +48,23 @@ final class CloudBrowseModel {
     private var isActive = true
     private var refreshTask: Task<Void, Never>?
     private var previewTasks: [String: Task<Void, Never>] = [:]
+    private var dashboardThumbnailTasks: [DashboardThumbnailRequest: Task<Void, Never>] = [:]
     private(set) var retryAfter: Date?
     private var hasRateLimitProblem = false
     private let now: @Sendable () -> Date
+    private let preferences: UserDefaults
+    private let dashboardOrderKey: String
+    private let dashboardSectionsKey: String
 
-    init(client: CloudReadClient, now: @escaping @Sendable () -> Date = { Date() }) {
-        self.client = client; self.now = now
+    init(client: CloudReadClient, preferences: UserDefaults = .standard, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.client = client
+        self.preferences = preferences
+        self.now = now
+        let storageID = client.fence.connectionID.rawValue
+        dashboardOrderKey = "dashboard-order." + storageID
+        dashboardSectionsKey = "dashboard-collapsed-sections." + storageID
+        dashboardOrderIDs = preferences.stringArray(forKey: dashboardOrderKey) ?? []
+        collapsedDashboardSectionIDs = Set(preferences.stringArray(forKey: dashboardSectionsKey) ?? [])
     }
     var devices: [CloudDevice] {
         snapshot?.devices ?? []
@@ -46,6 +72,35 @@ final class CloudBrowseModel {
     var pages: [CloudPage] {
         snapshot?.pages ?? []
     }
+
+    var sortedDashboards: [CloudPage] {
+        DashboardBrowseOrder.sorted(pages, preferredIDs: dashboardOrderIDs) { $0.name }
+    }
+
+    var sortedDashboardDisplays: [CloudDevice] {
+        DashboardBrowseOrder.sorted(devices, preferredIDs: []) { $0.name }
+    }
+
+    func assignedDisplayIDs(for page: CloudPage) -> Set<String> {
+        Set(devices.lazy.filter { $0.pageID == page.id }.map(\.id))
+    }
+
+    func moveDashboard(_ id: String, to index: Int) {
+        guard let order = DashboardBrowseOrder.moving(id, in: sortedDashboards.map(\.id), to: index),
+              order != dashboardOrderIDs else { return }
+        dashboardOrderIDs = order
+        preferences.set(order, forKey: dashboardOrderKey)
+    }
+
+    func setDashboardSectionCollapsed(_ id: String, isCollapsed: Bool) {
+        if isCollapsed {
+            collapsedDashboardSectionIDs.insert(id)
+        } else {
+            collapsedDashboardSectionIDs.remove(id)
+        }
+        preferences.set(collapsedDashboardSectionIDs.sorted(), forKey: dashboardSectionsKey)
+    }
+
     func previewVersion(id: String, isDevice: Bool) -> String? {
         if isDevice {
             guard let device = devices.first(where: { $0.id == id }) else { return nil }
@@ -82,6 +137,7 @@ final class CloudBrowseModel {
                 previewDates = previewDates.filter { cachedKeys.contains($0.key) }
                 pageVersions = pageVersions.filter { cachedKeys.contains($0.key) }
                 needsSignIn = false; isRestricted = false; retryAfter = nil
+                resetDashboardThumbnailRequests()
             } catch {
                 guard self.generation == generation, !Task.isCancelled else { return }
                 handle(error)
@@ -92,30 +148,68 @@ final class CloudBrowseModel {
         refreshTask = task
         await task.value
     }
-    func cardPreview(id: String, isDevice: Bool, version: String) async -> Data? {
+    func loadDisplayCardFrame(id: String, version: String) async -> Data? {
         guard isActive, !needsSignIn, !isRestricted,
               retryAfter.map({ $0 <= now() }) != false,
-              previewVersion(id: id, isDevice: isDevice) == version else { return nil }
+              previewVersion(id: id, isDevice: true) == version else { return nil }
         let generation = generation
         do {
-            let data = try await (isDevice ? client.devicePreview(id: id) : client.pagePreview(id: id))
+            let data = try await client.devicePreview(id: id)
             guard self.generation == generation, !Task.isCancelled,
-                  previewVersion(id: id, isDevice: isDevice) == version else { return nil }
-            if isDevice {
-                deviceCardFrames[id] = data
-            }
+                  previewVersion(id: id, isDevice: true) == version else { return nil }
+            deviceCardFrames[id] = data
             return data
         } catch {
             guard self.generation == generation, !Task.isCancelled else { return nil }
-            switch error {
-            case CloudReadError.unauthorized, CloudReadError.forbidden, CloudReadError.retryLater,
-                 ConnectionError.authorizationRequired, ConnectionError.accessRestricted,
-                 ConnectionError.signedOut, ConnectionError.rotationOutcomeUnknown, ConnectionError.sessionChanged:
-                handle(error)
-            default:
-                break
-            }
+            handleCardPreviewError(error)
             return nil
+        }
+    }
+
+    func loadDashboardThumbnail(_ request: DashboardThumbnailRequest) async {
+        guard !Task.isCancelled, isActive, !needsSignIn, !isRestricted,
+              retryAfter.map({ $0 <= now() }) != false,
+              isCurrentDashboardThumbnailRequest(request) else { return }
+        if let task = dashboardThumbnailTasks[request] {
+            await task.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer { dashboardThumbnailTasks[request] = nil }
+            do {
+                let data = try await client.pagePreview(id: request.id)
+                guard !Task.isCancelled, isCurrentDashboardThumbnailRequest(request) else { return }
+                if let data, UIImage(data: data) == nil { return }
+                dashboardThumbnails[request.id] = data
+            } catch {
+                guard !Task.isCancelled, isCurrentDashboardThumbnailRequest(request) else { return }
+                handleCardPreviewError(error)
+            }
+        }
+        dashboardThumbnailTasks[request] = task
+        await task.value
+    }
+
+    private func isCurrentDashboardThumbnailRequest(_ request: DashboardThumbnailRequest) -> Bool {
+        request.revision == dashboardThumbnailRevision
+            && pages.contains { $0.id == request.id && $0.updatedAt == request.updatedAt }
+    }
+
+    private func resetDashboardThumbnailRequests() {
+        dashboardThumbnailRevision += 1
+        dashboardThumbnailTasks.values.forEach { $0.cancel() }
+        dashboardThumbnailTasks.removeAll()
+    }
+
+    private func handleCardPreviewError(_ error: Error) {
+        switch error {
+        case CloudReadError.unauthorized, CloudReadError.forbidden, CloudReadError.retryLater,
+             ConnectionError.authorizationRequired, ConnectionError.accessRestricted,
+             ConnectionError.signedOut, ConnectionError.rotationOutcomeUnknown, ConnectionError.sessionChanged:
+            handle(error)
+        default:
+            break
         }
     }
 
@@ -131,8 +225,14 @@ final class CloudBrowseModel {
         }
         let generation = generation
         let cached = previews[key]
-        verifiedDetails.remove(key)
-        previews[key] = .loading
+        let hasVisibleDashboardImage: Bool
+        if !isDevice, verifiedDetails.contains(key), case .image = cached {
+            hasVisibleDashboardImage = true
+        } else {
+            hasVisibleDashboardImage = false
+            verifiedDetails.remove(key)
+            previews[key] = .loading
+        }
         let task = Task { [weak self] in
             guard let self else { return }
             do {
@@ -154,7 +254,12 @@ final class CloudBrowseModel {
                     exists = values.contains { $0.id == id }
                     pageVersion = values.first { $0.id == id }?.updatedAt
                 }
-                guard exists else { previews[key] = .unavailable(String(localized: "This item is no longer available.")); previewTasks[key] = nil; return }
+                guard exists else {
+                    verifiedDetails.remove(key)
+                    previews[key] = .unavailable(String(localized: "This item is no longer available."))
+                    previewTasks[key] = nil
+                    return
+                }
                 verifiedDetails.insert(key)
                 let version = previewVersion(id: id, isDevice: isDevice)
                 // Frames are no-store: never reuse a frame across detail openings.
@@ -185,7 +290,7 @@ final class CloudBrowseModel {
                 handle(error)
                 if case CloudReadError.retryLater(let seconds) = error {
                     previews[key] = .rateLimited(until: seconds == nil ? nil : retryAfter)
-                } else if !needsSignIn && !isRestricted {
+                } else if !needsSignIn && !isRestricted && !hasVisibleDashboardImage {
                     previews[key] = .unavailable(Self.message(error))
                 }
             }
@@ -234,6 +339,8 @@ final class CloudBrowseModel {
         refreshTask?.cancel(); refreshTask = nil
         previewTasks.values.forEach { $0.cancel() }; previewTasks = [:]
         deviceCardFrames.removeAll()
+        dashboardThumbnails.removeAll()
+        resetDashboardThumbnailRequests()
         snapshot = nil; previews = [:]; fetchedAt = nil; verifiedDetails = []
         visibleDetails = []
         previewDates = [:]; pageVersions = [:]

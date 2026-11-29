@@ -11,18 +11,6 @@ struct DashboardOccurrenceID: Hashable {
     }
 }
 
-private struct DashboardSection: Identifiable {
-    enum Kind {
-        case display(DisplaySummary)
-        case shared
-        case unassigned
-    }
-
-    let id: String
-    let kind: Kind
-    let dashboards: [DashboardSummary]
-}
-
 enum DashboardLayoutMode: String {
     case cards
     case list
@@ -37,83 +25,22 @@ enum DashboardLayoutMode: String {
 }
 
 private struct DashboardPushContext: Identifiable {
-    enum Scope {
-        case display(DisplaySummary)
-        case shared([DisplaySummary])
-        case unassigned
-    }
-
     let dashboard: DashboardSummary
-    let scope: Scope
+    let scope: DashboardBrowseScope
+    let boundDisplays: [DisplaySummary]
 
-    var id: String {
-        switch scope {
-        case let .display(display):
-            "\(dashboard.id)|display|\(display.id)"
-        case .shared:
-            "\(dashboard.id)|shared"
-        case .unassigned:
-            "\(dashboard.id)|unassigned"
-        }
-    }
-
-    var previewDeviceID: String? {
-        switch scope {
-        case let .display(display):
-            display.id
-        case let .shared(displays):
-            displays.first?.id
-        case .unassigned:
-            nil
-        }
-    }
-
-    var initialDeviceIDs: Set<String> {
-        switch scope {
-        case let .display(display):
-            [display.id]
-        case let .shared(displays):
-            Set(displays.map(\.id))
-        case .unassigned:
-            []
-        }
-    }
-
-    var boundDisplays: [DisplaySummary] {
-        switch scope {
-        case let .display(display):
-            [display]
-        case let .shared(displays):
-            displays
-        case .unassigned:
-            []
-        }
-    }
-
-    var showsDisplayPicker: Bool {
-        if case .display = scope {
-            false
-        } else {
-            true
-        }
-    }
+    var id: String { "\(dashboard.id)|\(scope.id)" }
+    var previewDeviceID: String? { boundDisplays.first?.id }
+    var initialDeviceIDs: Set<String> { Set(boundDisplays.map(\.id)) }
 }
 
 struct DashboardsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var query = ""
     @State private var settingsDashboardID: String?
-    @State private var draggedOccurrenceID: DashboardOccurrenceID?
-    @State private var dropTargetOccurrenceID: DashboardOccurrenceID?
-    @State private var expandedOccurrenceID: DashboardOccurrenceID?
     @State private var dashboardToPush: DashboardPushContext?
-    @State private var hapticEvent = TesseraeHapticEvent()
-    @AppStorage("dashboardLayoutMode")
-    private var layoutMode = DashboardLayoutMode.cards
-    private let previewCanvasSize = CGSize(width: 112, height: 118)
+    @AppStorage("dashboardLayoutMode") private var layoutMode = DashboardLayoutMode.cards
 
     let isActive: Bool
 
@@ -121,80 +48,36 @@ struct DashboardsView: View {
         isActive && dashboardToPush == nil && scenePhase == .active
     }
 
-    private var searchQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var dashboardSections: [DashboardSection] {
-        let dashboards = model.sortedDashboards.filter {
-            searchQuery.isEmpty || $0.name.localizedStandardContains(searchQuery)
-        }
-        let displays = model.sortedDisplays
-        let displayIDs = Set(displays.map(\.id))
-        var sections = displays.compactMap { display -> DashboardSection? in
-            let matching = dashboards.filter {
-                $0.deviceIDs.contains(display.id)
-            }
-            guard !matching.isEmpty else { return nil }
-            return DashboardSection(
-                id: "display-\(display.id)",
-                kind: .display(display),
-                dashboards: matching
-            )
-        }
-        let shared = dashboards.filter { dashboard in
-            dashboard.deviceIDs.filter(displayIDs.contains).count > 1
-        }
-        if !shared.isEmpty {
-            sections.append(
-                DashboardSection(
-                    id: "shared",
-                    kind: .shared,
-                    dashboards: shared
-                )
-            )
-        }
-        let unassigned = dashboards.filter { dashboard in
-            dashboard.deviceIDs.allSatisfy { !displayIDs.contains($0) }
-        }
-        if !unassigned.isEmpty {
-            sections.append(
-                DashboardSection(
-                    id: "unassigned",
-                    kind: .unassigned,
-                    dashboards: unassigned
-                )
-            )
-        }
-        return sections
+    private var dashboardSections: [DashboardBrowseSection<DashboardSummary>] {
+        DashboardBrowseSection.sections(
+            items: model.sortedDashboards,
+            displays: model.sortedDisplays.map {
+                DashboardBrowseDisplay(id: $0.id, name: $0.name, panel: $0.panel, iconName: $0.canonicalIconName)
+            },
+            search: query,
+            name: { $0.name },
+            assign: { Set($0.deviceIDs) }
+        )
     }
 
     private var selectedContext: DashboardPushContext? {
         guard let selection = dashboardToPush,
               let dashboard = model.dashboards.first(where: { $0.id == selection.dashboard.id })
         else { return nil }
-        let scope: DashboardPushContext.Scope
-        switch selection.scope {
-        case let .display(previous):
-            guard let display = model.displays.first(where: { $0.id == previous.id }) else { return nil }
-            scope = .display(display)
-        case .shared:
-            scope = .shared(model.sortedDisplays.filter { dashboard.deviceIDs.contains($0.id) })
-        case .unassigned:
-            scope = .unassigned
-        }
-        return DashboardPushContext(dashboard: dashboard, scope: scope)
+        let context = pushContext(for: dashboard, scope: selection.scope)
+        if case .display = selection.scope, context.boundDisplays.isEmpty { return nil }
+        return context
     }
 
     var body: some View {
-        NavigationStack {
-            dashboardList
-                .tesseraeMessageCenter()
-                .navigationTitle("Dashboards")
-                .navigationDestination(item: $settingsDashboardID) { id in
-                    DashboardSettingsView(dashboardID: id)
-                        .id("\(model.activeStorageID ?? "")|\(id)")
-                }
+        DashboardBrowseNavigation(
+            query: $query, selection: $settingsDashboardID, layout: $layoutMode,
+            isActive: isActive, isPushPresented: dashboardToPush != nil
+        ) {
+            dashboardList.tesseraeMessageCenter()
+        } detail: { id in
+            DashboardSettingsView(dashboardID: id)
+                .id("\(model.activeStorageID ?? "")|\(id)")
         }
         .sheet(item: $dashboardToPush) { _ in
             if let context = selectedContext {
@@ -204,106 +87,26 @@ struct DashboardsView: View {
         }
     }
 
-    private var dashboardColumns: [GridItem] {
-        layoutMode.columns(horizontalSizeClass: horizontalSizeClass, dynamicTypeSize: dynamicTypeSize)
-    }
-
-    @ViewBuilder
     private var dashboardList: some View {
         let sections = dashboardSections
-        let dashboardOrder = sections.flatMap(\.dashboards).map(\.id)
-
-        ScrollView {
-            LazyVGrid(columns: dashboardColumns, alignment: .leading, spacing: 10) {
-                ForEach(sections) { section in
-                    let isCollapsed = searchQuery.isEmpty && model.collapsedDashboardSectionIDs.contains(
-                        section.id
-                    )
-
-                    Section {
-                        if !isCollapsed {
-                            ForEach(section.dashboards) { dashboard in
-                                let occurrenceID = DashboardOccurrenceID(
-                                    sectionID: section.id,
-                                    dashboardID: dashboard.id
-                                )
-                                let pushContext = pushContext(
-                                    for: dashboard,
-                                    in: section
-                                )
-
-                                reorderableDashboardCard(
-                                    dashboard,
-                                    occurrenceID: occurrenceID,
-                                    pushContext: pushContext
-                                )
-                                .animation(
-                                    .spring(
-                                        response: 0.28,
-                                        dampingFraction: 0.82
-                                    ),
-                                    value: dashboardOrder
-                                )
-                                .accessibilityHint(
-                                    searchQuery.isEmpty
-                                        ? "Long press and drag to reorder within this section."
-                                        : ""
-                                )
-                                .task(
-                                    id: isCollapsed || layoutMode == .list
-                                        ? nil
-                                        : model.previewGeneration
-                                ) {
-                                    guard !isCollapsed, layoutMode == .cards else {
-                                        return
-                                    }
-                                    do {
-                                        try await Task.sleep(
-                                            for: .milliseconds(260)
-                                        )
-                                    } catch {
-                                        return
-                                    }
-                                    await model.loadDashboardPreview(
-                                        dashboard,
-                                        deviceID: pushContext.previewDeviceID
-                                    )
-                                }
-                            }
-                        }
-                    } header: {
-                        dashboardSectionHeader(section)
-                            .padding(.top, 10)
-                    }
-                }
+        return ScrollView {
+            DashboardBrowseGrid(
+                sections: sections, orderedIDs: model.sortedDashboards.map(\.id), query: query, layout: layoutMode,
+                collapsedSections: model.collapsedDashboardSectionIDs,
+                sectionIdentifier: { "dashboard-section-toggle-\($0)" },
+                setCollapsed: { model.setDashboardSectionCollapsed($0, isCollapsed: $1) },
+                move: { model.moveDashboard($0, to: $1) },
+                name: { $0.name }
+            ) { dashboard in
+                PhosphorIcon(name: dashboard.canonicalIconName, size: 17, color: .white)
+            } card: { dashboard, context in
+                dashboardCard(dashboard, context: context)
             }
             .padding(16)
         }
         .accessibilityIdentifier("dashboard-list")
-        .dashboardBrowseSearch($query)
-        .onChange(of: query) { _, _ in
-            endDashboardDrag()
-            expandedOccurrenceID = nil
-        }
-        .onChange(of: dynamicTypeSize) { _, _ in
-            endDashboardDrag()
-        }
-        .overlay {
-            if !model.dashboards.isEmpty, !searchQuery.isEmpty, sections.isEmpty {
-                ContentUnavailableView.search(text: searchQuery)
-                    .accessibilityIdentifier("dashboard-search-empty")
-            }
-        }
         .refreshable {
             await model.refreshDashboards()
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
-            endDashboardDrag()
-        }
-        .toolbar {
-            TesseraeRootToolbar {
-                DashboardLayoutToggle(mode: layoutMode, toggle: toggleLayoutMode)
-            }
         }
         .overlay {
             if (model.isRefreshingDashboards || model.isRefreshing)
@@ -345,464 +148,52 @@ struct DashboardsView: View {
             }
         }
         .tesseraeScreenBackground()
-        .tesseraeHapticFeedback(trigger: hapticEvent)
     }
 
-    private func dashboardSectionHeader(
-        _ section: DashboardSection
-    ) -> some View {
-        let isCollapsed = searchQuery.isEmpty && model.collapsedDashboardSectionIDs.contains(
-            section.id
-        )
+    private func dashboardCard(_ dashboard: DashboardSummary, context: DashboardBrowseRowContext) -> some View {
+        let pushContext = pushContext(for: dashboard, scope: context.scope)
+        let suffix = context.occurrence.accessibilitySuffix
+        let previewDeviceID = pushContext.previewDeviceID
 
-        return DashboardSectionHeader(
-            title: sectionTitle(section),
-            subtitle: sectionSubtitle(section),
-            count: section.dashboards.count,
-            isCollapsed: isCollapsed,
-            canCollapse: searchQuery.isEmpty,
-            icon: sectionIcon(section)
+        return DashboardBrowseCard(
+            name: dashboard.name, kind: dashboard.kind.rawValue.capitalized,
+            targets: context.scope.targetDescription(pushContext.boundDisplays.map(\.name)),
+            layout: layoutMode, context: context,
+            identifiers: .init(
+                title: "dashboard-title-\(suffix)", openSettings: "dashboard-settings-\(suffix)",
+                openListRow: "dashboard-row-\(suffix)", preview: "dashboard-preview-\(suffix)",
+                previewButton: "dashboard-preview-button-\(suffix)", expandedPreview: "dashboard-preview-expanded-\(suffix)"
+            ),
+            previewState: layoutMode == .cards ? model.dashboardPreview(for: dashboard, deviceID: previewDeviceID) : nil,
+            previewPanel: model.displays.first { $0.id == previewDeviceID }?.panel,
+            placeholderSymbol: dashboard.kind == .canvas ? "scribble.variable" : "square.grid.2x2",
+            open: { settingsDashboardID = dashboard.id }
         ) {
-            toggleSection(section)
-        }
-        .accessibilityIdentifier("dashboard-section-toggle-\(section.id)")
-    }
-
-    @ViewBuilder
-    private func sectionIcon(_ section: DashboardSection) -> some View {
-        switch section.kind {
-        case let .display(display):
-            PhosphorIcon(
-                name: display.canonicalIconName,
-                size: 18,
-                color: TesseraeTheme.accent,
-                fallbackSystemName: display.panel.height > display.panel.width
-                    ? "rectangle.portrait.inset.filled"
-                    : "rectangle.inset.filled"
-            )
-        case .shared, .unassigned:
-            Image(systemName: sectionSymbol(section))
-                .font(.subheadline.weight(.semibold))
-        }
-    }
-
-    private func toggleSection(_ section: DashboardSection) {
-        guard searchQuery.isEmpty else { return }
-        let isCollapsing = !model.collapsedDashboardSectionIDs.contains(
-            section.id
-        )
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            if isCollapsing,
-               expandedOccurrenceID?.sectionID == section.id
-            {
-                expandedOccurrenceID = nil
-            }
-            model.setDashboardSectionCollapsed(
-                section.id,
-                isCollapsed: isCollapsing
-            )
-        }
-    }
-
-    private func toggleLayoutMode() {
-        if layoutMode == .cards {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                expandedOccurrenceID = nil
-                layoutMode = .list
-            }
-        } else {
-            layoutMode = .cards
-        }
-    }
-
-    private func sectionSymbol(_ section: DashboardSection) -> String {
-        switch section.kind {
-        case let .display(display):
-            display.panel.height > display.panel.width
-                ? "rectangle.portrait.inset.filled"
-                : "rectangle.inset.filled"
-        case .shared:
-            "rectangle.3.group.fill"
-        case .unassigned:
-            "rectangle.badge.xmark"
-        }
-    }
-
-    private func sectionTitle(_ section: DashboardSection) -> String {
-        switch section.kind {
-        case let .display(display):
-            display.name
-        case .shared:
-            String(localized: "Shared Displays")
-        case .unassigned:
-            String(localized: "Unassigned")
-        }
-    }
-
-    private func sectionSubtitle(_ section: DashboardSection) -> String? {
-        switch section.kind {
-        case .display:
-            nil
-        case .shared:
-            String(localized: "Dashboards bound to multiple displays")
-        case .unassigned:
-            String(localized: "Not bound to an available display")
-        }
-    }
-
-    private func pushContext(
-        for dashboard: DashboardSummary,
-        in section: DashboardSection
-    ) -> DashboardPushContext {
-        switch section.kind {
-        case let .display(display):
-            return DashboardPushContext(
-                dashboard: dashboard,
-                scope: .display(display)
-            )
-        case .shared:
-            let boundIDs = Set(dashboard.deviceIDs)
-            return DashboardPushContext(
-                dashboard: dashboard,
-                scope: .shared(
-                    model.sortedDisplays.filter { boundIDs.contains($0.id) }
-                )
-            )
-        case .unassigned:
-            return DashboardPushContext(
-                dashboard: dashboard,
-                scope: .unassigned
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func reorderableDashboardCard(
-        _ dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID,
-        pushContext: DashboardPushContext
-    ) -> some View {
-        if searchQuery.isEmpty {
-            dashboardCard(dashboard, occurrenceID: occurrenceID, pushContext: pushContext)
-                .onDrag {
-                    draggedOccurrenceID = occurrenceID
-                    return NSItemProvider(
-                        object: dashboard.id as NSString
-                    )
-                } preview: {
-                    dashboardDragPreview(dashboard)
-                }
-                .dropDestination(
-                    for: String.self
-                ) { items, _ in
-                    defer { endDashboardDrag() }
-                    return items.first != nil
-                } isTargeted: { targeted in
-                    updateDropTarget(
-                        occurrenceID,
-                        targeted: targeted
-                    )
-                }
-                .overlay {
-                    if dropTargetOccurrenceID == occurrenceID {
-                        RoundedRectangle(
-                            cornerRadius: 16,
-                            style: .continuous
-                        )
-                        .strokeBorder(
-                            TesseraeTheme.accent.opacity(0.8),
-                            lineWidth: 2
-                        )
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                    }
-                }
-        } else {
-            dashboardCard(dashboard, occurrenceID: occurrenceID, pushContext: pushContext)
-        }
-    }
-
-    @ViewBuilder
-    private func dashboardCard(
-        _ dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID,
-        pushContext: DashboardPushContext
-    ) -> some View {
-        let expandedImage = layoutMode == .cards
-            ? dashboardPreviewImage(for: pushContext)
-            : nil
-        let isExpanded = expandedOccurrenceID == occurrenceID
-
-        VStack(
-            alignment: .leading,
-            spacing: layoutMode == .cards && isExpanded ? 14 : 0
-        ) {
-            if layoutMode == .cards {
-                DashboardCardRow {
-                    dashboardIdentityIcon(dashboard)
-                } details: {
-                    dashboardCardDetails(
-                        dashboard,
-                        occurrenceID: occurrenceID,
-                        pushContext: pushContext
-                    )
-                } preview: {
-                    dashboardPreview(
-                        dashboard,
-                        occurrenceID: occurrenceID,
-                        context: pushContext,
-                        canExpand: expandedImage != nil,
-                        isExpanded: isExpanded
-                    )
-                }
-
-                if let expandedImage, isExpanded {
-                    expandedDashboardPreview(
-                        expandedImage,
-                        dashboard: dashboard,
-                        occurrenceID: occurrenceID
-                    )
-                    .transition(.opacity)
-                }
-            } else {
-                DashboardBrowseListRow(name: dashboard.name,
-                    subtitle: dashboardListSubtitle(dashboard, context: pushContext),
-                    titleID: "dashboard-title-\(occurrenceID.accessibilitySuffix)",
-                    openID: "dashboard-row-\(occurrenceID.accessibilitySuffix)") {
-                    dashboardIdentityIcon(dashboard)
-                } open: {
-                    settingsDashboardID = dashboard.id
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tesseraeCard()
-        .clipShape(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .contentShape(
-            .dragPreview,
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-    }
-
-    private func dashboardCardDetails(
-        _ dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID,
-        pushContext: DashboardPushContext
-    ) -> some View {
-        DashboardBrowseCardDetails(name: dashboard.name, kind: dashboard.kind.rawValue.capitalized,
-            targetDescription: cardTargetDescription(pushContext),
-            titleID: "dashboard-title-\(occurrenceID.accessibilitySuffix)",
-            openID: "dashboard-settings-\(occurrenceID.accessibilitySuffix)",
-            open: { settingsDashboardID = dashboard.id }) {
-            DashboardBrowsePushButton(identifier: "dashboard-push-\(occurrenceID.accessibilitySuffix)",
-                isBusy: model.activeOperationIDs.contains(dashboard.id),
-                isDisabled: pushContext.initialDeviceIDs.isEmpty) {
+            PhosphorIcon(name: dashboard.canonicalIconName, size: 18, color: TesseraeTheme.accent)
+        } push: {
+            DashboardBrowsePushButton(
+                identifier: "dashboard-push-\(suffix)", isBusy: model.activeOperationIDs.contains(dashboard.id),
+                isDisabled: pushContext.initialDeviceIDs.isEmpty
+            ) {
                 dashboardToPush = pushContext
             }
         }
-    }
-
-    private func dashboardListSubtitle(
-        _ dashboard: DashboardSummary,
-        context: DashboardPushContext
-    ) -> String {
-        var parts = [dashboard.kind.rawValue.capitalized]
-        if let targetDescription = cardTargetDescription(context) {
-            parts.append(targetDescription)
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private func cardTargetDescription(
-        _ context: DashboardPushContext
-    ) -> String? {
-        switch context.scope {
-        case .display:
-            nil
-        case let .shared(displays):
-            displays.map(\.name).joined(separator: ", ")
-        case .unassigned:
-            String(localized: "No displays")
-        }
-    }
-
-    private func dashboardIdentityIcon(
-        _ dashboard: DashboardSummary
-    ) -> some View {
-        PhosphorIcon(
-            name: dashboard.canonicalIconName,
-            size: 18,
-            color: TesseraeTheme.accent
-        )
-        .frame(width: 36, height: 36)
-        .background(
-            TesseraeTheme.accent.opacity(0.09),
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-        .accessibilityHidden(true)
-    }
-
-    private func dashboardPreview(
-        _ dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID,
-        context: DashboardPushContext,
-        canExpand: Bool,
-        isExpanded: Bool
-    ) -> some View {
-        let previewSize = dashboardPreviewSize(for: context)
-        let preview = ZStack {
-            Color.clear
-
-            PreviewArtwork(
-                state: model.dashboardPreview(
-                    for: dashboard,
-                    deviceID: context.previewDeviceID
-                ),
-                placeholderSystemName: dashboard.kind == .canvas
-                    ? "scribble.variable"
-                    : "square.grid.2x2",
-                placeholderLabel: "Dashboard preview placeholder",
-                imageLabel: "Cached visual preview for \(dashboard.name)",
-                accessibilityIdentifier: "dashboard-preview-\(occurrenceID.accessibilitySuffix)"
-            )
-            .frame(
-                width: CGFloat(previewSize.width),
-                height: CGFloat(previewSize.height)
-            )
-        }
-        .frame(
-            width: previewCanvasSize.width,
-            height: previewCanvasSize.height
-        )
-
-        return DashboardBrowsePreviewButton(name: dashboard.name,
-            identifier: "dashboard-preview-button-\(occurrenceID.accessibilitySuffix)",
-            canExpand: canExpand, isExpanded: isExpanded) {
-            withAnimation(.smooth(duration: 0.28)) {
-                expandedOccurrenceID = isExpanded ? nil : occurrenceID
+        .task(id: layoutMode == .cards ? model.previewGeneration : nil) {
+            guard layoutMode == .cards else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(260))
+            } catch {
+                return
             }
-        } artwork: {
-            preview
+            await model.loadDashboardPreview(dashboard, deviceID: previewDeviceID)
         }
     }
 
-    private func dashboardPreviewImage(
-        for context: DashboardPushContext
-    ) -> UIImage? {
-        model.dashboardPreview(
-            for: context.dashboard,
-            deviceID: context.previewDeviceID
-        )?
-            .data
-            .flatMap(UIImage.init(data:))
-    }
-
-    private func expandedDashboardPreview(
-        _ image: UIImage,
-        dashboard: DashboardSummary,
-        occurrenceID: DashboardOccurrenceID
-    ) -> some View {
-        DashboardExpandedPreview(image: image, name: dashboard.name,
-            identifier: "dashboard-preview-expanded-\(occurrenceID.accessibilitySuffix)")
-    }
-
-    private func dashboardPreviewSize(
-        for context: DashboardPushContext
-    ) -> CGSize {
-        guard
-            let targetID = context.previewDeviceID,
-            let target = model.displays.first(where: { $0.id == targetID })
-        else {
-            return previewCanvasSize
-        }
-
-        let size = target.panel.fittedPreviewSize(
-            maxWidth: previewCanvasSize.width,
-            maxHeight: previewCanvasSize.height
+    private func pushContext(for dashboard: DashboardSummary, scope: DashboardBrowseScope) -> DashboardPushContext {
+        DashboardPushContext(
+            dashboard: dashboard, scope: scope,
+            boundDisplays: scope.pushTargets(model.sortedDisplays, assignedIDs: Set(dashboard.deviceIDs))
         )
-        return CGSize(
-            width: CGFloat(size.width),
-            height: CGFloat(size.height)
-        )
-    }
-
-    private func dashboardDragPreview(
-        _ dashboard: DashboardSummary
-    ) -> some View {
-        ReorderDragPreview(title: dashboard.name) {
-            PhosphorIcon(
-                name: dashboard.canonicalIconName,
-                size: 17,
-                color: .white
-            )
-        }
-        .onDisappear {
-            endDashboardDrag()
-        }
-    }
-
-    private func updateDropTarget(
-        _ targetOccurrenceID: DashboardOccurrenceID,
-        targeted: Bool
-    ) {
-        guard searchQuery.isEmpty else { return }
-        guard targeted else {
-            if dropTargetOccurrenceID == targetOccurrenceID {
-                withAnimation(.easeOut(duration: 0.12)) {
-                    dropTargetOccurrenceID = nil
-                }
-            }
-            return
-        }
-
-        guard
-            let sourceOccurrenceID = draggedOccurrenceID,
-            sourceOccurrenceID.sectionID == targetOccurrenceID.sectionID
-        else {
-            return
-        }
-
-        withAnimation(.easeInOut(duration: 0.15)) {
-            dropTargetOccurrenceID = targetOccurrenceID
-        }
-
-        guard
-            sourceOccurrenceID.dashboardID != targetOccurrenceID.dashboardID,
-            let targetIndex = model.sortedDashboards.firstIndex(
-                where: { $0.id == targetOccurrenceID.dashboardID }
-            )
-        else {
-            return
-        }
-
-        withAnimation(
-            .spring(
-                response: 0.28,
-                dampingFraction: 0.82
-            )
-        ) {
-            let previousOrder = model.sortedDashboards.map(\.id)
-            model.moveDashboard(
-                sourceOccurrenceID.dashboardID,
-                to: targetIndex
-            )
-            if model.sortedDashboards.map(\.id) != previousOrder {
-                hapticEvent.trigger(.rigidImpact)
-            }
-        }
-    }
-
-    private func endDashboardDrag() {
-        withAnimation(.easeOut(duration: 0.12)) {
-            draggedOccurrenceID = nil
-            dropTargetOccurrenceID = nil
-        }
     }
 }
 
@@ -816,7 +207,7 @@ private struct DashboardPushSheet: View {
             previewDeviceID: context.previewDeviceID,
             displays: context.boundDisplays,
             initialDeviceIDs: context.initialDeviceIDs,
-            showsDisplayPicker: context.showsDisplayPicker,
+            showsDisplayPicker: context.scope.showsTargetPicker,
             action: .push(context.dashboard)
         )
     }
@@ -1336,18 +727,19 @@ func dashboardWebURL(_ webURL: String?, relativeTo baseURL: URL) -> URL? {
 }
 
 
-extension View {
-    func dashboardBrowseSearch(_ query: Binding<String>) -> some View {
-        searchable(text: query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Dashboards")
-    }
-}
-
 struct DashboardLayoutToggle: View {
-    let mode: DashboardLayoutMode
-    let toggle: () -> Void
+    @Binding var mode: DashboardLayoutMode
 
     var body: some View {
-        Button(action: toggle) {
+        Button {
+            if mode == .cards {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { mode = .list }
+            } else {
+                mode = .cards
+            }
+        } label: {
             Label(mode == .cards ? "Use List View" : "Use Card View",
                 systemImage: mode == .cards ? "rectangle.stack" : "list.bullet")
         }

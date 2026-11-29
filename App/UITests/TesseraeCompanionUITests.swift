@@ -29,6 +29,34 @@ final class TesseraeCompanionUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testDashboardLargeTitleCollapsesWhileScrolling() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchArguments += ["-dashboardLayoutMode", "cards"]
+        app.launch()
+        XCTAssertTrue(app.onboardingShortcut("onboarding-demo").waitForExistence(timeout: 5))
+        app.onboardingShortcut("onboarding-demo").tap()
+        app.buttons["Dashboards"].firstMatch.tap()
+
+        let title = app.navigationBars.staticTexts["Dashboards"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let largeHeight = title.frame.height
+        XCTAssertGreaterThan(largeHeight, 30)
+        let expanded = XCTAttachment(screenshot: app.screenshot())
+        expanded.name = "Dashboards Large Title"
+        expanded.lifetime = .keepAlways
+        add(expanded)
+        app.scrollViews["dashboard-list"].swipeUp()
+        let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            title.exists && title.frame.height < largeHeight
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
+        let compact = XCTAttachment(screenshot: app.screenshot())
+        compact.name = "Dashboards Collapsed Title"
+        compact.lifetime = .keepAlways
+        add(compact)
+    }
+
     func testDashboardSearchFindsCollapsedContentAndRestoresGroups() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"

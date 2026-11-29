@@ -357,6 +357,18 @@ import XCTest
         let caption = app.staticTexts["cloud-dashboard-preview-caption-a3_page_portrait"]
         XCTAssertEqual(submit.frame.midX, caption.frame.midX, accuracy: 2)
         XCTAssertTrue(app.descendants(matching: .any)["dashboard-open-web"].firstMatch.isHittable)
+        XCTAssertFalse(app.buttons["Select All"].exists)
+        XCTAssertEqual(submit.label, "Push to Portrait A")
+        app.buttons["Cancel"].tap()
+
+        let page = app.buttons.matching(identifier: "cloud-page-a3_page_portrait").firstMatch
+        reveal(page, in: app)
+        page.tap()
+        let detailPush = app.buttons["cloud-dashboard-detail-push"]
+        XCTAssertTrue(detailPush.waitForExistence(timeout: 10))
+        capture(app, "cloud-dashboard-detail-push")
+        detailPush.tap()
+        XCTAssertTrue(submit.waitForExistence(timeout: 8))
         let selectAll = app.buttons["Select All"]
         reveal(selectAll, in: app)
         selectAll.tap()
@@ -383,18 +395,6 @@ import XCTest
         assertOutcome("Ready for next wake", device: "a3_unbound", in: app)
         XCTAssertFalse(app.descendants(matching: .any)["cloud-result-target-a3_portrait"].exists)
         capture(app, "cloud-dashboard-push-activity")
-
-        app.tabBars.buttons["Dashboards"].tap()
-        let page = app.buttons.matching(identifier: "cloud-page-a3_page_portrait").firstMatch
-        reveal(page, in: app)
-        page.tap()
-        let detailPush = app.buttons["cloud-dashboard-detail-push"]
-        XCTAssertTrue(detailPush.waitForExistence(timeout: 10))
-        capture(app, "cloud-dashboard-detail-push")
-        detailPush.tap()
-        XCTAssertTrue(submit.waitForExistence(timeout: 8))
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(detailPush.waitForExistence(timeout: 5))
     }
 
     private func prepareMarker(_ app: XCUIApplication, targets: Set<String>) {
