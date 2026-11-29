@@ -53,6 +53,7 @@ struct SettingsView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                        .accessibilityIdentifier("local-server-details")
                     }
                     Button("Choose Connection", systemImage: "arrow.triangle.swap") {
                         serversPresented = true
@@ -196,6 +197,8 @@ private struct ServerDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @Environment(ConnectionHost.self) private var connectionHost
+    @State private var confirmsUnpair = false
+    @State private var unpairingSession: CompanionConnectionSession?
 
     var body: some View {
         Form {
@@ -226,26 +229,49 @@ private struct ServerDetailsView: View {
                 }
 
                 Section {
-                    Button(role: .destructive) {
-                        Task {
-                            await connectionHost.signOut()
-                            dismiss()
+                    if model.connectionMode == .demo {
+                        Button("Exit Demo", systemImage: "link.badge.minus", role: .destructive) {
+                            if let session = model.connectionSession { signOut(session) }
                         }
-                    } label: {
-                        Label(
-                            model.connectionMode == .demo
-                                ? "Exit Demo"
-                                : "Disconnect",
-                            systemImage: "link.badge.minus"
-                        )
+                    } else {
+                        if model.activeConnectionFence != nil {
+                            Button("Disconnect", systemImage: "link.badge.minus") {
+                                guard let session = model.connectionSession else { return }
+                                Task {
+                                    await connectionHost.disconnectLocal(expected: session)
+                                    if model.activeInstance == nil { dismiss() }
+                                }
+                            }
+                            .accessibilityIdentifier("disconnect-local-server")
+                        }
+                        Button("Unpair", systemImage: "link.badge.minus", role: .destructive) {
+                            guard let session = model.connectionSession else { return }
+                            unpairingSession = session
+                            confirmsUnpair = true
+                        }
+                        .accessibilityIdentifier("unpair-local-server")
                     }
                 }
+                .disabled(connectionHost.isSwitching || model.connectionSession == nil)
             }
         }
         .scrollContentBackground(.hidden)
         .tesseraeScreenBackground()
         .navigationTitle("Server Details")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Unpair This Server?", isPresented: $confirmsUnpair, presenting: unpairingSession) { session in
+            Button("Cancel", role: .cancel) { }
+            Button("Unpair", role: .destructive) { signOut(session) }
+        } message: { _ in
+            Text("This device will need a new pairing code to connect to this server again.")
+        }
+    }
+
+    private func signOut(_ session: CompanionConnectionSession) {
+        Task {
+            await connectionHost.signOut(expectedLocal: session)
+            if model.activeInstance == nil { dismiss() }
+        }
     }
 
     private var statusValue: String {

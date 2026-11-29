@@ -80,6 +80,19 @@ final class ConnectionHost {
         do { savedConnections = try runtime?.registry.savedConnections() ?? [] }
         catch { loginError = error.localizedDescription }
     }
+
+    func availableSavedConnectionIDs() async -> Set<ConnectionID> {
+        guard let runtime else { return [] }
+        var available: Set<ConnectionID> = []
+        for connection in savedConnections {
+            if Task.isCancelled { break }
+            if (try? await runtime.sessions.hasOpenSession(for: connection.id)) == true {
+                available.insert(connection.id)
+            }
+        }
+        return available
+    }
+
     func restore() async {
         guard !didRestore else { return }
         didRestore = true
@@ -456,9 +469,29 @@ final class ConnectionHost {
         await finish.value
         return true
     }
-    func signOut(expectedCloud: CloudPresentationContext? = nil) async {
+    func disconnectLocal(expected session: CompanionConnectionSession) async {
+        guard let runtime, let fence = local.activeConnectionFence, local.connectionSession == session,
+              !isSwitching, !isSigningIn else { return }
+        loginError = nil
+        let intent = UUID()
+        selectionIntent = intent
+        await serialized {
+            guard self.selectionIntent == intent, self.local.connectionSession == session else { return }
+            self.isSwitching = true
+            defer { self.isSwitching = false }
+            try await runtime.deselect(fence)
+            guard self.local.connectionSession == session else { return }
+            self.local.suspendForConnectionSwitch()
+        }
+    }
+
+    func signOut(expectedCloud: CloudPresentationContext? = nil,
+                 expectedLocal: CompanionConnectionSession? = nil) async {
         if let expectedCloud {
             guard cloudPresentationContext == expectedCloud, !isSwitching, !isSigningIn else { return }
+        }
+        if let expectedLocal {
+            guard local.connectionSession == expectedLocal, !isSwitching, !isSigningIn else { return }
         }
         if loginPhase != .committing, !cancelCloudSignIn() { return }
         loginError = nil
@@ -469,6 +502,9 @@ final class ConnectionHost {
             if let expectedCloud {
                 guard self.selectionIntent == intent, self.cloud?.fence == expectedCloud.fence,
                       self.cloudContextRevision == expectedCloud.revision else { return }
+            }
+            if let expectedLocal {
+                guard self.selectionIntent == intent, self.local.connectionSession == expectedLocal else { return }
             }
             try await self.stopCloudExecution()
             if let runtime = self.runtime, let fence = self.cloud?.fence ?? self.local.activeFenceForSignOut {

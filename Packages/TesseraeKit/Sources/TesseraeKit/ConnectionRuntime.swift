@@ -174,6 +174,10 @@ public struct ConnectionRuntime: Sendable {
         try await sessions.commit(fence) { try registry.select(id) }
     }
 
+    public func deselect(_ fence: ConnectionFence) async throws {
+        try await sessions.commit(fence) { try registry.clearSelection(ifMatching: fence.connectionID) }
+    }
+
     public func closeConnection(_ fence: ConnectionFence) async throws {
         try await sessions.close(fence)
         do {

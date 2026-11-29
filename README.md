@@ -175,7 +175,8 @@ Development builds offer **Continue with Email** on the **Cloud** tab. The
 internal Apple sign-in beta also offers **Continue with Apple** for existing Cloud
 accounts. If Apple hides the address or it doesn't match, verify your Cloud email
 with a code. The system browser handles workspace approval. Switch between
-saved Cloud and self-hosted connections from **Settings → Choose Connection**.
+saved connections from **Settings → Choose Connection**. Open **Saved Workspaces**
+on the **Cloud** tab or **Saved Servers** on the **Self-Hosted** tab.
 
 Cloud browsing shows displays, dashboards and their existing previews. Missing
 previews remain placeholders; browsing does not request renders. Device setup

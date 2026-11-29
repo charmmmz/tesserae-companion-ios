@@ -52,6 +52,10 @@ struct CloudTokens: Codable, Sendable {
         accessExpiresAt = now.addingTimeInterval(response.expiresIn)
         refreshExpiresAt = now.addingTimeInterval(response.refreshExpiresIn)
     }
+
+    func hasUsableAccess(at date: Date) -> Bool {
+        accessExpiresAt.timeIntervalSince(date) > 30
+    }
 }
 
 struct PendingRotation: Codable, Equatable, Sendable {

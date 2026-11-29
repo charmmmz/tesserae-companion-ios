@@ -278,7 +278,16 @@ private enum CloudSignInButtonShape {
 
 struct ConnectionOptionButtonStyle: ButtonStyle {
     enum Option {
-        case serverAddress, apple, email
+        case serverAddress, savedConnections, apple, email
+
+        var systemImage: String? {
+            switch self {
+            case .serverAddress: "server.rack"
+            case .savedConnections: "bookmark"
+            case .apple: nil
+            case .email: "envelope"
+            }
+        }
     }
 
     @Environment(\.colorScheme) private var colorScheme
@@ -323,16 +332,16 @@ struct ConnectionOptionButtonStyle: ButtonStyle {
         return Color.clear
             .frame(width: iconSize, height: iconSize)
             .overlay {
-                if option == .apple {
+                if let systemImage = option.systemImage {
+                    Image(systemName: systemImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: iconSize, height: iconSize)
+                } else {
                     Image("AppleSignInArtwork")
                         .resizable()
                         .interpolation(.high)
                         .frame(width: artworkSize, height: artworkSize)
-                } else {
-                    Image(systemName: option == .serverAddress ? "server.rack" : "envelope")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: iconSize, height: iconSize)
                 }
             }
     }

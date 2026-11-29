@@ -67,12 +67,28 @@ private func sessionFixture() throws -> (SharedSessionStore, OAuthFixture) {
         let (store, http) = try sessionFixture()
         let token = try JSONDecoder().decode(CloudTokenResponse.self, from: tokenFixture())
         let fence = try await store.installCloud(issuer: URL(string: "http://localhost:9000")!, response: token)
+        #expect(try await store.hasOpenSession(for: fence.connectionID))
         async let a = store.authorization(for: fence)
         async let b = store.authorization(for: fence)
         async let c = store.authorization(for: fence)
         let values = try await [a, b, c]
         #expect(values.allSatisfy { $0.fence == fence && $0.revision == 1 })
         #expect(await http.refreshCount == 1)
+    }
+
+    @Test func expiredCloudGrantIsExcludedFromSavedConnections() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let vault = TestSessionVault(directory: directory.appending(path: "vault"))
+        let store = SharedSessionStore(directory: directory, vault: vault, transport: OAuthFixture())
+        let issuer = URL(string: "http://localhost:9000")!
+        let token = try JSONDecoder().decode(CloudTokenResponse.self, from: tokenFixture())
+        let tokens = try CloudTokens(issuer: issuer, response: token, now: .distantPast)
+        let identity = ConnectionIdentity.cloud(issuer: issuer, userID: token.user.id, tenantID: token.tenant.id)
+        let envelope = CredentialEnvelope(identity: identity, epoch: UUID(), revision: 0,
+                                          state: .cloud(tokens), revocations: [])
+        try vault.write(ConnectionCoding.encoder().encode(envelope), for: identity.id)
+
+        #expect(try await !store.hasOpenSession(for: identity.id))
     }
 
     @Test func lostResponseRequiresAuthorizationAndNeverReplaysRefresh() async throws {

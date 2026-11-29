@@ -192,6 +192,9 @@
 "The client token is stored in shared Keychain access. Non-secret connection details are stored in the App Group for the app and Share Extension." = "客户端令牌存储在共享钥匙串中；非敏感连接信息存储在 App Group，供主 App 和分享扩展使用。";
 "This session uses local demo data and does not contact a Tesserae server." = "此会话使用本地演示数据，不会连接 Tesserae 服务器。";
 "Disconnect" = "断开连接";
+"Unpair" = "解除配对";
+"Unpair This Server?" = "解除与此服务器的配对？";
+"This device will need a new pairing code to connect to this server again." = "此设备再次连接此服务器时，需要使用新的配对码。";
 "Local Storage" = "本地存储";
 "Clear Local Activity" = "清除本地活动记录";
 "Clearing Local Activity…" = "正在清除本地活动记录…";
@@ -1050,7 +1053,8 @@
 "Tesserae Cloud" = "Tesserae 云端";
 "Pages" = "页面";
 "Page" = "页面";
-"Saved Connections" = "已保存的连接";
+"Saved Servers" = "已保存的服务器";
+"Saved Workspaces" = "已保存的工作区";
 "Choose Connection" = "选择连接";
 "Sign In to Cloud" = "登录云端";
 "Sign In Again" = "重新登录";
@@ -1114,7 +1118,6 @@
 "Pair with the one-time code shown by your server." = "使用服务器显示的一次性配对码连接。";
 "Add a Connection" = "添加连接";
 "Current Connection" = "当前连接";
-"Cloud Connection Unavailable" = "云端连接不可用";
 "Use your existing Cloud email address." = "使用已有云端账号的邮箱。";
 "Check your email" = "查看邮件";
 "Open the link on this device." = "请在这台设备上打开邮件里的链接。";

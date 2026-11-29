@@ -433,6 +433,60 @@ final class CloudLoginLifecycleTests: XCTestCase {
         XCTAssertNil(fixture.host.unconfirmedSignOutID)
     }
 
+    func testSelfHostedDisconnectPreservesThePairingUsedToReconnect() async throws {
+        let fixture = fixture()
+        let instance = TesseraeInstance(id: "test-server", name: "Test Server", baseURL: issuer,
+            serverVersion: "1.0", timezone: "UTC", webURL: "/")
+        let fence = try await fixture.runtime.installLocal(.init(instance: instance, token: "local-token",
+            tokenID: "local", scopes: [], createdAt: Date()))
+        await fixture.host.restore()
+        let session = try XCTUnwrap(fixture.local.connectionSession)
+
+        await fixture.host.disconnectLocal(expected: session)
+
+        XCTAssertNil(fixture.local.activeInstance)
+        XCTAssertNil(try fixture.runtime.registry.selectedID())
+        let paired = await fixture.host.availableSavedConnectionIDs()
+        XCTAssertEqual(paired, [fence.connectionID])
+        let authorization = try await fixture.runtime.sessions.authorization(for: fence)
+        XCTAssertEqual(authorization.token, "local-token")
+
+        await fixture.host.select(fence.connectionID)
+
+        XCTAssertEqual(fixture.local.activeConnectionFence, fence)
+        XCTAssertEqual(try fixture.runtime.registry.selectedID(), fence.connectionID)
+
+        await fixture.host.signOut(expectedLocal: session)
+        XCTAssertEqual(fixture.local.activeConnectionFence, fence)
+    }
+
+    func testSavedCloudConnectionCanSwitchBackWithoutSigningInAgain() async throws {
+        let fixture = fixture()
+        let instance = TesseraeInstance(id: "test-server", name: "Test Server", baseURL: issuer,
+            serverVersion: "1.0", timezone: "UTC", webURL: "/")
+        let local = try await fixture.runtime.installLocal(.init(instance: instance, token: "local-token",
+            tokenID: "local", scopes: [], createdAt: Date()))
+        await fixture.host.receiveCloudCallback(try pending(fixture, code: "original"))
+        let cloud = try XCTUnwrap(fixture.host.cloud?.fence)
+
+        await fixture.host.select(local.connectionID)
+        XCTAssertNil(fixture.host.cloud)
+        let available = await fixture.host.availableSavedConnectionIDs()
+        XCTAssertEqual(available, [local.connectionID, cloud.connectionID])
+
+        await fixture.host.select(cloud.connectionID)
+        XCTAssertEqual(fixture.host.cloud?.fence, cloud)
+        let authorization = try await fixture.runtime.sessions.authorization(for: cloud)
+        XCTAssertEqual(authorization.token, "access-original")
+        let signIns = await fixture.http.count("original")
+        XCTAssertEqual(signIns, 1)
+
+        let context = try XCTUnwrap(fixture.host.cloudPresentationContext)
+        await fixture.host.signOut(expectedCloud: context)
+        let remaining = await fixture.host.availableSavedConnectionIDs()
+        XCTAssertEqual(remaining, [local.connectionID])
+    }
+
     func testSelfHostedSignOutReportsUnconfirmedRevocationWithoutALoginError() async throws {
         let fixture = fixture()
         let instance = TesseraeInstance(id: "test-server", name: "Test Server", baseURL: issuer,
@@ -449,6 +503,8 @@ final class CloudLoginLifecycleTests: XCTestCase {
         XCTAssertNil(try fixture.runtime.registry.selectedID())
         XCTAssertNil(fixture.host.loginError)
         XCTAssertNotNil(fixture.host.unconfirmedSignOutID)
+        let paired = await fixture.host.availableSavedConnectionIDs()
+        XCTAssertTrue(paired.isEmpty)
     }
 
     func testDeniedReturnsIdleAndWrongStateKeepsCurrentAttempt() async throws {

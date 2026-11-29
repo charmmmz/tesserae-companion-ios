@@ -36,7 +36,7 @@ final class CloudBrowsingUITests: XCTestCase {
         }
         XCTAssertTrue(element.isHittable)
     }
-    private func startBrowser(_ app: XCUIApplication) {
+    private func showCloud(_ app: XCUIApplication) {
         let cloud = app.segmentedControls["connection-type"].buttons
             .matching(NSPredicate(format: "label IN %@", ["Cloud", "云端"])).firstMatch
         XCTAssertTrue(cloud.waitForExistence(timeout: 10))
@@ -44,6 +44,10 @@ final class CloudBrowsingUITests: XCTestCase {
             reveal(cloud, app: app)
             cloud.tap()
         }
+    }
+
+    private func startBrowser(_ app: XCUIApplication) {
+        showCloud(app)
         let signIn = app.buttons["cloud-signin"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 15)); reveal(signIn, app: app); signIn.tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -256,6 +260,15 @@ final class CloudBrowsingUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 5)); button.tap()
         XCTAssertTrue(app.navigationBars["Tesserae Connections"].waitForExistence(timeout: 5))
     }
+
+    private func openSavedConnections(_ app: XCUIApplication, titled title: String) {
+        let saved = app.buttons["open-saved-connections"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertEqual(saved.label, title)
+        reveal(saved, app: app)
+        saved.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+    }
     func testRealCloudLoginAndExistingPreviewHasNativeCloudSend() {
         let app = launch()
         authorize(app)
@@ -312,6 +325,7 @@ final class CloudBrowsingUITests: XCTestCase {
         XCTAssertTrue(app.images["cloud-preview-image"].waitForExistence(timeout: 10))
         capture(app, "cloud-account-b-frame")
         chooseConnection(app)
+        openSavedConnections(app, titled: "Saved Workspaces")
         let savedA = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'saved-connection-' AND label CONTAINS 'Studio A'")).firstMatch
         XCTAssertTrue(savedA.waitForExistence(timeout: 5)); reveal(savedA, app: app); savedA.tap()
         let returned = app.buttons["cloud-device-a2_shared"]
@@ -388,14 +402,100 @@ final class CloudBrowsingUITests: XCTestCase {
         chooseConnection(app)
         authorize(app)
         XCTAssertTrue(app.buttons["cloud-device-a2_shared"].waitForExistence(timeout: 15))
-        chooseConnection(app)
         let home = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'saved-connection-' AND label CONTAINS 'Home'")).firstMatch
+        let cloud = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'saved-connection-' AND label CONTAINS 'Studio A'")).firstMatch
+        chooseConnection(app)
+        openSavedConnections(app, titled: "Saved Workspaces")
+        XCTAssertTrue(cloud.waitForExistence(timeout: 5))
+        XCTAssertFalse(home.exists)
+
+        app.navigationBars["Saved Workspaces"].buttons.firstMatch.tap()
+        showSelfHosted(app)
+        openSavedConnections(app, titled: "Saved Servers")
+        XCTAssertFalse(cloud.exists)
         XCTAssertTrue(home.waitForExistence(timeout: 5)); reveal(home, app: app); home.tap()
         XCTAssertTrue(app.buttons["display-card-picpak-kitchen"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.textFields["Pairing code"].exists)
         XCTAssertTrue(app.buttons["root-send-action"].exists)
         capture(app, "a2-saved-local-restored")
+
+        chooseConnection(app)
+        showCloud(app)
+        openSavedConnections(app, titled: "Saved Workspaces")
+        XCTAssertTrue(cloud.waitForExistence(timeout: 5)); reveal(cloud, app: app); cloud.tap()
+        XCTAssertTrue(app.buttons["cloud-device-a2_shared"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Allow"].exists)
     }
+    func testSelfHostedDisconnectSurvivesRelaunchAndUnpairRequiresANewCode() {
+        let app = launch()
+        connectManual(app)
+        let home = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'saved-connection-' AND label CONTAINS 'Home'")).firstMatch
+        let saved = app.buttons["open-saved-connections"]
+        let manual = app.buttons["self-hosted-manual-address"]
+
+        func verifySavedButton() {
+            XCTAssertTrue(saved.waitForExistence(timeout: 10))
+            XCTAssertTrue(manual.exists)
+            XCTAssertGreaterThanOrEqual(saved.frame.minY, manual.frame.maxY)
+            XCTAssertFalse(home.exists)
+        }
+
+        chooseConnection(app)
+        verifySavedButton()
+        capture(app, "self-hosted-chooser-saved-button")
+        openSavedConnections(app, titled: "Saved Servers")
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        home.tap()
+        let done = app.navigationBars["Settings"].buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+
+        func openServerDetails() {
+            app.buttons["root-settings"].firstMatch.tap()
+            let server = app.buttons["local-server-details"]
+            XCTAssertTrue(server.waitForExistence(timeout: 5))
+            server.tap()
+            XCTAssertTrue(app.navigationBars["Server Details"].waitForExistence(timeout: 5))
+        }
+
+        openServerDetails()
+        let disconnect = app.buttons["disconnect-local-server"]
+        reveal(disconnect, app: app)
+        disconnect.tap()
+        verifySavedButton()
+        showCloud(app)
+        XCTAssertFalse(saved.exists)
+        showSelfHosted(app)
+        app.terminate()
+        app.launch()
+
+        verifySavedButton()
+        capture(app, "welcome-saved-button")
+        openSavedConnections(app, titled: "Saved Servers")
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        reveal(home, app: app)
+        home.tap()
+        XCTAssertTrue(app.buttons["display-card-picpak-kitchen"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.textFields["Pairing code"].exists)
+
+        openServerDetails()
+        let unpair = app.buttons["unpair-local-server"]
+        reveal(unpair, app: app)
+        unpair.tap()
+        let confirmation = app.alerts["Unpair This Server?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(unpair.exists)
+        unpair.tap()
+        confirmation.buttons["Unpair"].tap()
+        XCTAssertTrue(manual.waitForExistence(timeout: 10))
+        XCTAssertFalse(home.exists)
+        XCTAssertFalse(saved.exists)
+        reveal(manual, app: app)
+        manual.tap()
+        XCTAssertTrue(app.textFields["Pairing code"].waitForExistence(timeout: 5))
+    }
+
     func testChooseConnectionManualLocalWithDelayedFirstRead() {
         let app = launch(localPort: 18766)
         let demo = app.onboardingShortcut("onboarding-demo")
@@ -740,8 +840,11 @@ final class CloudBrowsingUITests: XCTestCase {
         app.buttons["choose-connection"].tap()
         XCTAssertTrue(app.navigationBars["Tesserae Connections"].waitForExistence(timeout: 5))
         let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'saved-connection-'"))
-        XCTAssertTrue(saved.firstMatch.exists)
+        XCTAssertFalse(saved.firstMatch.exists)
         capture(app, "review-cloud-connections")
+        openSavedConnections(app, titled: "Saved Workspaces")
+        XCTAssertTrue(saved.firstMatch.exists)
+        app.navigationBars["Saved Workspaces"].buttons.firstMatch.tap()
         app.navigationBars.buttons["Cancel"].tap()
         account.tap()
         reveal(signOut, app: app)
@@ -753,7 +856,7 @@ final class CloudBrowsingUITests: XCTestCase {
         XCTAssertTrue(connectionType.waitForExistence(timeout: 8))
         XCTAssertTrue(connectionType.buttons["Self-Hosted"].isSelected)
         XCTAssertFalse(saved.firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["Saved Connections"].exists)
+        XCTAssertFalse(app.buttons["open-saved-connections"].exists)
         XCTAssertFalse(app.buttons["Choose Connection"].exists)
         XCTAssertTrue(app.buttons["self-hosted-manual-address"].isHittable)
         XCTAssertTrue(app.onboardingShortcut("onboarding-nearby-devices").isHittable)

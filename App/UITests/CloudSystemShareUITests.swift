@@ -322,6 +322,10 @@ import XCTest
         app.buttons["root-settings"].firstMatch.tap()
         let choose = app.buttons["Choose Connection"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5)); choose.tap()
+        let savedConnections = app.buttons["open-saved-connections"]
+        XCTAssertTrue(savedConnections.waitForExistence(timeout: 5))
+        reveal(savedConnections, in: app)
+        savedConnections.tap()
         let owner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'saved-connection-' AND label CONTAINS 'a4_owner_a@example.invalid'")).firstMatch
         XCTAssertTrue(owner.waitForExistence(timeout: 5)); reveal(owner, in: app); owner.tap()
         XCTAssertTrue(app.buttons["cloud-device-a4_land"].waitForExistence(timeout: 15))

@@ -65,6 +65,12 @@ capabilities.
   group collapse and dashboard order per connection, and Push from a display
   group targets that display.
 
+- Disconnecting from a self-hosted server keeps it paired. Tap the saved server
+  in **Saved Servers** to reconnect without a new code. Use **Unpair** in
+  Server Details to revoke this device’s access.
+- The welcome screen and **Choose Connection** have a **Saved Servers** button
+  for paired servers on the **Self-Hosted** tab. **Saved Workspaces** on the
+  **Cloud** tab opens workspaces you can return to without signing in again.
 - The welcome screen uses shorter Cloud sign-in and **Enter Server Address**
   buttons with a shared text size. The email button is labeled **Continue with
   Email**.

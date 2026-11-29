@@ -112,6 +112,19 @@ public struct SharedSessionStore: Sendable {
         try await transaction(id, timeout: timeout) { envelope in (nil, envelope?.fence) }
     }
 
+    public func hasOpenSession(for id: ConnectionID) async throws -> Bool {
+        try await transaction(id) { envelope in
+            let now = Date()
+            switch envelope?.state {
+            case .local?: return (nil, true)
+            case let .cloud(tokens)?:
+                return (nil, tokens.hasUsableAccess(at: now) || tokens.refreshExpiresAt > now)
+            case let .refreshing(_, pending)?: return (nil, pending.deadline > now)
+            case .closed?, nil: return (nil, false)
+            }
+        }
+    }
+
     public func validate(_ fence: ConnectionFence, timeout: TimeInterval = 10) async throws {
         try await transaction(fence.connectionID, timeout: timeout) { envelope in
             let current = try checked(envelope, fence: fence)
@@ -144,12 +157,13 @@ public struct SharedSessionStore: Sendable {
                 case let .local(token):
                     return (nil, .ready(ConnectionAuthorization(fence: fence, revision: current.revision, token: token)))
                 case let .cloud(tokens):
-                    if tokens.accessExpiresAt.timeIntervalSinceNow > 30,
+                    let now = Date()
+                    if tokens.hasUsableAccess(at: now),
                        rejected?.revision != current.revision || rejected?.fence != fence {
                         return (nil, .ready(ConnectionAuthorization(fence: fence, revision: current.revision,
                                                                   token: tokens.response.accessToken)))
                     }
-                    guard tokens.refreshExpiresAt > Date() else {
+                    guard tokens.refreshExpiresAt > now else {
                         scheduleRevocation(&current, tokens: tokens, reason: .authorizationRequired)
                         return (current, .failed(.authorizationRequired))
                     }

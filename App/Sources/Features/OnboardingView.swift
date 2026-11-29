@@ -19,14 +19,26 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(ConnectionHost.self) private var connectionHost
     @ScaledMetric(relativeTo: .subheadline) private var nearbyServerRowHeight: CGFloat = 44
-    @State private var connectionType: ConnectionType
+    @State private var selectedConnectionType: ConnectionType?
     @State private var welcomeStep: WelcomeStep?
     @State private var manualSetupPresented = false
     @State private var manualServerAddress: String?
+    @State private var savedConnectionsPresented = false
+    @State private var availableSavedConnectionIDs: Set<ConnectionID> = []
 
     init(isChoosingServer: Bool = false) {
         self.isChoosingServer = isChoosingServer
-        _connectionType = State(initialValue: isChoosingServer ? .cloud : .selfHosted)
+    }
+
+    private var connectionType: ConnectionType {
+        selectedConnectionType ?? (isChoosingServer && model.connectionMode != .live ? .cloud : .selfHosted)
+    }
+
+    private var savedConnectionsTitle: LocalizedStringKey {
+        switch connectionType {
+        case .selfHosted: "Saved Servers"
+        case .cloud: "Saved Workspaces"
+        }
     }
 
     var body: some View {
@@ -42,6 +54,9 @@ struct OnboardingView: View {
                     onClose: { manualSetupPresented = false },
                     onConnected: { dismiss() }
                 )
+            }
+            .navigationDestination(isPresented: $savedConnectionsPresented) {
+                savedConnections
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -64,6 +79,11 @@ struct OnboardingView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: welcomeStep != nil)
             .task {
                 connectionHost.reloadSavedConnections()
+            }
+            .task(id: connectionHost.savedConnections.map(\.id)) {
+                let available = await connectionHost.availableSavedConnectionIDs()
+                guard !Task.isCancelled else { return }
+                availableSavedConnectionIDs = available
             }
             .onChange(of: shouldShowServerDiscovery, initial: true) { _, visible in
                 guard visible, model.discoveredInstances.isEmpty else { return }
@@ -146,18 +166,10 @@ struct OnboardingView: View {
             VStack(spacing: 16) {
                 let isSigningIn = connectionHost.isSigningIn
                 if !isSigningIn {
-                    if isChoosingServer && !connectionHost.savedConnections.isEmpty {
-                        savedConnections
-                    }
-
-                    if isChoosingServer {
-                        Text("Add a Connection")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-
-                    Picker("Connection Type", selection: $connectionType) {
+                    Picker("Connection Type", selection: Binding(
+                        get: { connectionType },
+                        set: { selectedConnectionType = $0 }
+                    )) {
                         Text("Self-Hosted").tag(ConnectionType.selfHosted)
                         Text("Cloud").tag(ConnectionType.cloud)
                     }
@@ -169,12 +181,20 @@ struct OnboardingView: View {
                 }
 
                 VStack(spacing: 16) {
-                    if isSigningIn || connectionType == .cloud {
-                        CloudSignInView()
-                            .transition(.opacity)
-                    } else {
-                        selfHostedConnection
-                            .transition(.opacity)
+                    VStack(spacing: 8) {
+                        if isSigningIn || connectionType == .cloud {
+                            CloudSignInView()
+                                .transition(.opacity)
+                        } else {
+                            selfHostedConnection
+                                .transition(.opacity)
+                        }
+                        if !isSigningIn && !visibleSavedConnections.isEmpty {
+                            Button(savedConnectionsTitle) { savedConnectionsPresented = true }
+                                .buttonStyle(ConnectionOptionButtonStyle(option: .savedConnections))
+                                .disabled(connectionHost.isSwitching)
+                                .accessibilityIdentifier("open-saved-connections")
+                        }
                     }
                     if shouldShowServerDiscovery {
                         nearbyServerDiscovery
@@ -210,12 +230,21 @@ struct OnboardingView: View {
         connectionHost.cloud.map { $0.needsSignIn || $0.isRestricted } ?? false
     }
 
+    private var visibleSavedConnections: [SavedConnection] {
+        connectionHost.savedConnections.filter { connection in
+            guard availableSavedConnectionIDs.contains(connection.id) else { return false }
+            switch (connectionType, connection.identity) {
+            case (.selfHosted, .selfHosted): return true
+            case (.cloud, .cloud): return connection.id != currentConnectionID || !needsCloudConnection
+            default: return false
+            }
+        }
+    }
+
     private var savedConnections: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Saved Connections").font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(connectionHost.savedConnections) { connection in
+        List {
+            ForEach(visibleSavedConnections) { connection in
                 let isCurrent = connection.id == currentConnectionID
-                let isUnavailable = isCurrent && needsCloudConnection
                 Button {
                     if isCurrent && isChoosingServer {
                         closeChooser()
@@ -238,11 +267,7 @@ struct OnboardingView: View {
                             Text(connectionAddress(connection.identity))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            if isUnavailable {
-                                Label("Cloud Connection Unavailable", systemImage: "exclamationmark.circle")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            } else if isCurrent && dynamicTypeSize.isAccessibilitySize {
+                            if isCurrent && dynamicTypeSize.isAccessibilitySize {
                                 Label("Current Connection", systemImage: "checkmark")
                                     .font(.footnote)
                                     .foregroundStyle(TesseraeTheme.accent)
@@ -251,7 +276,7 @@ struct OnboardingView: View {
                         }
                         if !dynamicTypeSize.isAccessibilitySize {
                             Spacer(minLength: 8)
-                            if isCurrent && !isUnavailable {
+                            if isCurrent {
                                 Image(systemName: "checkmark")
                                     .fontWeight(.semibold)
                                     .foregroundStyle(TesseraeTheme.accent)
@@ -263,14 +288,20 @@ struct OnboardingView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isUnavailable || connectionHost.isSwitching || connectionHost.loginPhase == .committing)
-                .accessibilityValue(isCurrent && !isUnavailable ? Text("Current Connection") : Text(""))
-                .accessibilityAddTraits(isCurrent && !isUnavailable ? .isSelected : [])
+                .disabled(connectionHost.isSwitching || connectionHost.loginPhase == .committing)
+                .accessibilityValue(isCurrent ? Text("Current Connection") : Text(""))
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 .accessibilityIdentifier("saved-connection-\(connection.id.rawValue)")
             }
+            if let error = connectionHost.loginError {
+                ConnectionLoginErrorMessage(message: error)
+                    .listRowBackground(Color.clear)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tesseraeCard()
+        .scrollContentBackground(.hidden)
+        .tesseraeScreenBackground()
+        .navigationTitle(savedConnectionsTitle)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var minimumNearbyServerRowHeight: CGFloat { max(44, nearbyServerRowHeight) }
