@@ -296,6 +296,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(maintenance.frame.height.rounded(), 44)
         XCTAssertGreaterThanOrEqual(networks.frame.height.rounded(), 44)
         XCTAssertFalse(app.staticTexts["Find nearby displays over Bluetooth to set them up or service them."].exists)
+        let emptyCenterY = empty.frame.midY
 
         let hold = app.staticTexts["Hold Refresh for 3 s or PicPak for 10 s."]
         let release = app.staticTexts["Release before 20 s."]
@@ -304,6 +305,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         maintenance.tap()
         XCTAssertTrue(hold.waitForExistence(timeout: 3))
         XCTAssertTrue(release.exists)
+        XCTAssertEqual(empty.frame.midY, emptyCenterY, accuracy: 1)
         maintenance.tap()
         XCTAssertTrue(hold.waitForNonExistence(timeout: 3))
 
@@ -311,6 +313,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertFalse(noNetworks.exists)
         networks.tap()
         XCTAssertTrue(noNetworks.waitForExistence(timeout: 3))
+        XCTAssertEqual(empty.frame.midY, emptyCenterY, accuracy: 1)
         networks.tap()
         XCTAssertTrue(noNetworks.waitForNonExistence(timeout: 3))
     }
@@ -465,6 +468,30 @@ final class TesseraeCompanionUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(app.staticTexts["Display Connected"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts["服务器已保存"].exists)
+
+        app.buttons["完成"].tap()
+        let networks = app.buttons["nearby-known-networks"]
+        XCTAssertTrue(networks.waitForExistence(timeout: 4))
+        networks.tap()
+        let knownNetwork = app.staticTexts["Home Wi-Fi"]
+        XCTAssertTrue(knownNetwork.waitForExistence(timeout: 4))
+        for _ in 0..<4 where !knownNetwork.isHittable { app.swipeUp() }
+        XCTAssertTrue(knownNetwork.isHittable)
+        XCTAssertFalse(app.buttons["管理 Home Wi-Fi"].exists)
+
+        if #available(iOS 27, *) {
+            let content = app.scrollViews["nearby-displays-content"]
+            let rowY = (knownNetwork.frame.midY - content.frame.minY) / content.frame.height
+            let start = content.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: rowY))
+            let end = content.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: rowY))
+            start.press(forDuration: 0.04, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        } else {
+            knownNetwork.press(forDuration: 1)
+        }
+        let forget = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "忘记")).firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: 4))
+        forget.tap()
+        XCTAssertTrue(knownNetwork.waitForNonExistence(timeout: 4))
     }
 
     func testPicPakScreenModeSavesAndAuthorizesThisPhone() {

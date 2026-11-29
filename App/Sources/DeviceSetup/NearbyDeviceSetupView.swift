@@ -1166,6 +1166,8 @@ struct TesseraeEInkDisplayArtwork: View {
     }
 }
 
+private let nearbyUtilityRowHeight: CGFloat = 44
+
 struct NearbyDisplaysView: View {
     var fromOnboarding = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1175,8 +1177,6 @@ struct NearbyDisplaysView: View {
     @Environment(TesseraeMessageCenter.self) private var messageCenter
     @State private var selectedDevice: NearbyTesseraeDevice?
     @State private var photoConfirmation: TesseraeMessage?
-    @State private var showsMaintenanceGuide = false
-    @State private var showsKnownNetworks = false
     @State private var networkError: String?
 
     var body: some View {
@@ -1235,26 +1235,22 @@ struct NearbyDisplaysView: View {
     }
 
     private func nearbyContent(height: CGFloat) -> some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if nearby.nearbyDevices.isEmpty {
-                    Spacer(minLength: 12)
+        let devices = nearby.nearbyDevices
+        return ScrollView {
+            NearbyContentLayout(viewportHeight: max(0, height - 8), isEmpty: devices.isEmpty) {
+                if devices.isEmpty {
                     emptyState
                 } else {
                     LazyVStack(spacing: 8) {
-                        ForEach(nearby.nearbyDevices) { device in
+                        ForEach(devices) { device in
                             deviceRow(device)
                         }
                     }
-                    .padding(.top, 12)
                 }
-
-                Spacer(minLength: 24)
                 utilityRows
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
-            .frame(minHeight: height)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
@@ -1344,7 +1340,9 @@ struct NearbyDisplaysView: View {
 
     private var utilityRows: some View {
         VStack(spacing: 0) {
-            DisclosureGroup(isExpanded: $showsMaintenanceGuide) {
+            NearbyUtilityDisclosure(
+                title: "Maintenance Mode", symbol: "info.circle", identifier: "nearby-maintenance-guide"
+            ) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Hold Refresh for 3 s or PicPak for 10 s.")
                         .foregroundStyle(.secondary)
@@ -1356,12 +1354,11 @@ struct NearbyDisplaysView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 2)
                 .padding(.bottom, 8)
-            } label: {
-                utilityLabel("Maintenance Mode", symbol: "info.circle")
             }
-            .accessibilityIdentifier("nearby-maintenance-guide")
 
-            DisclosureGroup(isExpanded: $showsKnownNetworks) {
+            NearbyUtilityDisclosure(
+                title: "Known Networks", symbol: "wifi", identifier: "nearby-known-networks"
+            ) {
                 if setupNetworks.networks.isEmpty {
                     Text("No known networks")
                         .font(.footnote)
@@ -1369,62 +1366,52 @@ struct NearbyDisplaysView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 6)
                 } else {
-                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                         ForEach(setupNetworks.networks) { network in
                             knownNetworkRow(network)
                         }
                     }
+                    .clipped()
                 }
-            } label: {
-                utilityLabel("Known Networks", symbol: "wifi")
             }
-            .accessibilityIdentifier("nearby-known-networks")
         }
-        .tint(.secondary)
     }
 
-    private func utilityLabel(_ title: LocalizedStringKey, symbol: String) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            Image(systemName: symbol)
-                .foregroundStyle(.secondary)
-        }
-        .font(.subheadline)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-
+    @ViewBuilder
     private func knownNetworkRow(_ network: SetupKnownNetwork) -> some View {
-        HStack(spacing: 10) {
+        let row = HStack {
             Text(network.ssid)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
-
             Spacer(minLength: 0)
-
-            Menu {
-                forgetNetworkButton(network)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(Text("Manage \(network.ssid)"))
         }
-        .frame(minHeight: 44)
-        .swipeActions {
-            forgetNetworkButton(network)
+        .frame(minHeight: nearbyUtilityRowHeight)
+        .contentShape(Rectangle())
+
+        if #available(iOS 27, *) {
+            row.swipeActions {
+                forgetNetworkButton(network)
+            }
+        } else {
+            row.contextMenu {
+                forgetNetworkButton(network)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAction(named: Text("Forget")) { forgetNetwork(network) }
         }
     }
 
     private func forgetNetworkButton(_ network: SetupKnownNetwork) -> some View {
         Button("Forget", systemImage: "trash", role: .destructive) {
-            Task {
-                do { try await setupNetworks.remove(ssid: network.ssid) }
-                catch { networkError = error.localizedDescription }
-            }
+            forgetNetwork(network)
+        }
+        .accessibilityLabel("Forget")
+    }
+
+    private func forgetNetwork(_ network: SetupKnownNetwork) {
+        Task {
+            do { try await setupNetworks.remove(ssid: network.ssid) }
+            catch { networkError = error.localizedDescription }
         }
     }
 
@@ -1442,4 +1429,88 @@ struct NearbyDisplaysView: View {
             ? String(localized: "Tesserae Display")
             : components.joined(separator: " · ")
     }
+}
+
+private struct NearbyContentLayout: Layout {
+    let viewportHeight: CGFloat
+    let isEmpty: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let rowProposal = ProposedViewSize(width: width, height: nil)
+        let devicesHeight = subviews[0].sizeThatFits(rowProposal).height
+        let footerHeight = subviews[1].sizeThatFits(rowProposal).height
+        let minimumHeight = devicesTop(for: devicesHeight) + devicesHeight + 24 + footerHeight
+        return CGSize(width: width, height: max(viewportHeight, minimumHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rowProposal = ProposedViewSize(width: bounds.width, height: nil)
+        let devicesHeight = subviews[0].sizeThatFits(rowProposal).height
+        subviews[0].place(
+            at: CGPoint(x: bounds.midX, y: bounds.minY + devicesTop(for: devicesHeight)),
+            anchor: .top,
+            proposal: rowProposal
+        )
+        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.maxY), anchor: .bottom, proposal: rowProposal)
+    }
+
+    private func devicesTop(for devicesHeight: CGFloat) -> CGFloat {
+        guard isEmpty else { return 12 }
+        // Keep the empty state above the two collapsed rows even when their details open.
+        return max(12, (viewportHeight - 2 * nearbyUtilityRowHeight - devicesHeight) / 2)
+    }
+}
+
+private struct NearbyUtilityDisclosure<Content: View>: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let identifier: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var isExpanded = false
+
+    private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.18) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Label {
+                        Text(title)
+                    } icon: {
+                        Image(systemName: symbol)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .animation(animation) {
+                            $0.rotationEffect(.degrees(isExpanded ? 0 : collapsedChevronAngle))
+                        }
+                        .accessibilityHidden(true)
+                }
+                .font(.subheadline)
+                .frame(minHeight: nearbyUtilityRowHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
+            .accessibilityIdentifier(identifier)
+
+            VStack(spacing: 0) {
+                if isExpanded {
+                    content().transition(.opacity)
+                }
+            }
+            .animation(animation, value: isExpanded)
+        }
+    }
+
+    private var collapsedChevronAngle: Double { layoutDirection == .rightToLeft ? 90 : -90 }
 }

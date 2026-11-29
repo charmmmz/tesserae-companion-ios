@@ -58,7 +58,9 @@ capabilities.
 
 - Welcome and Settings now share the Nearby Displays layout with a compact
   logo, a centered empty state, and collapsed Maintenance Mode and Known
-  Networks entries below the device area.
+  Networks entries below the device area. Both entries expand without moving
+  the empty state. Swipe a known network to forget it on iOS 27 and later, or
+  touch and hold on earlier releases.
 
 - Cloud and self-hosted Dashboards share navigation, search, grouping, card and
   list behavior. The large title collapses while scrolling. Cloud remembers
