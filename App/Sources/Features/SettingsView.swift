@@ -61,8 +61,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("choose-connection")
                 }
 
-                if connectionHost.cloud != nil || model.connectionMode != .demo {
-                    Section("Displays") {
+                Section("Displays") {
+                    if connectionHost.cloud != nil || model.connectionMode != .demo {
                         NavigationLink {
                             NearbyDisplaysView()
                         } label: {
@@ -72,6 +72,12 @@ struct SettingsView: View {
                             )
                         }
                     }
+                    NavigationLink {
+                        KnownNetworksView()
+                    } label: {
+                        Label("Known Networks", systemImage: "wifi")
+                    }
+                    .accessibilityIdentifier("settings-known-networks")
                 }
 
                 Section("Interaction") {

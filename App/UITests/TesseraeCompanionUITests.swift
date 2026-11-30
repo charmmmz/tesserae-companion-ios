@@ -316,6 +316,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         readabilityAttachment(app, "Nearby displays from settings")
         nearbyPage.buttons.firstMatch.tap()
         XCTAssertTrue(settingsPage.waitForExistence(timeout: 5))
+        app.buttons["settings-known-networks"].tap()
+        XCTAssertTrue(app.navigationBars["Known Networks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No known networks"].exists)
     }
 
     private func assertNearbyEmptyLayout(in app: XCUIApplication) {
@@ -323,14 +326,12 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(empty.waitForExistence(timeout: 4))
         let content = app.scrollViews["nearby-displays-content"]
         let maintenance = app.buttons["nearby-maintenance-guide"]
-        let networks = app.buttons["nearby-known-networks"]
         XCTAssertTrue(maintenance.isHittable)
-        XCTAssertTrue(networks.isHittable)
+        XCTAssertFalse(app.buttons["Known Networks"].isHittable)
         XCTAssertGreaterThan(empty.frame.midY, content.frame.minY + content.frame.height * 0.25)
         XCTAssertLessThan(empty.frame.midY, content.frame.minY + content.frame.height * 0.7)
         XCTAssertGreaterThan(maintenance.frame.minY, content.frame.minY + content.frame.height * 0.7)
         XCTAssertGreaterThanOrEqual(maintenance.frame.height.rounded(), 44)
-        XCTAssertGreaterThanOrEqual(networks.frame.height.rounded(), 44)
         XCTAssertFalse(app.staticTexts["Find nearby displays over Bluetooth to set them up or service them."].exists)
         let emptyCenterY = empty.frame.midY
 
@@ -341,17 +342,13 @@ final class TesseraeCompanionUITests: XCTestCase {
         maintenance.tap()
         XCTAssertTrue(hold.waitForExistence(timeout: 3))
         XCTAssertTrue(release.exists)
-        XCTAssertEqual(empty.frame.midY, emptyCenterY, accuracy: 1)
-        maintenance.tap()
+        let close = app.buttons["nearby-maintenance-guide-close"]
+        XCTAssertTrue(close.isHittable)
+        XCTAssertGreaterThan(close.frame.midY, app.frame.height * 0.6)
+        readabilityAttachment(app, "Maintenance Mode guide")
+        close.tap()
         XCTAssertTrue(hold.waitForNonExistence(timeout: 3))
-
-        let noNetworks = app.staticTexts["No known networks"]
-        XCTAssertFalse(noNetworks.exists)
-        networks.tap()
-        XCTAssertTrue(noNetworks.waitForExistence(timeout: 3))
         XCTAssertEqual(empty.frame.midY, emptyCenterY, accuracy: 1)
-        networks.tap()
-        XCTAssertTrue(noNetworks.waitForNonExistence(timeout: 3))
     }
 
     func testPicPakMaintenanceShowsRefreshSpeedsAndConfirmsSelection() {
@@ -506,24 +503,26 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["服务器已保存"].exists)
 
         app.buttons["完成"].tap()
-        let networks = app.buttons["nearby-known-networks"]
+        app.navigationBars["附近设备"].buttons.firstMatch.tap()
+        app.onboardingShortcut("onboarding-demo").tap()
+        let settings = app.buttons["root-settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        let networks = app.buttons["settings-known-networks"]
         XCTAssertTrue(networks.waitForExistence(timeout: 4))
+        for _ in 0..<4 where !networks.isHittable { app.swipeUp() }
         networks.tap()
+        XCTAssertTrue(app.navigationBars["已知网络"].waitForExistence(timeout: 4))
         let knownNetwork = app.staticTexts["Home Wi-Fi"]
         XCTAssertTrue(knownNetwork.waitForExistence(timeout: 4))
-        for _ in 0..<4 where !knownNetwork.isHittable { app.swipeUp() }
         XCTAssertTrue(knownNetwork.isHittable)
         XCTAssertFalse(app.buttons["管理 Home Wi-Fi"].exists)
 
-        if #available(iOS 27, *) {
-            let content = app.scrollViews["nearby-displays-content"]
-            let rowY = (knownNetwork.frame.midY - content.frame.minY) / content.frame.height
-            let start = content.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: rowY))
-            let end = content.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: rowY))
-            start.press(forDuration: 0.04, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-        } else {
-            knownNetwork.press(forDuration: 1)
-        }
+        let list = app.descendants(matching: .any)["known-networks-list"].firstMatch
+        let rowY = (knownNetwork.frame.midY - list.frame.minY) / list.frame.height
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: rowY))
+        let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: rowY))
+        start.press(forDuration: 0.04, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         let forget = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "忘记")).firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: 4))
         forget.tap()
@@ -2688,6 +2687,15 @@ final class TesseraeCompanionUITests: XCTestCase {
         nearby.tap()
         XCTAssertTrue(app.navigationBars["附近设备"].waitForExistence(timeout: 4))
         readabilityAttachment(app, "Chinese AX5 dark nearby displays")
+        let guide = app.buttons["nearby-maintenance-guide"]
+        for _ in 0..<4 where !guide.isHittable { app.swipeUp() }
+        guide.tap()
+        let instructions = app.staticTexts["刷新键长按 3 秒，PicPak 按键长按 10 秒。"]
+        XCTAssertTrue(instructions.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["请在 20 秒前松手。"].isHittable)
+        readabilityAttachment(app, "Chinese AX5 dark Maintenance Mode guide")
+        app.buttons["nearby-maintenance-guide-close"].tap()
+        XCTAssertTrue(instructions.waitForNonExistence(timeout: 3))
         app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch.tap()
         let proceed = app.buttons["继续"]
         XCTAssertTrue(proceed.waitForExistence(timeout: 4))

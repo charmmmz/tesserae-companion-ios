@@ -1166,18 +1166,14 @@ struct TesseraeEInkDisplayArtwork: View {
     }
 }
 
-private let nearbyUtilityRowHeight: CGFloat = 44
-
 struct NearbyDisplaysView: View {
     var fromOnboarding = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(NearbyDeviceManager.self) private var nearby
-    @Environment(ConnectionHost.self) private var host
-    @Environment(SetupNetworkStore.self) private var setupNetworks
     @Environment(TesseraeMessageCenter.self) private var messageCenter
     @State private var selectedDevice: NearbyTesseraeDevice?
     @State private var photoConfirmation: TesseraeMessage?
-    @State private var networkError: String?
+    @State private var showsMaintenanceGuide = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1192,12 +1188,7 @@ struct NearbyDisplaysView: View {
             }
 
             GeometryReader { viewport in
-                if #available(iOS 27, *) {
-                    nearbyContent(height: viewport.size.height)
-                        .swipeActionsContainer()
-                } else {
-                    nearbyContent(height: viewport.size.height)
-                }
+                nearbyContent(height: viewport.size.height)
             }
         }
         .background {
@@ -1210,16 +1201,8 @@ struct NearbyDisplaysView: View {
         .toolbarVisibility(.visible, for: .navigationBar)
         .tesseraeMessageCenter()
         .onAppear { nearby.startScanning() }
-        .task {
-            do { try await setupNetworks.load(aliases: host.setupNetworkAliases) }
-            catch { networkError = error.localizedDescription }
-        }
-        .alert("Unable to Update Known Networks", isPresented: Binding(
-            get: { networkError != nil }, set: { if !$0 { networkError = nil } }
-        )) {
-            Button("OK", role: .cancel) { networkError = nil }
-        } message: {
-            Text(networkError ?? "")
+        .sheet(isPresented: $showsMaintenanceGuide) {
+            NearbyMaintenanceGuide()
         }
         .sheet(item: Binding(
             get: { selectedDevice },
@@ -1237,8 +1220,9 @@ struct NearbyDisplaysView: View {
     private func nearbyContent(height: CGFloat) -> some View {
         let devices = nearby.nearbyDevices
         return ScrollView {
-            NearbyContentLayout(viewportHeight: max(0, height - 8), isEmpty: devices.isEmpty) {
+            VStack(spacing: 0) {
                 if devices.isEmpty {
+                    Spacer(minLength: 12)
                     emptyState
                 } else {
                     LazyVStack(spacing: 8) {
@@ -1246,11 +1230,15 @@ struct NearbyDisplaysView: View {
                             deviceRow(device)
                         }
                     }
+                    .padding(.top, 12)
                 }
-                utilityRows
+
+                Spacer(minLength: 24)
+                maintenanceGuideButton
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
+            .frame(minHeight: height)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
@@ -1338,81 +1326,30 @@ struct NearbyDisplaysView: View {
         .buttonStyle(.plain)
     }
 
-    private var utilityRows: some View {
-        VStack(spacing: 0) {
-            NearbyUtilityDisclosure(
-                title: "Maintenance Mode", symbol: "info.circle", identifier: "nearby-maintenance-guide"
-            ) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Hold Refresh for 3 s or PicPak for 10 s.")
+    private var maintenanceGuideButton: some View {
+        Button {
+            showsMaintenanceGuide = true
+        } label: {
+            HStack(spacing: 8) {
+                Label {
+                    Text("Maintenance Mode")
+                } icon: {
+                    Image(systemName: "info.circle")
                         .foregroundStyle(.secondary)
-                    Text("Release before 20 s.")
-                        .foregroundStyle(TesseraeTheme.warning)
                 }
-                .font(.footnote)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
+
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
-
-            NearbyUtilityDisclosure(
-                title: "Known Networks", symbol: "wifi", identifier: "nearby-known-networks"
-            ) {
-                if setupNetworks.networks.isEmpty {
-                    Text("No known networks")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 6)
-                } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(setupNetworks.networks) { network in
-                            knownNetworkRow(network)
-                        }
-                    }
-                    .clipped()
-                }
-            }
+            .font(.subheadline)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-    }
-
-    @ViewBuilder
-    private func knownNetworkRow(_ network: SetupKnownNetwork) -> some View {
-        let row = HStack {
-            Text(network.ssid)
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .frame(minHeight: nearbyUtilityRowHeight)
-        .contentShape(Rectangle())
-
-        if #available(iOS 27, *) {
-            row.swipeActions {
-                forgetNetworkButton(network)
-            }
-        } else {
-            row.contextMenu {
-                forgetNetworkButton(network)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAction(named: Text("Forget")) { forgetNetwork(network) }
-        }
-    }
-
-    private func forgetNetworkButton(_ network: SetupKnownNetwork) -> some View {
-        Button("Forget", systemImage: "trash", role: .destructive) {
-            forgetNetwork(network)
-        }
-        .accessibilityLabel("Forget")
-    }
-
-    private func forgetNetwork(_ network: SetupKnownNetwork) {
-        Task {
-            do { try await setupNetworks.remove(ssid: network.ssid) }
-            catch { networkError = error.localizedDescription }
-        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("nearby-maintenance-guide")
     }
 
     private func showPhotoConfirmation() {
@@ -1431,86 +1368,83 @@ struct NearbyDisplaysView: View {
     }
 }
 
-private struct NearbyContentLayout: Layout {
-    let viewportHeight: CGFloat
-    let isEmpty: Bool
+private struct NearbyMaintenanceGuide: View {
+    @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .subheadline) private var sheetHeight: CGFloat = 160
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-        let rowProposal = ProposedViewSize(width: width, height: nil)
-        let devicesHeight = subviews[0].sizeThatFits(rowProposal).height
-        let footerHeight = subviews[1].sizeThatFits(rowProposal).height
-        let minimumHeight = devicesTop(for: devicesHeight) + devicesHeight + 24 + footerHeight
-        return CGSize(width: width, height: max(viewportHeight, minimumHeight))
-    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Text("Maintenance Mode")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                        .tesseraeModalChromeButtonStyle()
+                        .accessibilityIdentifier("nearby-maintenance-guide-close")
+                }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rowProposal = ProposedViewSize(width: bounds.width, height: nil)
-        let devicesHeight = subviews[0].sizeThatFits(rowProposal).height
-        subviews[0].place(
-            at: CGPoint(x: bounds.midX, y: bounds.minY + devicesTop(for: devicesHeight)),
-            anchor: .top,
-            proposal: rowProposal
-        )
-        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.maxY), anchor: .bottom, proposal: rowProposal)
-    }
-
-    private func devicesTop(for devicesHeight: CGFloat) -> CGFloat {
-        guard isEmpty else { return 12 }
-        // Keep the empty state above the two collapsed rows even when their details open.
-        return max(12, (viewportHeight - 2 * nearbyUtilityRowHeight - devicesHeight) / 2)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Hold Refresh for 3 s or PicPak for 10 s.")
+                        .foregroundStyle(.secondary)
+                    Text("Release before 20 s.")
+                        .foregroundStyle(TesseraeTheme.warning)
+                }
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(idealWidth: 420, idealHeight: sheetHeight)
+        .presentationSizing(.fitted)
+        .presentationDetents([.height(sheetHeight)])
+        .presentationDragIndicator(.visible)
     }
 }
 
-private struct NearbyUtilityDisclosure<Content: View>: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    let identifier: String
-    @ViewBuilder let content: () -> Content
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var layoutDirection
-    @State private var isExpanded = false
-
-    private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.18) }
+struct KnownNetworksView: View {
+    @Environment(ConnectionHost.self) private var host
+    @Environment(SetupNetworkStore.self) private var setupNetworks
+    @State private var networkError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                isExpanded.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    Label {
-                        Text(title)
-                    } icon: {
-                        Image(systemName: symbol)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .animation(animation) {
-                            $0.rotationEffect(.degrees(isExpanded ? 0 : collapsedChevronAngle))
+        List(setupNetworks.networks) { network in
+            Text(network.ssid)
+                .fixedSize(horizontal: false, vertical: true)
+                .listRowBackground(Color.clear)
+                .swipeActions {
+                    Button("Forget", systemImage: "trash", role: .destructive) {
+                        Task {
+                            do { try await setupNetworks.remove(ssid: network.ssid) }
+                            catch { networkError = error.localizedDescription }
                         }
-                        .accessibilityHidden(true)
+                    }
                 }
-                .font(.subheadline)
-                .frame(minHeight: nearbyUtilityRowHeight)
-                .contentShape(Rectangle())
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .accessibilityIdentifier("known-networks-list")
+        .overlay {
+            if setupNetworks.networks.isEmpty {
+                ContentUnavailableView("No known networks", systemImage: "wifi")
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
-            .accessibilityIdentifier(identifier)
-
-            VStack(spacing: 0) {
-                if isExpanded {
-                    content().transition(.opacity)
-                }
-            }
-            .animation(animation, value: isExpanded)
+        }
+        .tesseraeScreenBackground()
+        .navigationTitle("Known Networks")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            do { try await setupNetworks.load(aliases: host.setupNetworkAliases) }
+            catch { networkError = error.localizedDescription }
+        }
+        .alert("Unable to Update Known Networks", isPresented: Binding(
+            get: { networkError != nil }, set: { if !$0 { networkError = nil } }
+        )) {
+            Button("OK", role: .cancel) { networkError = nil }
+        } message: {
+            Text(networkError ?? "")
         }
     }
-
-    private var collapsedChevronAngle: Double { layoutDirection == .rightToLeft ? 90 : -90 }
 }
