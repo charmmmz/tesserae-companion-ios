@@ -21,6 +21,8 @@ capabilities.
   or self-hosted server without changing the app's connection. The current Cloud
   workspace is shown as already registered when it already holds the display.
 - Pressing **Continue with Apple** dims the whole button evenly.
+- **Saved Servers** and **Continue with Email** line up when switching between
+  Self-Hosted and Cloud on the welcome screen with Apple sign-in available.
 - Display battery icons follow the latest reported percentage in list and detail
   views. Unknown readings show a question mark. Wi-Fi labels use neutral styling.
 

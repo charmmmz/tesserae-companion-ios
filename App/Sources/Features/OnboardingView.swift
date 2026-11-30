@@ -181,7 +181,7 @@ struct OnboardingView: View {
                 }
 
                 VStack(spacing: 16) {
-                    VStack(spacing: 8) {
+                    VStack(spacing: ConnectionOptionButtonStyle.rowSpacing) {
                         if isSigningIn || connectionType == .cloud {
                             CloudSignInView()
                                 .transition(.opacity)

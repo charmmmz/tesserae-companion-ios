@@ -176,6 +176,42 @@ final class TesseraeCompanionUITests: XCTestCase {
         readabilityAttachment(app, "Cloud onboarding")
     }
 
+    func testOnboardingAlignsSavedServersWithCloudEmail() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TESSERAE_VERIFY_APPLE_BETA_ENTRY"] == "1",
+            "Set TESSERAE_VERIFY_APPLE_BETA_ENTRY=1 to show Apple sign-in.")
+        let app = try makeFixtureApp()
+        app.launchEnvironment.removeValue(forKey: "TESSERAE_USE_IN_MEMORY_CREDENTIALS")
+        app.launchEnvironment["TESSERAE_CLOUD_TEST_NAMESPACE"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        connectUsingPrefilledFixtureAddress(in: app)
+
+        let settings = app.buttons["root-settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        app.buttons["local-server-details"].tap()
+        let disconnect = app.buttons["disconnect-local-server"]
+        XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !disconnect.isHittable { app.swipeUp() }
+        disconnect.tap()
+
+        let savedServers = app.buttons["open-saved-connections"]
+        XCTAssertTrue(savedServers.waitForExistence(timeout: 8))
+        XCTAssertEqual(savedServers.label, "Saved Servers")
+        let savedFrame = savedServers.frame
+        XCTAssertLessThan(app.buttons["self-hosted-manual-address"].frame.maxY, savedFrame.minY)
+        readabilityAttachment(app, "Self-hosted welcome with saved servers")
+
+        app.segmentedControls["connection-type"].buttons["Cloud"].tap()
+        let apple = app.buttons["cloud-signin-apple"]
+        let email = app.buttons["cloud-signin"]
+        XCTAssertTrue(apple.waitForExistence(timeout: 5))
+        XCTAssertTrue(email.isHittable)
+        XCTAssertLessThan(apple.frame.maxY, email.frame.minY)
+        readabilityAttachment(app, "Cloud welcome with Apple and email")
+        XCTAssertEqual(email.frame.minY, savedFrame.minY, accuracy: 0.5)
+    }
+
     func testOfflineRestoreOffersBluetoothAndOtherServers() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"

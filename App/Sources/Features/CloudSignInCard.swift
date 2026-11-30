@@ -52,7 +52,7 @@ struct CloudSignInView: View {
     }
 
     private var signInOptions: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: ConnectionOptionButtonStyle.rowSpacing) {
             if host.appleSignInAvailable {
                 Button("Continue with Apple") {
                     Task { await host.beginAppleSignIn() }
@@ -277,6 +277,8 @@ private enum CloudSignInButtonShape {
 }
 
 struct ConnectionOptionButtonStyle: ButtonStyle {
+    static let rowSpacing: CGFloat = 8
+
     enum Option {
         case serverAddress, savedConnections, apple, email
 
