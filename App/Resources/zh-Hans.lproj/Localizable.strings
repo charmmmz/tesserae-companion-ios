@@ -549,6 +549,8 @@
 "Keep your device close." = "请将设备靠近显示屏。";
 "Known Networks" = "已知网络";
 "No known networks" = "没有已知网络";
+"Networks appear here after you connect a nearby display." = "连接附近的显示屏后，用过的网络会显示在这里。";
+"Password saved" = "已保存密码";
 "Nearby Displays" = "附近的显示屏";
 "No displays found" = "未发现显示屏";
 "Password" = "密码";

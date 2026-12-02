@@ -320,6 +320,8 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.buttons["settings-known-networks"].tap()
         XCTAssertTrue(app.navigationBars["Known Networks"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No known networks"].exists)
+        XCTAssertTrue(app.staticTexts["Networks appear here after you connect a nearby display."].exists)
+        readabilityAttachment(app, "Known Networks empty")
     }
 
     private func assertNearbyEmptyLayout(in app: XCUIApplication, logo: XCUIElement) {
@@ -605,7 +607,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         let knownNetwork = app.staticTexts["Home Wi-Fi"]
         XCTAssertTrue(knownNetwork.waitForExistence(timeout: 4))
         XCTAssertTrue(knownNetwork.isHittable)
+        XCTAssertFalse(app.staticTexts["已保存密码"].exists)
         XCTAssertFalse(app.buttons["管理 Home Wi-Fi"].exists)
+        readabilityAttachment(app, "Known Networks list")
 
         let list = app.descendants(matching: .any)["known-networks-list"].firstMatch
         let rowY = (knownNetwork.frame.midY - list.frame.minY) / list.frame.height

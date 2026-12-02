@@ -1416,24 +1416,52 @@ struct KnownNetworksView: View {
 
     var body: some View {
         List(setupNetworks.networks) { network in
-            Text(network.ssid)
-                .fixedSize(horizontal: false, vertical: true)
-                .listRowBackground(Color.clear)
-                .swipeActions {
-                    Button("Forget", systemImage: "trash", role: .destructive) {
-                        Task {
-                            do { try await setupNetworks.remove(ssid: network.ssid) }
-                            catch { networkError = error.localizedDescription }
-                        }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: "wifi")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(network.ssid)
+                        .font(.body.weight(.medium))
+                    if network.hasSavedPassword {
+                        Text("Password saved")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 3)
+            .swipeActions {
+                Button("Forget", systemImage: "trash", role: .destructive) {
+                    Task {
+                        do { try await setupNetworks.remove(ssid: network.ssid) }
+                        catch { networkError = error.localizedDescription }
+                    }
+                }
+            }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .accessibilityIdentifier("known-networks-list")
+        .frame(maxWidth: 820)
+        .frame(maxWidth: .infinity)
         .overlay {
             if setupNetworks.networks.isEmpty {
-                ContentUnavailableView("No known networks", systemImage: "wifi")
+                VStack(spacing: 8) {
+                    Image(systemName: "wifi")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text("No known networks")
+                        .font(.headline)
+                    Text("Networks appear here after you connect a nearby display.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                .padding(24)
             }
         }
         .tesseraeScreenBackground()
