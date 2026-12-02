@@ -11,6 +11,8 @@ capabilities.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-02
+
 ### Fixed
 
 - Cloud Dashboards keeps showing loaded thumbnails when returning to the tab,
@@ -31,6 +33,11 @@ capabilities.
 - Existing Cloud accounts can sign in with Apple on iOS when the service offers it.
   If Apple shares a different or private email address, verify the existing Cloud
   email with a six-digit code before choosing a workspace.
+- Cloud Dashboards can push to displays. Cloud display details show upcoming
+  screens, and Activity shows Cloud and self-hosted results with per-display
+  retry when available.
+- On PicPak with compatible firmware, use **Change Server** in Bluetooth
+  diagnostics to connect the display to a self-hosted Tesserae server.
 
 - Cloud photos can be sent from Photos sharing or a fixed-device Shortcuts action
   without opening the main App first. A separate shortcut refreshes the current
@@ -62,7 +69,8 @@ capabilities.
   and a centered empty state. Tap the exclamation mark on the logo for the
   **Maintenance Mode** guide, then tap outside to dismiss it. Maintenance
   devices show their name and model in the list. **Known Networks** is under
-  **Settings → Displays**, where you can swipe a saved network to forget it.
+  **Settings → Displays**. The list uses compact grouped rows, and you can
+  swipe a saved network to forget it.
 
 - Cloud and self-hosted Dashboards share navigation, search, grouping, card and
   list behavior. The large title collapses while scrolling. Cloud remembers
@@ -72,9 +80,9 @@ capabilities.
 - Disconnecting from a self-hosted server keeps it paired. Tap the saved server
   in **Saved Servers** to reconnect without a new code. Use **Unpair** in
   Server Details to revoke this device’s access.
-- The welcome screen and **Choose Connection** have a **Saved Servers** button
-  for paired servers on the **Self-Hosted** tab. **Saved Workspaces** on the
-  **Cloud** tab opens workspaces you can return to without signing in again.
+- The welcome screen and **Choose Connection** show **Saved Servers** for
+  paired self-hosted servers. **Saved Workspaces** appears on both screens
+  when you can open a Cloud workspace without signing in again.
 - The welcome screen uses shorter Cloud sign-in and **Enter Server Address**
   buttons with a shared text size. The email button is labeled **Continue with
   Email**.
@@ -1406,7 +1414,8 @@ capabilities.
 - Required Keychain storage, scoped credentials, revocation, redacted
   diagnostics, direct-to-instance photo transfer, and idempotent writes.
 
-[Unreleased]: https://github.com/charmmmz/tesserae-companion-ios/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/charmmmz/tesserae-companion-ios/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/charmmmz/tesserae-companion-ios/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/charmmmz/tesserae-companion-ios/compare/v0.8.0...v0.8.2
 [0.8.0]: https://github.com/charmmmz/tesserae-companion-ios/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/charmmmz/tesserae-companion-ios/compare/v0.6.3...v0.7.0

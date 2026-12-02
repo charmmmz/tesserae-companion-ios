@@ -3,16 +3,16 @@
 This is a preparation checklist, not evidence that a build has been uploaded
 or approved.
 
-## Current candidate: 0.8.2 (source build 16)
+## Current candidate: 0.9.0 (source build 17)
 
-- Push reviewed release commits to `origin/main`. The Xcode Cloud `main`
-  workflow builds and signs the release candidate.
-- [x] Set app and Share Extension to 0.8.2 / 16 in `project.yml` and regenerate
-  the checked-in project with XcodeGen.
-- [x] Separate message animation, list performance, and release metadata into
-  reviewable commits.
+- Push the candidate to `origin/codex/cloud-beta-candidate`. The Xcode Cloud
+  `Cloud Beta` workflow builds and signs it for internal testing.
+- [x] Set the app and Share Extension to 0.9.0 and source build 17 in
+  `project.yml` and the checked-in Xcode project.
+- [x] Keep the Known Networks spacing change and release metadata in
+  separate commits.
 - [x] Prepare English and Simplified Chinese test notes in `TESTFLIGHT_NOTES.md`.
-- [ ] Confirm the 0.8.2 revision passes the Xcode Cloud archive.
+- [ ] Confirm the 0.9.0 revision passes the Xcode Cloud archive.
 - [ ] Confirm the actual Xcode Cloud build number in App Store Connect.
 - [ ] Confirm processing completed and the build is available to the intended
   TestFlight group. A successful archive alone does not establish availability.
@@ -22,7 +22,7 @@ or approved.
 See [the previous candidate acceptance record](docs/releases/0.8.1-beta.md) for
 historical checks, retained audit findings, and evidence locations. The general
 checklist below includes historical results; checked items are not a new
-physical-device acceptance of 0.8.2.
+physical-device acceptance of 0.9.0.
 
 ## Cloud integration beta
 
@@ -99,8 +99,8 @@ the capability on the main App ID and an enabled service provider.
       notes, support text, and screenshots for each supported iPhone size.
 - [ ] Confirm the official iOS app designation, Tesserae attribution, and
       publisher details in the listing.
-- [x] Set the source marketing version/build to 0.8.2 / 16; confirm the final
-      Xcode Cloud number in App Store Connect.
+- [x] Set the source marketing version to 0.9.0 and the source build to 17.
+- [ ] Confirm the Xcode Cloud build number in App Store Connect.
 
 ## Archive and validation
 
