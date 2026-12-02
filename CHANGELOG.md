@@ -59,9 +59,10 @@ capabilities.
 ### Changed
 
 - Welcome and Settings share the Nearby Displays layout with a compact logo
-  and a centered empty state. **Maintenance Mode** opens a short guide in a
-  bottom sheet. **Known Networks** is under **Settings → Displays**, where you
-  can swipe a saved network to forget it.
+  and a centered empty state. Tap the exclamation mark on the logo for the
+  **Maintenance Mode** guide, then tap outside to dismiss it. Maintenance
+  devices show their name and model in the list. **Known Networks** is under
+  **Settings → Displays**, where you can swipe a saved network to forget it.
 
 - Cloud and self-hosted Dashboards share navigation, search, grouping, card and
   list behavior. The large title collapses while scrolling. Cloud remembers

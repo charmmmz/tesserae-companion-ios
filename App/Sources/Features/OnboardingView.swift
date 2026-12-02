@@ -134,6 +134,11 @@ struct OnboardingView: View {
                     .accessibilityIdentifier("onboarding-brand")
                     .frame(maxWidth: .infinity)
                     .frame(height: headerHeight)
+                    .overlay {
+                        if case .nearby = welcomeStep {
+                            NearbyMaintenanceGuideBadge()
+                        }
+                    }
             }
 
             ZStack(alignment: .top) {

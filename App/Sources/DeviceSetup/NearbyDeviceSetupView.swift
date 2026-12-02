@@ -1173,7 +1173,6 @@ struct NearbyDisplaysView: View {
     @Environment(TesseraeMessageCenter.self) private var messageCenter
     @State private var selectedDevice: NearbyTesseraeDevice?
     @State private var photoConfirmation: TesseraeMessage?
-    @State private var showsMaintenanceGuide = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1185,6 +1184,7 @@ struct NearbyDisplaysView: View {
                     .accessibilityIdentifier("nearby-brand")
                     .frame(maxWidth: .infinity)
                     .frame(height: TesseraeBrandMark.compactHeaderHeight)
+                    .overlay { NearbyMaintenanceGuideBadge() }
             }
 
             GeometryReader { viewport in
@@ -1201,9 +1201,6 @@ struct NearbyDisplaysView: View {
         .toolbarVisibility(.visible, for: .navigationBar)
         .tesseraeMessageCenter()
         .onAppear { nearby.startScanning() }
-        .sheet(isPresented: $showsMaintenanceGuide) {
-            NearbyMaintenanceGuide()
-        }
         .sheet(item: Binding(
             get: { selectedDevice },
             set: { newDevice in
@@ -1220,25 +1217,22 @@ struct NearbyDisplaysView: View {
     private func nearbyContent(height: CGFloat) -> some View {
         let devices = nearby.nearbyDevices
         return ScrollView {
-            VStack(spacing: 0) {
+            Group {
                 if devices.isEmpty {
-                    Spacer(minLength: 12)
                     emptyState
+                        .padding(.vertical, 12)
+                        // Center within the page, including the compact logo header above the list.
+                        .frame(minHeight: max(0, height - TesseraeBrandMark.compactHeaderHeight))
                 } else {
                     LazyVStack(spacing: 8) {
                         ForEach(devices) { device in
                             deviceRow(device)
                         }
                     }
-                    .padding(.top, 12)
+                    .padding(.vertical, 12)
                 }
-
-                Spacer(minLength: 24)
-                maintenanceGuideButton
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, 8)
-            .frame(minHeight: height)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
@@ -1275,7 +1269,7 @@ struct NearbyDisplaysView: View {
                 Image(
                     systemName: device.mode == .photo ? "photo" : device.mode == .setup
                         ? "display.badge.checkmark"
-                        : "wrench.and.screwdriver"
+                        : "display"
                 )
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(TesseraeTheme.accent)
@@ -1287,6 +1281,7 @@ struct NearbyDisplaysView: View {
                         style: .continuous
                     )
                 )
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(device.name)
@@ -1301,18 +1296,16 @@ struct NearbyDisplaysView: View {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Label(
-                        device.mode == .photo ? "Ready to receive a photo" : device.mode == .setup
-                            ? "Ready to set up"
-                            : "Maintenance mode",
-                        systemImage: device.mode == .photo ? "photo" : device.mode == .setup
-                            ? "sparkles"
-                            : "wrench.fill"
-                    )
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(TesseraeTheme.accent)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .fixedSize(horizontal: false, vertical: true)
+                    if device.mode != .maintenance {
+                        Label(
+                            device.mode == .photo ? "Ready to receive a photo" : "Ready to set up",
+                            systemImage: device.mode == .photo ? "photo" : "sparkles"
+                        )
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(TesseraeTheme.accent)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 Spacer()
@@ -1324,32 +1317,6 @@ struct NearbyDisplaysView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private var maintenanceGuideButton: some View {
-        Button {
-            showsMaintenanceGuide = true
-        } label: {
-            HStack(spacing: 8) {
-                Label {
-                    Text("Maintenance Mode")
-                } icon: {
-                    Image(systemName: "info.circle")
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .font(.subheadline)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("nearby-maintenance-guide")
     }
 
     private func showPhotoConfirmation() {
@@ -1368,40 +1335,47 @@ struct NearbyDisplaysView: View {
     }
 }
 
-private struct NearbyMaintenanceGuide: View {
-    @Environment(\.dismiss) private var dismiss
-    @ScaledMetric(relativeTo: .subheadline) private var sheetHeight: CGFloat = 160
+struct NearbyMaintenanceGuideBadge: View {
+    @State private var showsGuide = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Text("Maintenance Mode")
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                        .tesseraeModalChromeButtonStyle()
-                        .accessibilityIdentifier("nearby-maintenance-guide-close")
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Hold Refresh for 3 s or PicPak for 10 s.")
-                        .foregroundStyle(.secondary)
-                    Text("Release before 20 s.")
-                        .foregroundStyle(TesseraeTheme.warning)
-                }
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
+        let cornerOffset = TesseraeBrandMark.compactSize / 2 - 5
+        Button {
+            showsGuide = true
+        } label: {
+            Label("Maintenance Mode", systemImage: "exclamationmark.circle.fill")
+                .labelStyle(.iconOnly)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(TesseraeTheme.surface, TesseraeTheme.warning)
+                .frame(width: TesseraeActionMetrics.targetSize, height: TesseraeActionMetrics.targetSize)
+                .contentShape(Rectangle())
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(idealWidth: 420, idealHeight: sheetHeight)
-        .presentationSizing(.fitted)
-        .presentationDetents([.height(sheetHeight)])
-        .presentationDragIndicator(.visible)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("nearby-maintenance-guide")
+        .popover(isPresented: $showsGuide) {
+            guide
+                .presentationCompactAdaptation(.popover)
+        }
+        .offset(x: cornerOffset, y: -cornerOffset)
+    }
+
+    private var guide: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Maintenance Mode")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Hold Refresh for 3 s or PicPak for 10 s.")
+                    .foregroundStyle(.secondary)
+                Text("Release before 20 s.")
+                    .foregroundStyle(TesseraeTheme.warning)
+            }
+            .font(.subheadline)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(20)
+        .frame(idealWidth: 320, maxWidth: 320, alignment: .leading)
     }
 }
 

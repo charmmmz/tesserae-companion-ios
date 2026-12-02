@@ -271,7 +271,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 4))
         XCTAssertLessThan(brand.frame.width, welcomeLogo.width)
         XCTAssertLessThan(brand.frame.midY, welcomeLogo.midY)
-        assertNearbyEmptyLayout(in: app)
+        assertNearbyEmptyLayout(in: app, logo: brand)
         readabilityAttachment(app, "Nearby devices page")
         page.buttons.firstMatch.tap()
         XCTAssertTrue(nearby.isHittable)
@@ -293,8 +293,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         nearby.tap()
         let welcomePage = app.navigationBars["Nearby Devices"]
         XCTAssertTrue(welcomePage.waitForExistence(timeout: 5))
-        assertNearbyEmptyLayout(in: app)
-        let welcomeLogo = app.images["onboarding-brand"].frame
+        let onboardingLogo = app.images["onboarding-brand"]
+        assertNearbyEmptyLayout(in: app, logo: onboardingLogo)
+        let welcomeLogo = onboardingLogo.frame
         readabilityAttachment(app, "Nearby devices from welcome")
         welcomePage.buttons.firstMatch.tap()
 
@@ -307,10 +308,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.buttons["Nearby Setup & Maintenance"].tap()
         let nearbyPage = app.navigationBars["Nearby Displays"]
         XCTAssertTrue(nearbyPage.waitForExistence(timeout: 5))
-        assertNearbyEmptyLayout(in: app)
-
         let settingsLogo = app.images["nearby-brand"]
         XCTAssertTrue(settingsLogo.exists)
+        assertNearbyEmptyLayout(in: app, logo: settingsLogo)
         XCTAssertEqual(settingsLogo.frame.width, welcomeLogo.width, accuracy: 1)
         XCTAssertEqual(settingsLogo.frame.midX, welcomeLogo.midX, accuracy: 1)
         readabilityAttachment(app, "Nearby displays from settings")
@@ -321,16 +321,19 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No known networks"].exists)
     }
 
-    private func assertNearbyEmptyLayout(in app: XCUIApplication) {
+    private func assertNearbyEmptyLayout(in app: XCUIApplication, logo: XCUIElement) {
         let empty = app.staticTexts["No displays found"]
         XCTAssertTrue(empty.waitForExistence(timeout: 4))
         let content = app.scrollViews["nearby-displays-content"]
         let maintenance = app.buttons["nearby-maintenance-guide"]
         XCTAssertTrue(maintenance.isHittable)
         XCTAssertFalse(app.buttons["Known Networks"].isHittable)
-        XCTAssertGreaterThan(empty.frame.midY, content.frame.minY + content.frame.height * 0.25)
-        XCTAssertLessThan(empty.frame.midY, content.frame.minY + content.frame.height * 0.7)
-        XCTAssertGreaterThan(maintenance.frame.minY, content.frame.minY + content.frame.height * 0.7)
+        XCTAssertEqual(empty.frame.midX, content.frame.midX, accuracy: 1)
+        let halfLogoHeaderHeight = content.frame.minY - logo.frame.midY
+        XCTAssertEqual(empty.frame.midY, content.frame.midY - halfLogoHeaderHeight, accuracy: 12)
+        XCTAssertGreaterThan(maintenance.frame.midX, logo.frame.midX)
+        XCTAssertLessThan(maintenance.frame.midY, logo.frame.midY)
+        XCTAssertGreaterThanOrEqual(maintenance.frame.width.rounded(), 44)
         XCTAssertGreaterThanOrEqual(maintenance.frame.height.rounded(), 44)
         XCTAssertFalse(app.staticTexts["Find nearby displays over Bluetooth to set them up or service them."].exists)
         let emptyCenterY = empty.frame.midY
@@ -341,12 +344,15 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertFalse(release.exists)
         maintenance.tap()
         XCTAssertTrue(hold.waitForExistence(timeout: 3))
-        XCTAssertTrue(release.exists)
-        let close = app.buttons["nearby-maintenance-guide-close"]
-        XCTAssertTrue(close.isHittable)
-        XCTAssertGreaterThan(close.frame.midY, app.frame.height * 0.6)
+        XCTAssertTrue(release.isHittable)
+        XCTAssertFalse(app.buttons["Close"].exists)
+        let guideFrame = hold.frame
+        release.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: hold.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        XCTAssertTrue(hold.isHittable)
+        XCTAssertEqual(hold.frame.midY, guideFrame.midY, accuracy: 1)
         readabilityAttachment(app, "Maintenance Mode guide")
-        close.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
         XCTAssertTrue(hold.waitForNonExistence(timeout: 3))
         XCTAssertEqual(empty.frame.midY, emptyCenterY, accuracy: 1)
     }
@@ -361,7 +367,12 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(nearby.waitForExistence(timeout: 4))
         for _ in 0..<3 where !nearby.isHittable { app.swipeUp() }
         nearby.tap()
-        app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch.tap()
+        let device = app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 3))
+        XCTAssertFalse(device.label.localizedCaseInsensitiveContains("Maintenance Mode"))
+        XCTAssertFalse(device.staticTexts["Maintenance mode"].exists)
+        readabilityAttachment(app, "Nearby maintenance device")
+        device.tap()
         app.buttons["Continue"].tap()
         let scan = app.buttons["Scan Code"]
         let code = app.buttons["Enter 6-Digit Code"]
@@ -2688,13 +2699,13 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["附近设备"].waitForExistence(timeout: 4))
         readabilityAttachment(app, "Chinese AX5 dark nearby displays")
         let guide = app.buttons["nearby-maintenance-guide"]
-        for _ in 0..<4 where !guide.isHittable { app.swipeUp() }
+        XCTAssertTrue(guide.isHittable)
         guide.tap()
         let instructions = app.staticTexts["刷新键长按 3 秒，PicPak 按键长按 10 秒。"]
         XCTAssertTrue(instructions.waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["请在 20 秒前松手。"].isHittable)
         readabilityAttachment(app, "Chinese AX5 dark Maintenance Mode guide")
-        app.buttons["nearby-maintenance-guide-close"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
         XCTAssertTrue(instructions.waitForNonExistence(timeout: 3))
         app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch.tap()
         let proceed = app.buttons["继续"]
