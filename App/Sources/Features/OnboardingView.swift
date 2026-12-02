@@ -31,7 +31,9 @@ struct OnboardingView: View {
     }
 
     private var connectionType: ConnectionType {
-        selectedConnectionType ?? (isChoosingServer && model.connectionMode != .live ? .cloud : .selfHosted)
+        if let selectedConnectionType { return selectedConnectionType }
+        if isChoosingServer { return model.connectionMode == .live ? .selfHosted : .cloud }
+        return availableSavedConnections(for: .cloud).isEmpty ? .selfHosted : .cloud
     }
 
     private var savedConnectionsTitle: LocalizedStringKey {
@@ -194,7 +196,7 @@ struct OnboardingView: View {
                             selfHostedConnection
                                 .transition(.opacity)
                         }
-                        if !isSigningIn && !visibleSavedConnections.isEmpty {
+                        if !isSigningIn && !availableSavedConnections(for: connectionType).isEmpty {
                             Button(savedConnectionsTitle) { savedConnectionsPresented = true }
                                 .buttonStyle(ConnectionOptionButtonStyle(option: .savedConnections))
                                 .disabled(connectionHost.isSwitching)
@@ -235,10 +237,10 @@ struct OnboardingView: View {
         connectionHost.cloud.map { $0.needsSignIn || $0.isRestricted } ?? false
     }
 
-    private var visibleSavedConnections: [SavedConnection] {
+    private func availableSavedConnections(for type: ConnectionType) -> [SavedConnection] {
         connectionHost.savedConnections.filter { connection in
             guard availableSavedConnectionIDs.contains(connection.id) else { return false }
-            switch (connectionType, connection.identity) {
+            switch (type, connection.identity) {
             case (.selfHosted, .selfHosted): return true
             case (.cloud, .cloud): return connection.id != currentConnectionID || !needsCloudConnection
             default: return false
@@ -248,7 +250,7 @@ struct OnboardingView: View {
 
     private var savedConnections: some View {
         List {
-            ForEach(visibleSavedConnections) { connection in
+            ForEach(availableSavedConnections(for: connectionType)) { connection in
                 let isCurrent = connection.id == currentConnectionID
                 Button {
                     if isCurrent && isChoosingServer {

@@ -173,6 +173,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(demo.isHittable)
         XCTAssertEqual(nearby.frame.midY, footerY, accuracy: 2)
         XCTAssertFalse(app.buttons["Enter Server Address"].exists)
+        XCTAssertFalse(app.buttons["open-saved-connections"].exists)
         readabilityAttachment(app, "Cloud onboarding")
     }
 

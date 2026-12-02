@@ -426,6 +426,53 @@ final class CloudBrowsingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["cloud-device-a2_shared"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Allow"].exists)
     }
+    func testWelcomeOffersSavedWorkspaceAfterSigningOutOfAnotherWorkspace() async throws {
+        try await selectBrowserAccount("owner_a")
+        let app = launch()
+        authorize(app)
+        let display = app.buttons["cloud-device-a2_shared"]
+        XCTAssertTrue(display.waitForExistence(timeout: 15))
+
+        chooseConnection(app)
+        try await selectBrowserAccount("owner_b")
+        authorize(app, tenant: "Studio B (owner)")
+        let studioB = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            display.exists && display.label.contains("Studio B Display")
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [studioB], timeout: 15), .completed)
+
+        let savedA = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'saved-connection-' AND label CONTAINS 'Studio A'"
+        )).firstMatch
+        let savedB = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'saved-connection-' AND label CONTAINS 'Studio B'"
+        )).firstMatch
+        chooseConnection(app)
+        openSavedConnections(app, titled: "Saved Workspaces")
+        XCTAssertTrue(savedA.exists)
+        XCTAssertTrue(savedB.exists)
+        app.navigationBars["Saved Workspaces"].buttons.firstMatch.tap()
+        app.navigationBars.buttons["Cancel"].tap()
+
+        app.buttons["cloud-account-settings"].tap()
+        let signOut = app.buttons["cloud-sign-out"]
+        reveal(signOut, app: app)
+        signOut.tap()
+        app.alerts["Sign Out of Cloud?"].buttons["Sign Out"].tap()
+
+        let savedWorkspaces = app.buttons["open-saved-connections"]
+        XCTAssertTrue(savedWorkspaces.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.segmentedControls["connection-type"].buttons["Cloud"].isSelected)
+        XCTAssertTrue(savedWorkspaces.isHittable)
+        capture(app, "welcome-with-saved-cloud-workspace")
+        openSavedConnections(app, titled: "Saved Workspaces")
+        XCTAssertTrue(savedA.exists)
+        XCTAssertFalse(savedB.exists)
+        savedA.tap()
+        XCTAssertTrue(display.waitForExistence(timeout: 15))
+        XCTAssertTrue(display.label.contains("Studio A Display"))
+    }
+
     func testSelfHostedDisconnectSurvivesRelaunchAndUnpairRequiresANewCode() {
         let app = launch()
         connectManual(app)
