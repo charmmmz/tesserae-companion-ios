@@ -1432,7 +1432,7 @@ struct KnownNetworksView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.vertical, 3)
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             .swipeActions {
                 Button("Forget", systemImage: "trash", role: .destructive) {
                     Task {
@@ -1443,6 +1443,8 @@ struct KnownNetworksView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .contentMargins(.top, 2, for: .scrollContent)
+        .environment(\.defaultMinListRowHeight, 44)
         .scrollContentBackground(.hidden)
         .accessibilityIdentifier("known-networks-list")
         .frame(maxWidth: 820)
