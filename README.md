@@ -47,7 +47,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
     <td align="center"><a href="docs/images/readme/gallery-folder-paper-grid.png"><img src="docs/images/readme/gallery-folder-paper-grid.png" width="220" alt="Photo Library showing a square grid of sample images, folder actions, and the floating Send button"></a></td>
     <td align="center"><a href="docs/images/readme/send-photo-paper-grid.png"><img src="docs/images/readme/send-photo-paper-grid.png" width="220" alt="Photo composer with a compact one-tap fit button, compact display choices and the upper-right Send action"></a></td>
     <td align="center"><a href="docs/images/readme/activity-paper-grid.png"><img src="docs/images/readme/activity-paper-grid.png" width="220" alt="Activity showing recent content and send outcomes"></a></td>
-    <td align="center"><a href="docs/images/readme/bluetooth-maintenance-paper-grid.png"><img src="docs/images/readme/bluetooth-maintenance-paper-grid.png" width="220" alt="Authenticated Bluetooth maintenance for a supported PicPak display"></a></td>
+    <td align="center"><a href="docs/images/readme/picpak-bluetooth-change-server.png"><img src="docs/images/readme/picpak-bluetooth-change-server.png" width="220" alt="PicPak Bluetooth Maintenance showing Automatic mode and Change Server"></a></td>
   </tr>
   <tr>
     <td align="center"><sub><strong>Library</strong><br>Browse and send saved photos</sub></td>
@@ -134,9 +134,11 @@ On supported firmware, nearby Bluetooth setup, diagnostics, restart and Wi-Fi
 repair work without a server connection. Wi-Fi repair retains the display's
 saved server settings. New device registration still needs a reachable server.
 
-Supported Tesserae firmware also offers **Change Server**; PicPak maintenance
-offers Wi-Fi repair. PicPak requires its assigned hardware code **20**—older
-firmware using code 11 must be updated.
+Compatible firmware offers **Change Server** in Bluetooth Maintenance. On
+PicPak, use **Automatic (Wi-Fi)** and choose a saved self-hosted server or enter
+its address and device pairing code. PicPak uses its saved Wi-Fi and switches
+after the server confirms pairing. PicPak requires its assigned hardware code
+**20**. Update older firmware that reports code 11.
 
 For automatic association with a differently named server device, Companion
 submits a full MAC already obtained from authenticated Bluetooth and receives

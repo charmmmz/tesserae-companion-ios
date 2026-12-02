@@ -414,6 +414,83 @@ final class TesseraeCompanionUITests: XCTestCase {
         add(confirmed)
     }
 
+    func testPicPakChangesToSelfHostedOverSavedWiFiAndCanRetryRejectedCode() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_LOCAL_PAIRING"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let nearby = app.onboardingShortcut("onboarding-nearby-devices")
+        XCTAssertTrue(nearby.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !nearby.isHittable { app.swipeUp() }
+        nearby.tap()
+        app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch.tap()
+        app.buttons["Continue"].tap()
+        app.buttons["Enter 6-Digit Code"].tap()
+        XCTAssertTrue(app.navigationBars["Maintenance"].waitForExistence(timeout: 4))
+
+        let changeServer = app.buttons["nearby-change-server"]
+        for _ in 0..<3 where !changeServer.isHittable { app.swipeUp() }
+        XCTAssertTrue(changeServer.isHittable)
+        readabilityAttachment(app, "PicPak Bluetooth Maintenance with Change Server")
+        changeServer.tap()
+        let submit = app.buttons["nearby-submit-server-change"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 4))
+        XCTAssertFalse(submit.isEnabled)
+        let address = app.textFields["nearby-server-url"]
+        address.tap()
+        address.typeText("http://new.example.com:8765")
+        let pairing = app.secureTextFields["nearby-server-pairing-code"]
+        pairing.tap()
+        pairing.typeText("654321")
+        for _ in 0..<3 where !submit.isHittable { app.swipeUp() }
+        submit.tap()
+        let rejected = app.alerts["Unable to Continue"]
+        XCTAssertTrue(rejected.waitForExistence(timeout: 4))
+        XCTAssertTrue(rejected.staticTexts["The server refused the pairing code."].exists)
+        rejected.buttons["OK"].tap()
+        XCTAssertTrue(app.navigationBars["Change Server"].exists)
+        pairing.tap()
+        pairing.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "123456")
+        for _ in 0..<3 where !submit.isHittable { app.swipeUp() }
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["Server Saved"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["The display paired with the new server and is restarting."].exists)
+    }
+
+    func testPicPakInManualModeExplainsWhyServerChangeIsDisabled() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_LOCAL_PAIRING"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_SAVED_BLUETOOTH_PHOTO"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let nearby = app.onboardingShortcut("onboarding-nearby-devices")
+        XCTAssertTrue(nearby.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !nearby.isHittable { app.swipeUp() }
+        nearby.tap()
+        app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch.tap()
+        app.buttons["Continue"].tap()
+        app.buttons["Enter 6-Digit Code"].tap()
+        XCTAssertTrue(app.navigationBars["Maintenance"].waitForExistence(timeout: 4))
+        let changeServer = app.buttons["nearby-change-server"]
+        for _ in 0..<3 where !changeServer.isHittable { app.swipeUp() }
+        changeServer.tap()
+        let address = app.textFields["nearby-server-url"]
+        XCTAssertTrue(address.waitForExistence(timeout: 4))
+        address.tap()
+        address.typeText("http://new.example.com:8765")
+        let pairing = app.secureTextFields["nearby-server-pairing-code"]
+        pairing.tap()
+        pairing.typeText("123456")
+        let submit = app.buttons["nearby-submit-server-change"]
+        for _ in 0..<3 where !submit.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Switch the display to Automatic before changing servers."].exists)
+        XCTAssertFalse(submit.isEnabled)
+    }
+
     func testE1003MaintenanceCanChangeServerAndCancelWithoutLosingWiFiRepair() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"

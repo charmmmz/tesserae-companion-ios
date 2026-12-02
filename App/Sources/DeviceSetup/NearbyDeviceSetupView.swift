@@ -53,6 +53,10 @@ struct NearbyDeviceSetupView: View {
         nearby.resolvedHardware == .picPak42 && device.mode == .maintenance
     }
 
+    private var supportsPicPakServerChange: Bool {
+        isPicPakMaintenance && nearby.deviceInfo?.localPairing == true
+    }
+
     private var hardwarePresentation: DisplayHardwarePresentation {
         nearby.hardwarePresentation(for: device)
     }
@@ -160,7 +164,7 @@ struct NearbyDeviceSetupView: View {
         .onChange(of: nearby.connectionState) { _, state in
             switch state {
             case .ready:
-                if cloudTarget == nil {
+                if cloudTarget == nil && !(supportsPicPakServerChange && changingServer) {
                     screen = device.mode == .maintenance ? .maintenance : .wifi
                 }
             case .configured:
@@ -192,8 +196,8 @@ struct NearbyDeviceSetupView: View {
                 selectedDetent = preferredDetent(for: newScreen)
             }
         }
-        .onChange(of: nearby.cloudPairingError) { _, message in
-            guard let message, cloudTarget != nil else { return }
+        .onChange(of: nearby.serverPairingError) { _, message in
+            guard let message, cloudTarget != nil || (supportsPicPakServerChange && changingServer) else { return }
             isSubmitting = false
             localError = message
         }
@@ -592,7 +596,7 @@ struct NearbyDeviceSetupView: View {
                     ForEach(savedPairingConnections) { connection in
                         if connection.localInstance != nil {
                             Text("Self-Hosted: \(connection.name)").tag(ServerTarget.saved(connection.id))
-                        } else {
+                        } else if !isPicPakMaintenance {
                             Text("Cloud: \(connection.name)").tag(ServerTarget.saved(connection.id))
                         }
                     }
@@ -632,14 +636,30 @@ struct NearbyDeviceSetupView: View {
                 }
             }
 
-            Section {
-                Button("Continue to Wi-Fi") { continueServerChange() }
-                    .disabled(!canContinueServerChange)
-                    .accessibilityIdentifier("nearby-server-continue")
-            } footer: {
-                Text("Confirm Wi-Fi next. The display saves the new server after connection checks pass, then restarts to register there.")
+            if supportsPicPakServerChange {
+                Section {
+                    Button(configurationButtonTitle) { submitConfiguration() }
+                        .disabled(!canContinueServerChange || nearby.connectionState != .ready
+                                  || nearby.screenMode == .bluetooth)
+                        .accessibilityIdentifier("nearby-submit-server-change")
+                } footer: {
+                    if nearby.screenMode == .bluetooth {
+                        Text("Switch the display to Automatic before changing servers.")
+                    } else {
+                        Text(nearby.statusMessage ?? String(localized: "The display uses its saved Wi-Fi and switches after the new server confirms pairing."))
+                    }
+                }
+            } else {
+                Section {
+                    Button("Continue to Wi-Fi") { continueServerChange() }
+                        .disabled(!canContinueServerChange)
+                        .accessibilityIdentifier("nearby-server-continue")
+                } footer: {
+                    Text("Confirm Wi-Fi next. The display saves the new server after connection checks pass, then restarts to register there.")
+                }
             }
         }
+        .disabled(isSubmitting)
         .scrollContentBackground(.hidden)
     }
 
@@ -830,7 +850,7 @@ struct NearbyDeviceSetupView: View {
                     screen = .wifi
                     nearby.scanWiFi()
                 }
-                if !isPicPakMaintenance {
+                if !isPicPakMaintenance || supportsPicPakServerChange {
                     Button("Change Server", systemImage: "server.rack") { startServerChange() }
                     .accessibilityIdentifier("nearby-change-server")
                 }
@@ -899,7 +919,9 @@ struct NearbyDeviceSetupView: View {
                 .font(.title2.bold())
             Text(cloudTarget != nil
                  ? "The display is restarting. You can find it in Displays."
-                 : changingServer ? "The display is restarting to register with the new server."
+                 : changingServer ? (supportsPicPakServerChange
+                     ? "The display paired with the new server and is restarting."
+                     : "The display is restarting to register with the new server.")
                  : isPicPakMaintenance
                  ? "Wi-Fi settings are saved. The display is restarting."
                  : "Wi-Fi and Tesserae are connected. The display is restarting.")
@@ -1048,8 +1070,15 @@ struct NearbyDeviceSetupView: View {
                       nearby.deviceInfo == info, nearby.connectionState == .ready else {
                     throw NearbyDeviceSetupError.serverConnectionChanged
                 }
-                nearby.applyConfiguration(ssid: chosenSSID, password: password,
-                                          serverURL: serverURL, pairingCode: pairingCode)
+                if changingServer && supportsPicPakServerChange {
+                    guard let serverURL, let info,
+                          nearby.applyLocalPairing(serverURL: serverURL, code: pairingCode, info: info) else {
+                        throw NearbyDeviceSetupError.serverConnectionChanged
+                    }
+                } else {
+                    nearby.applyConfiguration(ssid: chosenSSID, password: password,
+                                              serverURL: serverURL, pairingCode: pairingCode)
+                }
             } catch {
                 isSubmitting = false
                 localError = error.localizedDescription
@@ -1101,7 +1130,8 @@ struct NearbyDeviceSetupView: View {
         let shouldSavePassword = savePassword && requiresWiFiPassword
         password = ""
         screen = .complete
-        guard !useDisplayWiFi, !configuredSSID.isEmpty else { return }
+        guard !useDisplayWiFi, !(supportsPicPakServerChange && changingServer),
+              !configuredSSID.isEmpty else { return }
         Task {
             do {
                 try await setupNetworks.record(ssid: configuredSSID, password: configuredPassword,

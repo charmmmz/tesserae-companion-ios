@@ -333,6 +333,7 @@ struct BLESetupDeviceInfo: Decodable, Equatable, Sendable {
     var kind: String? = nil
     var wifiMAC: String? = nil
     var cloudPairingURL: URL? = nil
+    var localPairing: Bool? = nil
 
     var hardwareMAC: String? {
         if let explicit = DeviceHardwareIdentity.normalizedMAC(wifiMAC) { return explicit }
@@ -349,6 +350,7 @@ struct BLESetupDeviceInfo: Decodable, Equatable, Sendable {
         case connectionNonce = "connection_nonce"
         case wifiMAC = "wifi_mac"
         case cloudPairingURL = "cloud_pairing_url"
+        case localPairing = "local_pairing"
     }
 
     func validate(qrCode: BLESetupQRCode) throws -> Data {

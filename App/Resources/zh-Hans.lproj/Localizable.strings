@@ -724,6 +724,10 @@
 /* Nearby display server changes */
 "Server URL" = "服务器地址";
 "Change Server" = "更改服务器";
+"Switch the display to Automatic before changing servers." = "更换服务器前，请先将显示屏切换到自动模式。";
+"The display uses its saved Wi-Fi and switches after the new server confirms pairing." = "显示屏会使用已保存的 Wi-Fi，并在新服务器确认配对后切换。";
+"The display paired with the new server and is restarting." = "显示屏已与新服务器配对，正在重启。";
+"Server registration could not be confirmed. Check the new server before trying again." = "无法确认设备是否已注册，请先检查新服务器再重试。";
 "Cloud: %@" = "云端：%@";
 "Self-Hosted: %@" = "自建：%@";
 "Self-Hosted: Enter Manually" = "自建：手动输入";

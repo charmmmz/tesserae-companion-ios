@@ -182,8 +182,22 @@ final class NearbyDeviceManager: NSObject {
     private(set) var refreshSpeedSetting = NearbyRefreshSpeedSetting()
     private(set) var connectionState: NearbyDeviceConnectionState = .idle
     private(set) var statusMessage: String?
-    private(set) var cloudPairingError: String?
-    private var cloudPairingTimeout: Task<Void, Never>?
+    private enum ServerPairing {
+        case cloud, local
+
+        var unconfirmedMessage: String {
+            switch self {
+            case .cloud:
+                String(localized: "Cloud registration could not be confirmed. Check Displays before trying again.")
+            case .local:
+                String(localized: "Server registration could not be confirmed. Check the new server before trying again.")
+            }
+        }
+    }
+
+    private(set) var serverPairingError: String?
+    private var serverPairing: ServerPairing?
+    private var serverPairingTimeout: Task<Void, Never>?
     private(set) var isScanning = false
     private(set) var bluetoothUnavailableMessage: String?
 
@@ -287,6 +301,7 @@ final class NearbyDeviceManager: NSObject {
     ] == "1"
     private let hasSavedPhotoUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_SAVED_BLUETOOTH_PHOTO"] == "1"
     private let isE1003UIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_E1003_BLE"] == "1"
+    private let supportsLocalPairingInFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_PICPAK_LOCAL_PAIRING"] == "1"
     private var isSetupUIFixture: Bool {
         isPicPakUIFixture || isE1003UIFixture || isUnifiedUIFixture
     }
@@ -465,7 +480,8 @@ final class NearbyDeviceManager: NSObject {
                 firmware: isUnifiedUIFixture ? "1.52.0" : isE1003UIFixture ? "1.47.0" : "0.9.3",
                 mode: device.mode.rawValue, photo: isUnifiedUIFixture ? 2 : nil,
                 family: isUnifiedUIFixture ? "tesserae" : nil,
-                kind: isUnifiedUIFixture ? device.hardware.catalogKind : nil
+                kind: isUnifiedUIFixture ? device.hardware.catalogKind : nil,
+                localPairing: isPicPakUIFixture && supportsLocalPairingInFixture ? true : nil
             )
             deviceInfoReadAt = Date()
             connectionState = .authenticating
@@ -581,13 +597,7 @@ final class NearbyDeviceManager: NSObject {
               deviceInfo == info, info.cloudPairingURL != nil else {
             return false
         }
-        cloudPairingError = nil
-        connectionState = .testingWiFi
-        cloudPairingTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(60))
-            guard !Task.isCancelled, let self else { return }
-            self.fail(String(localized: "Cloud registration could not be confirmed. Check Displays before trying again."))
-        }
+        beginServerPairing(.cloud)
         var command: [String: Any] = ["op": "stage_cloud", "cloud_code": code]
         if let ssid {
             command["ssid"] = ssid
@@ -597,9 +607,37 @@ final class NearbyDeviceManager: NSObject {
         return true
     }
 
-    private func finishCloudPairing() {
-        cloudPairingTimeout?.cancel()
-        cloudPairingTimeout = nil
+    func applyLocalPairing(serverURL: URL, code: String, info: BLESetupDeviceInfo) -> Bool {
+        guard connectionState == .ready, activeDevice?.mode == .maintenance,
+              deviceInfo == info, resolvedHardware == .picPak42, info.localPairing == true,
+              BLESetupConfiguration.isValidPairingCode(code) else { return false }
+        beginServerPairing(.local)
+        sendCommand(["op": "stage_local", "server_url": serverURL.absoluteString, "pairing_code": code])
+        return true
+    }
+
+    private func beginServerPairing(_ pairing: ServerPairing) {
+        serverPairingError = nil
+        serverPairing = pairing
+        connectionState = .testingWiFi
+        serverPairingTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            guard !Task.isCancelled else { return }
+            self?.fail(pairing.unconfirmedMessage)
+        }
+    }
+
+    private func finishServerPairing() {
+        serverPairingTimeout?.cancel()
+        serverPairingTimeout = nil
+        serverPairing = nil
+    }
+
+    private func rejectServerPairing(_ message: String) {
+        finishServerPairing()
+        connectionState = .ready
+        statusMessage = nil
+        serverPairingError = message
     }
 
     func requestDiagnostics() {
@@ -644,8 +682,8 @@ final class NearbyDeviceManager: NSObject {
     }
 
     private func resetConnectionState() {
-        finishCloudPairing()
-        cloudPairingError = nil
+        finishServerPairing()
+        serverPairingError = nil
         resetRefreshSpeedSetting()
         resetPhotoSession()
         connectedPeripheral = nil
@@ -801,8 +839,23 @@ final class NearbyDeviceManager: NSObject {
             receiveFixtureEvent(validChange || (preservesServer && server.isEmpty)
                 ? ["event": "staged"]
                 : ["event": "error", "message": "Invalid fixture configuration"])
+        case "stage_local":
+            let code = command["pairing_code"] as? String
+            let server = command["server_url"] as? String ?? ""
+            guard supportsLocalPairingInFixture,
+                  BLESetupConfiguration.serverURL(from: server) != nil, code == "123456" else {
+                receiveFixtureEvent(["event": "server_failed", "message": "The server refused the pairing code."])
+                return
+            }
+            receiveFixtureEvent(["event": "staged"])
         case "apply":
-            receiveFixtureEvent(["event": "configured"])
+            if serverPairing == .local {
+                receiveFixtureEvent(["event": "testing_wifi"])
+                receiveFixtureEvent(["event": "testing_server"])
+                receiveFixtureEvent(["event": "local_registered"])
+            } else {
+                receiveFixtureEvent(["event": "configured"])
+            }
         case "set_screen_mode":
             receiveFixtureEvent(["event": "screen_mode", "value": command["value"] ?? "wifi",
                                  "request": command["request"] ?? 0,
@@ -930,19 +983,20 @@ final class NearbyDeviceManager: NSObject {
             statusMessage = String(localized: "Checking Tesserae server…")
         case "server_connected":
             statusMessage = String(localized: "Server verified. Saving configuration…")
-        case "testing_cloud" where cloudPairingTimeout != nil:
+        case "testing_cloud" where serverPairing == .cloud:
             connectionState = .testingServer
             statusMessage = String(localized: "Registering with Tesserae Cloud…")
-        case "cloud_registered" where cloudPairingTimeout != nil:
-            finishCloudPairing()
+        case "cloud_registered" where serverPairing == .cloud:
+            finishServerPairing()
             connectionState = .configured
             statusMessage = String(localized: "Added to Tesserae Cloud. Display is restarting…")
-        case "cloud_failed" where cloudPairingTimeout != nil:
-            finishCloudPairing()
-            connectionState = .ready
-            statusMessage = nil
-            cloudPairingError = object["message"] as? String ?? String(localized: "Cloud registration failed.")
-        case "configured" where cloudPairingTimeout == nil:
+        case "cloud_failed" where serverPairing == .cloud:
+            rejectServerPairing(object["message"] as? String ?? String(localized: "Cloud registration failed."))
+        case "local_registered" where serverPairing == .local:
+            finishServerPairing()
+            connectionState = .configured
+            statusMessage = String(localized: "The display paired with the new server and is restarting.")
+        case "configured" where serverPairing == nil:
             connectionState = .configured
             statusMessage = resolvedHardware == .picPak42
                 ? String(localized: "Wi-Fi saved. Display is restarting…")
@@ -1125,6 +1179,10 @@ final class NearbyDeviceManager: NSObject {
                     ?? String(localized: "Couldn't save refresh speed. Try again."),
                 needsReadback: refreshSpeedSetting.needsReadback
             )
+        case "wifi_failed" where serverPairing == .local,
+             "server_failed" where serverPairing == .local,
+             "error" where serverPairing == .local:
+            rejectServerPairing(object["message"] as? String ?? String(localized: "Display setup failed."))
         case "wifi_failed", "server_failed", "error":
             fail(object["message"] as? String ?? String(localized: "Display setup failed."))
         default:
@@ -1133,7 +1191,7 @@ final class NearbyDeviceManager: NSObject {
     }
 
     private func fail(_ message: String) {
-        finishCloudPairing()
+        finishServerPairing()
         pendingPhotoPreview = nil
         resetRefreshSpeedSetting()
         photoTimeoutTask?.cancel()
@@ -1489,11 +1547,7 @@ extension NearbyDeviceManager: @preconcurrency CBCentralManagerDelegate {
                 let fallback = failedToConnect
                     ? String(localized: "Could not connect to the display.")
                     : String(localized: "The display disconnected unexpectedly.")
-                if cloudPairingTimeout != nil {
-                    fail(String(localized: "Cloud registration could not be confirmed. Check Displays before trying again."))
-                } else {
-                    fail(error?.localizedDescription ?? fallback)
-                }
+                fail(serverPairing?.unconfirmedMessage ?? error?.localizedDescription ?? fallback)
                 return
             }
         }
