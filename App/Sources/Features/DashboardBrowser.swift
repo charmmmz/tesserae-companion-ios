@@ -255,6 +255,10 @@ struct DashboardBrowseGrid<Item: Identifiable, Card: View, DragIcon: View>: View
                                 }
                             }
                             reorderableCard(item, context: context)
+                                .transition(reduceMotion || isSearching ? .identity : .asymmetric(
+                                    insertion: .opacity.animation(.easeOut(duration: 0.13).delay(0.11)),
+                                    removal: .opacity.animation(.easeOut(duration: 0.065))
+                                ))
                                 .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82), value: orderedIDs)
                         }
                     }
@@ -274,9 +278,9 @@ struct DashboardBrowseGrid<Item: Identifiable, Card: View, DragIcon: View>: View
 
     private func toggleSection(_ id: String, isCollapsed: Bool) {
         guard !isSearching else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
+        // Clear the outgoing labels before the next section moves through them.
+        let movement = isCollapsed ? Animation.smooth(duration: 0.25) : .smooth(duration: 0.21).delay(0.05)
+        withAnimation(reduceMotion ? nil : movement) {
             if !isCollapsed, expanded?.sectionID == id { expanded = nil }
             setCollapsed(id, !isCollapsed)
         }

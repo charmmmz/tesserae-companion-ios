@@ -1708,6 +1708,10 @@ final class TesseraeCompanionUITests: XCTestCase {
         let group = app.buttons[
             "dashboard-section-toggle-display-picpak-kitchen"
         ]
+        // Search and earlier launches can leave this group collapsed.
+        XCTAssertTrue(group.waitForExistence(timeout: 3))
+        if group.value as? String == "Collapsed" { group.tap() }
+        XCTAssertEqual(group.value as? String, "Expanded")
         let pantryTitle = app.staticTexts[
             "dashboard-title-pantry-display-picpak-kitchen"
         ]
@@ -1717,7 +1721,6 @@ final class TesseraeCompanionUITests: XCTestCase {
         for _ in 0..<4 where !pantryTitle.isHittable {
             app.swipeUp()
         }
-        XCTAssertTrue(group.waitForExistence(timeout: 2))
         XCTAssertTrue(pantryTitle.isHittable)
         XCTAssertTrue(pantryPushButton.isHittable)
 
@@ -1768,14 +1771,22 @@ final class TesseraeCompanionUITests: XCTestCase {
         cardLayoutScreenshot.lifetime = .keepAlways
         add(cardLayoutScreenshot)
 
+        // At the bottom, removing two cards can clamp the scroll offset.
+        // Check the header at the top of the list, independent of display order.
+        app.swipeDown()
+        XCTAssertTrue(group.isHittable)
+        let headerFrame = group.frame
         group.tap()
         XCTAssertEqual(group.value as? String, "Collapsed")
+        XCTAssertEqual(group.frame, headerFrame)
+        XCTAssertFalse(pantryPreviewButton.exists)
         XCTAssertFalse(
             app.staticTexts["dashboard-push-sheet-title"].exists
         )
 
         group.tap()
         XCTAssertEqual(group.value as? String, "Expanded")
+        XCTAssertEqual(group.frame, headerFrame)
         for _ in 0..<4 where !pantryPushButton.isHittable {
             app.swipeUp()
         }
