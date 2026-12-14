@@ -12,6 +12,8 @@ enum GalleryGridMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private let galleryGridSpacing: CGFloat = 2
+
 struct GalleryAspectRow: Identifiable {
     struct Item: Identifiable {
         let image: GalleryImage
@@ -95,6 +97,73 @@ func galleryGridColumnCount(
         (CGFloat(startingColumns) / max(magnification, 0.1)).rounded()
     )
     return min(max(proposed, 2), 8)
+}
+
+// Retain the point within the touched photo across every density step in a pinch.
+// Horizontal placement follows the new column layout. Only the vertical axis scrolls.
+struct GalleryPinchFocus {
+    let id: String
+    let fraction: CGFloat
+    let origin: CGFloat
+    let width: CGFloat
+    let mode: GalleryGridMode
+
+    init?(location: CGPoint, frame: CGRect, scrollY: CGFloat, images: [GalleryImage],
+          mode: GalleryGridMode, columns: Int) {
+        guard frame.contains(location), !images.isEmpty else { return nil }
+        let point = CGPoint(x: location.x - frame.minX, y: location.y - frame.minY)
+        let count = galleryAdaptiveColumnCount(preferred: columns, availableWidth: frame.width)
+        let gap = galleryGridSpacing
+        self.mode = mode
+        width = frame.width
+        origin = scrollY - point.y
+        switch mode {
+        case .square:
+            let stride = (frame.width + gap) / CGFloat(count)
+            let row = Int(point.y / stride)
+            let index = row * count + Int(point.x / stride)
+            guard images.indices.contains(index) else { return nil }
+            id = images[index].id
+            fraction = min(1, (point.y - CGFloat(row) * stride) / max(1, stride - gap))
+        case .aspectRatio:
+            var y: CGFloat = 0
+            for row in galleryAspectRows(images: images, availableWidth: frame.width, preferredColumns: count, spacing: gap) {
+                defer { y += row.height + gap }
+                guard point.y < y + row.height + gap else { continue }
+                var x: CGFloat = 0
+                for item in row.items {
+                    x += item.width + gap
+                    if point.x < x {
+                        id = item.id
+                        fraction = min(1, (point.y - y) / row.height)
+                        return
+                    }
+                }
+                return nil
+            }
+            return nil
+        }
+    }
+
+    func offset(in images: [GalleryImage], columns: Int) -> CGFloat? {
+        let count = galleryAdaptiveColumnCount(preferred: columns, availableWidth: width)
+        let gap = galleryGridSpacing
+        switch mode {
+        case .square:
+            guard let index = images.firstIndex(where: { $0.id == id }) else { return nil }
+            let stride = (width + gap) / CGFloat(count)
+            return max(0, origin + CGFloat(index / count) * stride + (stride - gap) * fraction)
+        case .aspectRatio:
+            var y: CGFloat = 0
+            for row in galleryAspectRows(images: images, availableWidth: width, preferredColumns: count, spacing: gap) {
+                if row.items.contains(where: { $0.id == id }) {
+                    return max(0, origin + y + row.height * fraction)
+                }
+                y += row.height + gap
+            }
+            return nil
+        }
+    }
 }
 
 func galleryShouldDismissImmersivePhoto(
@@ -272,6 +341,10 @@ private struct GalleryFolderView: View {
     @State private var isPhotoPickerPresented = false
     @State private var permissionAlertPresented = false
     @State private var pinchStartColumnCount: Int?
+    @State private var pinchFocus: GalleryPinchFocus?
+    @State private var gridFrame: CGRect = .zero
+    @State private var scrollY: CGFloat = 0
+    @State private var scrollPosition = ScrollPosition()
     @State private var suppressPhotoSelection = false
     @State private var gridGestureSequence = 0
     @State private var photoTransition = PreviewTransition()
@@ -293,6 +366,14 @@ private struct GalleryFolderView: View {
 
     private var gridMode: GalleryGridMode {
         GalleryGridMode(rawValue: gridModeValue) ?? .square
+    }
+
+    private var visibleColumns: Int {
+        galleryAdaptiveColumnCount(preferred: gridColumnCount, availableWidth: gridFrame.width)
+    }
+
+    private func boundedColumns(_ proposed: Int) -> Int {
+        galleryAdaptiveColumnCount(preferred: min(max(proposed, 2), 8), availableWidth: gridFrame.width)
     }
 
     var body: some View {
@@ -336,9 +417,17 @@ private struct GalleryFolderView: View {
                             )
                         }
                     )
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("gallery-viewport")) } action: {
+                        gridFrame = $0
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .coordinateSpace(name: "gallery-viewport")
+        .scrollPosition($scrollPosition)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+            scrollY = y
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -390,14 +479,14 @@ private struct GalleryFolderView: View {
                     } label: {
                         Label("Zoom In", systemImage: "plus.magnifyingglass")
                     }
-                    .disabled(gridColumnCount <= 2)
+                    .disabled(visibleColumns <= boundedColumns(2))
 
                     Button {
                         animateGridColumns(by: 1)
                     } label: {
                         Label("Zoom Out", systemImage: "minus.magnifyingglass")
                     }
-                    .disabled(gridColumnCount >= 8)
+                    .disabled(visibleColumns >= boundedColumns(8))
 
                     if model.supportsOfflineAlbums {
                         Divider()
@@ -529,25 +618,34 @@ private struct GalleryFolderView: View {
     }
 
     private var gridMagnificationGesture: some Gesture {
-        MagnificationGesture()
-            .onChanged { scale in
-                let startingColumns = pinchStartColumnCount ?? gridColumnCount
+        MagnifyGesture()
+            .onChanged { value in
+                let startingColumns = pinchStartColumnCount ?? visibleColumns
                 if pinchStartColumnCount == nil {
                     pinchStartColumnCount = startingColumns
+                    pinchFocus = GalleryPinchFocus(
+                        location: value.startLocation, frame: gridFrame, scrollY: scrollY,
+                        images: detail?.images ?? [], mode: gridMode, columns: startingColumns
+                    )
                     gridGestureSequence += 1
                     suppressPhotoSelection = true
                 }
-                let nextColumnCount = galleryGridColumnCount(
+                let nextColumnCount = boundedColumns(galleryGridColumnCount(
                     startingAt: startingColumns,
-                    magnification: scale
-                )
-                guard nextColumnCount != gridColumnCount else { return }
+                    magnification: value.magnification
+                ))
+                guard nextColumnCount != visibleColumns else { return }
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
                     gridColumnCount = nextColumnCount
+                    if let pinchFocus, pinchFocus.mode == gridMode, pinchFocus.width == gridFrame.width,
+                       let y = pinchFocus.offset(in: detail?.images ?? [], columns: nextColumnCount) {
+                        scrollPosition.scrollTo(y: y)
+                    }
                 }
             }
             .onEnded { _ in
                 pinchStartColumnCount = nil
+                pinchFocus = nil
                 let completedSequence = gridGestureSequence
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(240))
@@ -559,7 +657,7 @@ private struct GalleryFolderView: View {
 
     private func animateGridColumns(by delta: Int) {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
-            gridColumnCount = min(max(gridColumnCount + delta, 2), 8)
+            gridColumnCount = boundedColumns(visibleColumns + delta)
         }
     }
 }
@@ -588,7 +686,6 @@ struct GalleryPhotoRoute: Hashable {
 }
 
 private struct GalleryPhotoGrid: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var availableWidth: CGFloat = 0
     @State private var visibleThumbnails: [String: String] = [:]
     @Environment(AppModel.self) private var model
@@ -599,7 +696,7 @@ private struct GalleryPhotoGrid: View {
     let photoTransition: PreviewTransition
     let openPhoto: (GalleryImage, [String: String]) -> Void
 
-    private let spacing: CGFloat = 2
+    private let spacing = galleryGridSpacing
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -630,7 +727,6 @@ private struct GalleryPhotoGrid: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: columnCount)
         .accessibilityIdentifier("gallery-photo-grid")
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.width

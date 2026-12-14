@@ -7,6 +7,23 @@ import XCTest
 
 @MainActor
 final class GalleryViewTests: XCTestCase {
+    func testOutgoingGridCellCannotReclaimTheReplacementThumbnail() {
+        let grid = PreviewTransition()
+        let square = PreviewTransition.Anchor()
+        let aspect = PreviewTransition.Anchor()
+        square.bind(to: grid, id: "photo")
+        aspect.bind(to: grid, id: "photo")
+        square.bind(to: grid, id: "photo")
+        square.unregister()
+        XCTAssertTrue(grid.source(for: "photo") === aspect)
+
+        aspect.bind(to: grid, id: "next")
+        XCTAssertNil(grid.source(for: "photo"))
+        XCTAssertTrue(grid.source(for: "next") === aspect)
+        aspect.unregister()
+        XCTAssertNil(grid.source(for: "next"))
+    }
+
     func testTransitionUsesArtworkBoundsAndPreservesGridCropping() {
         let landscape = CGSize(width: 800, height: 480)
         let portraitPanel = CGRect(x: 100, y: 150, width: 200, height: 260)
@@ -193,6 +210,42 @@ final class GalleryViewTests: XCTestCase {
             initialImageCount + 2
         )
         coordinator.cancelAndClear()
+    }
+
+    func testPinchPreservesTheTouchedPointAcrossDensitySteps() throws {
+        let images = (0..<50).map { image(id: String($0), width: 200, height: 200) }
+        for mode in GalleryGridMode.allCases {
+            let focus = try XCTUnwrap(GalleryPinchFocus(
+                location: CGPoint(x: 201, y: 324.2),
+                frame: CGRect(x: 0, y: -200, width: 402, height: 806),
+                scrollY: 200, images: images, mode: mode, columns: 5
+            ))
+            XCTAssertEqual(focus.id, "32")
+            XCTAssertEqual(focus.fraction, 0.5, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(focus.offset(in: images, columns: 3)), 1088.8, accuracy: 0.01)
+            XCTAssertEqual(try XCTUnwrap(focus.offset(in: images, columns: 5)), 200, accuracy: 0.01)
+            XCTAssertNil(focus.offset(in: images.filter { $0.id != focus.id }, columns: 3))
+        }
+    }
+
+    func testAspectPinchUsesVariableRowHeightsAndIgnoresTheAlbumHeader() throws {
+        let images = [image(id: "wide", width: 400, height: 100),
+                      image(id: "tall", width: 100, height: 200),
+                      image(id: "square", width: 100, height: 100)]
+        let frame = CGRect(x: 0, y: 100, width: 400, height: 236)
+        func focus(_ point: CGPoint) -> GalleryPinchFocus? {
+            GalleryPinchFocus(location: point, frame: frame, scrollY: 60,
+                              images: images, mode: .aspectRatio, columns: 3)
+        }
+        XCTAssertNil(focus(CGPoint(x: 200, y: 80)))
+        let selected = try XCTUnwrap(focus(CGPoint(x: 104, y: 235)))
+        XCTAssertEqual(selected.id, "square")
+        XCTAssertEqual(selected.fraction, 0.25, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(selected.offset(in: images, columns: 3)), 60, accuracy: 0.01)
+        // At four columns the wide and tall images share the first row.
+        let firstHeight = CGFloat(398) / 4.5
+        let newOffset = 60 + firstHeight - 100 + (98.5 - 132) * 0.25
+        XCTAssertEqual(try XCTUnwrap(selected.offset(in: images, columns: 4)), newOffset, accuracy: 0.01)
     }
 
     func testPinchMagnificationAdjustsAndClampsGridDensity() {

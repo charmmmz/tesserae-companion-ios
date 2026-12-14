@@ -5,7 +5,7 @@ import UIKit
 // cell, a previous connection or a dismissed page cannot supply an old image.
 @MainActor
 final class PreviewTransition {
-    fileprivate var sources: [AnyHashable: WeakAnchor] = [:]
+    private var sources: [AnyHashable: WeakAnchor] = [:]
     fileprivate weak var destination: Anchor?
     fileprivate weak var activeOverlay: UIView?
 
@@ -20,17 +20,35 @@ final class PreviewTransition {
         }
     }
 
-    fileprivate struct WeakAnchor {
+    func source(for id: AnyHashable) -> Anchor? {
+        sources[id]?.view
+    }
+
+    private struct WeakAnchor {
         weak var view: Anchor?
     }
 
-    fileprivate final class Anchor: UIView {
-        weak var owner: PreviewTransition?
-        var id: AnyHashable?
+    final class Anchor: UIView {
+        private weak var owner: PreviewTransition?
+        private var id: AnyHashable?
         var image: UIImage?
         var data: Data?
         var fills = false
         var artworkRadius: CGFloat = 0
+
+        func bind(to owner: PreviewTransition, id: AnyHashable?) {
+            // An outgoing grid cell can update after its replacement has registered.
+            // Refresh its artwork without reclaiming the new cell's source ID.
+            guard self.owner !== owner || self.id != id else { return }
+            unregister()
+            self.owner = owner
+            self.id = id
+            if let id {
+                owner.sources[id] = WeakAnchor(view: self)
+            } else {
+                owner.destination = self
+            }
+        }
 
         func artworkFrame(for image: UIImage, in page: UIView) -> ArtworkFrame? {
             guard isDescendant(of: page) else { return nil }
@@ -44,6 +62,8 @@ final class PreviewTransition {
                 owner?.sources[id] = nil
             }
             if owner?.destination === self { owner?.destination = nil }
+            owner = nil
+            id = nil
         }
     }
 
@@ -141,19 +161,11 @@ private struct PreviewAnchor: UIViewRepresentable {
     }
 
     func updateUIView(_ anchor: PreviewTransition.Anchor, context: Context) {
-        anchor.unregister()
-        anchor.owner = owner
-        anchor.id = id
+        anchor.bind(to: owner, id: id)
         anchor.image = image
         anchor.data = data
         anchor.fills = fill
         anchor.artworkRadius = fill ? 0 : cornerRadius
-        if let id {
-            owner.sources[id] = .init(view: anchor)
-        } else {
-            // A verified Cloud frame can replace its loading view during navigation.
-            owner.destination = anchor
-        }
     }
 
     static func dismantleUIView(_ anchor: PreviewTransition.Anchor, coordinator: ()) {
@@ -197,7 +209,7 @@ private struct PreviewNavigationObserver: UIViewControllerRepresentable {
 
             var handoff: PreviewHandoff?
             transition.animate(alongsideTransition: { context in
-                guard let source = landing.owner.sources[landing.id]?.view,
+                guard let source = landing.owner.source(for: landing.id),
                       let target = landing.owner.destination,
                       let thumbnail = source.image ?? source.data.flatMap(UIImage.init(data:)) else { return }
                 let image = entering ? thumbnail : target.image ?? thumbnail
@@ -222,7 +234,7 @@ private struct PreviewNavigationObserver: UIViewControllerRepresentable {
                     // Wait for the large title to collapse before measuring the landing point.
                     DispatchQueue.main.async {
                         guard preview.overlay.superview != nil else { return }
-                        let anchor = entering ? landing.owner.destination : landing.owner.sources[landing.id]?.view
+                        let anchor = entering ? landing.owner.destination : landing.owner.source(for: landing.id)
                         guard let settled = anchor?.artworkFrame(for: image, in: incoming) else {
                             preview.overlay.removeFromSuperview()
                             return
