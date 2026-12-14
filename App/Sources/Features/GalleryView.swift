@@ -166,13 +166,24 @@ struct GalleryPinchFocus {
     }
 }
 
+private let galleryDismissThreshold: CGFloat = 120
+
+// Track the finger directly through the dismissal threshold, then resist
+// a long pull so the photo stays visible on its way back to the preview.
+func galleryPhotoDragOffset(distance: CGFloat, height: CGFloat) -> CGFloat {
+    let limit = min(galleryDismissThreshold, height / 4)
+    guard limit > 0, distance > limit else { return max(0, distance) }
+    let excess = distance - limit
+    return limit + limit * excess / (limit + excess)
+}
+
 func galleryShouldDismissImmersivePhoto(
     dragOffset: CGFloat,
     predictedEndOffset: CGFloat,
     zoomScale: CGFloat
 ) -> Bool {
     zoomScale <= 1.01
-        && (dragOffset > 120 || predictedEndOffset > 240)
+        && (dragOffset > galleryDismissThreshold || predictedEndOffset > 2 * galleryDismissThreshold)
 }
 
 private struct GalleryLoadingView: View {
@@ -880,6 +891,8 @@ private struct GalleryImageView: View {
     @State private var sendingImageID: String?
     @State private var sendDraft: SendImageDraft?
     @State private var immersivePresented = false
+    @State private var immersivePhotoVisible = false
+    @State private var previewFrames: [String: CGRect] = [:]
 
     let images: [GalleryImage]
     let route: GalleryPhotoRoute
@@ -922,9 +935,12 @@ private struct GalleryImageView: View {
             retainPreviewWindow()
             await loadPreview(selectedImage)
         }
-        .fullScreenCover(isPresented: $immersivePresented) {
+        .fullScreenCover(isPresented: $immersivePresented, onDismiss: { immersivePhotoVisible = false }) {
             GalleryImmersiveView(
                 selectedImageID: $selectedImageID,
+                detailFrame: previewFrames[selectedImageID],
+                onPresented: { immersivePhotoVisible = true },
+                onDismiss: { setImmersivePresented(false) },
                 images: images,
                 previewImages: previewImages,
                 thumbnailData: thumbnailData,
@@ -934,6 +950,7 @@ private struct GalleryImageView: View {
                     Task { await loadPreview(image, force: true) }
                 }
             )
+            .presentationBackground(.clear)
             .task(id: selectedImageID) {
                 guard let selectedImage else { return }
                 retainPreviewWindow()
@@ -945,6 +962,16 @@ private struct GalleryImageView: View {
         }
         .tesseraeScreenBackground()
         .tesseraeMessageCenter()
+    }
+
+    private func setImmersivePresented(_ presented: Bool) {
+        // The photo and backdrop own the motion. Suppress the cover's vertical slide.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if !presented { immersivePhotoVisible = false }
+            immersivePresented = presented
+        }
     }
 
     private var previewImages: [String: UIImage] {
@@ -969,9 +996,11 @@ private struct GalleryImageView: View {
             isLoadingPreview: previewRequestIDs[indexedImage.id] != nil,
             previewErrorMessage: previewErrorMessages[indexedImage.id],
             isLoadingForSend: sendingImageID == indexedImage.id,
+            hidePreview: immersivePhotoVisible,
+            previewFrameChanged: { previewFrames[indexedImage.id] = $0 },
             openImmersive: {
                 selectedImageID = indexedImage.id
-                immersivePresented = true
+                setImmersivePresented(true)
             },
             retryPreview: {
                 Task { await loadPreview(indexedImage.image, force: true) }
@@ -1074,6 +1103,8 @@ private struct GalleryImagePage: View {
     let isLoadingPreview: Bool
     let previewErrorMessage: String?
     let isLoadingForSend: Bool
+    let hidePreview: Bool
+    let previewFrameChanged: (CGRect) -> Void
     let openImmersive: () -> Void
     let retryPreview: () -> Void
     let send: () -> Void
@@ -1092,6 +1123,10 @@ private struct GalleryImagePage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .opacity(hidePreview ? 0 : 1)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    previewFrameChanged(frame)
+                }
                 .accessibilityLabel("Open Full Screen")
                 .accessibilityIdentifier("gallery-image-preview-\(image.id)")
 
@@ -1215,14 +1250,36 @@ private struct GalleryPreviewCanvas: View {
     }
 }
 
+struct GalleryPhotoPlacement {
+    let scale: CGFloat
+    let offset: CGSize
+    let cornerRadius: CGFloat
+
+    init?(imageSize: CGSize, preview: CGRect?, viewport: CGRect) {
+        guard let preview, !preview.isEmpty, !viewport.isEmpty else { return nil }
+        let detail = PreviewTransition.ArtworkFrame(size: imageSize, bounds: preview, fill: false, radius: 16)
+        let full = PreviewTransition.imageRect(imageSize, in: viewport, fill: false)
+        guard !full.isEmpty, !detail.rect.isEmpty,
+              viewport.contains(CGPoint(x: detail.rect.midX, y: detail.rect.midY)) else { return nil }
+        scale = detail.rect.width / full.width
+        offset = CGSize(width: detail.rect.midX - full.midX, height: detail.rect.midY - full.midY)
+        cornerRadius = detail.radius / scale
+    }
+}
+
 private struct GalleryImmersiveView: View {
+    private enum Phase { case opening, viewing, closing }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dismiss) private var dismiss
     @Binding var selectedImageID: String
+    @State private var phase: Phase = .opening
     @State private var dismissOffset: CGFloat = 0
     @State private var selectedZoomScale: CGFloat = 1
     @State private var selectedPhotoIsMagnifying = false
 
+    let detailFrame: CGRect?
+    let onPresented: () -> Void
+    let onDismiss: () -> Void
     let images: [GalleryImage]
     let previewImages: [String: UIImage]
     let thumbnailData: [String: Data]
@@ -1232,8 +1289,13 @@ private struct GalleryImmersiveView: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let placement = placement(in: proxy.frame(in: .global))
+            let viewing = phase == .viewing
+            let translation = galleryPhotoDragOffset(distance: dismissOffset, height: proxy.size.height)
+            let dragProgress = min(dismissOffset / max(proxy.size.height * 0.45, 1), 1)
+            let scale = reduceMotion ? 1 : 1 - dragProgress * 0.22
             ZStack {
-                Color.black.opacity(backgroundOpacity(in: proxy.size.height))
+                Color.black.opacity(viewing ? 1 - dragProgress * 0.8 : 0)
 
                 TabView(selection: $selectedImageID) {
                     ForEach(images) { image in
@@ -1245,13 +1307,17 @@ private struct GalleryImmersiveView: View {
                                 thumbnailsByPath: thumbnailData
                             ),
                             hasPreviewError: previewErrorMessages[image.id] != nil,
+                            cornerRadius: placement?.cornerRadius ?? 0,
                             zoomStateChanged: { scale, isMagnifying in
                                 if image.id == selectedImageID {
                                     selectedZoomScale = scale
                                     selectedPhotoIsMagnifying = isMagnifying
+                                    if isMagnifying { dismissOffset = 0 }
                                 }
                             }
                         )
+                        // Center each page in the same viewport used for the return animation.
+                        .ignoresSafeArea()
                         .tag(image.id)
                     }
                 }
@@ -1259,9 +1325,11 @@ private struct GalleryImmersiveView: View {
                 .scrollDisabled(
                     selectedPhotoIsMagnifying || selectedZoomScale > 1.01
                 )
+                .scaleEffect(placement?.scale ?? scale)
+                .offset(placement?.offset ?? CGSize(width: 0, height: translation))
+                .opacity(viewing || placement != nil ? 1 : 0)
             }
-            .offset(y: max(0, dismissOffset))
-            .scaleEffect(dismissScale(in: proxy.size.height))
+            .allowsHitTesting(viewing)
             .simultaneousGesture(
                 dismissGesture,
                 including: selectedPhotoIsMagnifying ? .none : .all
@@ -1269,7 +1337,12 @@ private struct GalleryImmersiveView: View {
         }
         .ignoresSafeArea()
         .statusBarHidden(true)
-        .background(Color.black)
+        .onAppear {
+            onPresented()
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.30)) {
+                phase = .viewing
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if let image = images.first(where: { $0.id == selectedImageID }),
                previewErrorMessages[image.id] != nil {
@@ -1287,12 +1360,13 @@ private struct GalleryImmersiveView: View {
                 }
                 .padding()
                 .background(.black.opacity(0.8))
+                .opacity(phase == .viewing ? 1 : 0)
                 .accessibilityIdentifier("gallery-immersive-preview-error")
             }
         }
         .accessibilityIdentifier("gallery-immersive-view")
         .accessibilityAction(.escape) {
-            dismiss()
+            close()
         }
         .onChange(of: selectedImageID) { _, _ in
             selectedZoomScale = 1
@@ -1301,14 +1375,31 @@ private struct GalleryImmersiveView: View {
         }
     }
 
+    private func placement(in viewport: CGRect) -> GalleryPhotoPlacement? {
+        guard !reduceMotion, phase != .viewing, selectedZoomScale <= 1.01,
+              let selected = images.first(where: { $0.id == selectedImageID }),
+              let image = galleryImmersivePreview(
+                for: selected, previewsByImageID: previewImages, thumbnailsByPath: thumbnailData
+              ) else { return nil }
+        return GalleryPhotoPlacement(imageSize: image.size, preview: detailFrame, viewport: viewport)
+    }
+
+    private func close() {
+        guard phase == .viewing else { return }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28)) {
+            phase = .closing
+        } completion: {
+            onDismiss()
+        }
+    }
+
     private var dismissGesture: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { value in
-                guard selectedZoomScale <= 1.01,
-                      value.translation.height > 0,
-                      value.translation.height > abs(value.translation.width)
+                guard selectedZoomScale <= 1.01, !selectedPhotoIsMagnifying,
+                      dismissOffset > 0 || value.translation.height > abs(value.translation.width)
                 else { return }
-                dismissOffset = value.translation.height
+                dismissOffset = max(0, value.translation.height)
             }
             .onEnded { value in
                 guard dismissOffset > 0 else { return }
@@ -1317,23 +1408,13 @@ private struct GalleryImmersiveView: View {
                     predictedEndOffset: value.predictedEndTranslation.height,
                     zoomScale: selectedZoomScale
                 ) {
-                    dismiss()
+                    close()
                 } else {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
                         dismissOffset = 0
                     }
                 }
             }
-    }
-
-    private func backgroundOpacity(in height: CGFloat) -> Double {
-        let progress = min(max(dismissOffset / max(height, 1), 0), 1)
-        return 1 - Double(progress) * 0.65
-    }
-
-    private func dismissScale(in height: CGFloat) -> CGFloat {
-        let progress = min(max(dismissOffset / max(height, 1), 0), 1)
-        return 1 - progress * 0.08
     }
 }
 
@@ -1347,6 +1428,7 @@ private struct GalleryZoomablePhoto: View {
     let imageID: String
     let image: UIImage?
     let hasPreviewError: Bool
+    let cornerRadius: CGFloat
     let zoomStateChanged: (CGFloat, Bool) -> Void
 
     var body: some View {
@@ -1367,6 +1449,7 @@ private struct GalleryZoomablePhoto: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     .scaleEffect(scale)
                     .offset(offset)
             } else if hasPreviewError {

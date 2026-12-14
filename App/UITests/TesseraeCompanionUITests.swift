@@ -1182,6 +1182,12 @@ final class TesseraeCompanionUITests: XCTestCase {
             "gallery-immersive-photo-image_family_02"
         ]
         XCTAssertTrue(secondImmersivePhoto.waitForExistence(timeout: 3))
+        let restingFrame = secondImmersivePhoto.frame
+        let start = immersive.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 60)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(immersive.exists)
+        XCTAssertTrue(secondImmersivePhoto.wait(for: \.frame, toEqual: restingFrame, timeout: 2))
         secondImmersivePhoto.pinch(withScale: 2, velocity: 1)
         XCTAssertNotEqual(secondImmersivePhoto.value as? String, "1.00×")
         XCTAssertTrue(secondImmersivePhoto.isHittable)

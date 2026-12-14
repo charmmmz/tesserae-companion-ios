@@ -35,6 +35,30 @@ final class GalleryViewTests: XCTestCase {
         XCTAssertEqual(PreviewTransition.imageRect(landscape, in: .zero, fill: true), .zero)
     }
 
+    func testFullScreenPhotoLandsOnTheVisiblePreviewInWindowCoordinates() throws {
+        let window = CGRect(x: 40, y: 20, width: 400, height: 800)
+        let preview = CGRect(x: 56, y: 150, width: 368, height: 184)
+        let image = CGSize(width: 800, height: 400)
+        let placement = try XCTUnwrap(GalleryPhotoPlacement(imageSize: image, preview: preview, viewport: window))
+        XCTAssertEqual(placement.scale, 0.92, accuracy: 0.001)
+        XCTAssertEqual(placement.offset, CGSize(width: 0, height: -178))
+        XCTAssertEqual(placement.cornerRadius * placement.scale, 16, accuracy: 0.001)
+        XCTAssertNil(GalleryPhotoPlacement(imageSize: image, preview: nil, viewport: window))
+        XCTAssertNil(GalleryPhotoPlacement(imageSize: image, preview: preview.offsetBy(dx: 400, dy: 0), viewport: window))
+        XCTAssertNil(GalleryPhotoPlacement(imageSize: .zero, preview: preview, viewport: window))
+    }
+
+    func testPortraitPhotoUsesFittedBoundsWhenReturningInLandscape() throws {
+        let placement = try XCTUnwrap(GalleryPhotoPlacement(
+            imageSize: CGSize(width: 400, height: 800),
+            preview: CGRect(x: 100, y: 50, width: 600, height: 240),
+            viewport: CGRect(x: 0, y: 0, width: 800, height: 400)
+        ))
+        XCTAssertEqual(placement.scale, 0.6, accuracy: 0.001)
+        XCTAssertEqual(placement.offset, CGSize(width: 0, height: -30))
+        XCTAssertEqual(placement.cornerRadius, 0)
+    }
+
     func testTransitionOnlyRoundsArtworkThatReachesThePanelCorners() {
         let panel = CGRect(x: 18, y: 110, width: 195, height: 260)
         let landscape = PreviewTransition.ArtworkFrame(
@@ -265,6 +289,16 @@ final class GalleryViewTests: XCTestCase {
             galleryGridColumnCount(startingAt: 8, magnification: 0.1),
             8
         )
+    }
+
+    func testFullScreenPhotoFollowsShortDragsAndResistsLeavingTheViewport() {
+        XCTAssertEqual(galleryPhotoDragOffset(distance: -10, height: 800), 0)
+        XCTAssertEqual(galleryPhotoDragOffset(distance: 60, height: 800), 60)
+        XCTAssertEqual(galleryPhotoDragOffset(distance: 120, height: 800), 120)
+        let longPull = galleryPhotoDragOffset(distance: 400, height: 800)
+        XCTAssertGreaterThan(longPull, 120)
+        XCTAssertLessThan(longPull, 240)
+        XCTAssertLessThan(galleryPhotoDragOffset(distance: 400, height: 360), 180)
     }
 
     func testImmersiveDismissRequiresDownwardThresholdAtRestingZoom() {
