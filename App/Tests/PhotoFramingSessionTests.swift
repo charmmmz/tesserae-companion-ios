@@ -10,6 +10,35 @@ final class PhotoFramingSessionTests: XCTestCase {
     private let landscape = PanelAspectRatio(width: 4, height: 3)
     private let data = Data([1, 2, 3])
 
+    func testPreparedAnalysisWaitsForTheComposersActualTarget() async throws {
+        let analyzer = ControlledPhotoAnalyzer()
+        let session = PhotoFramingSession(analyzer: analyzer)
+        let preload = Task { await session.prepareForPresentation(data: data, budget: .seconds(2)) }
+        try await waitForRequest(analyzer, count: 1)
+        await analyzer.complete(0, with: .success(edgeAnalysis))
+        await preload.value
+        XCTAssertNil(session.feedback)
+        XCTAssertTrue(session.framings.isEmpty)
+        session.requestAutomatically(data: data, aspect: portrait, maximumZoom: 4)
+        XCTAssertEqual(session.feedback, .applied)
+        XCTAssertGreaterThan(session.framing(for: portrait).focusX, 0.5)
+        let count = await analyzer.count
+        XCTAssertEqual(count, 1)
+    }
+
+    func testComposerReusesSlowAnalysisAfterPresentationBudgetExpires() async throws {
+        let analyzer = ControlledPhotoAnalyzer()
+        let session = PhotoFramingSession(analyzer: analyzer)
+        await session.prepareForPresentation(data: data, budget: .zero)
+        try await waitForRequest(analyzer, count: 1)
+        session.requestAutomatically(data: data, aspect: portrait, maximumZoom: 4)
+        XCTAssertTrue(session.isAnalyzing)
+        await analyzer.complete(0, with: .success(edgeAnalysis))
+        try await eventually { session.feedback == .applied }
+        let count = await analyzer.count
+        XCTAssertEqual(count, 1)
+    }
+
     func testAppliesSuggestionOnlyToRequestedAspectAndReusesAnalysis() async throws {
         let analyzer = ControlledPhotoAnalyzer()
         let session = PhotoFramingSession(analyzer: analyzer)

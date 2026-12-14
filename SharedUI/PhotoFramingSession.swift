@@ -128,6 +128,38 @@ final class PhotoFramingSession {
         isFrozen = false
     }
 
+    // Library can prepare subject detection before presenting Send. Don't select
+    // a crop until the composer has resolved its actual display and fit mode.
+    func prepareForPresentation(data: Data, budget: Duration = .milliseconds(220)) async {
+        guard analysis == nil, analysisTask == nil, !isFrozen else { return }
+        let work = startAnalysis(data: data)
+        let original = imageID
+        let (results, signal) = AsyncStream<PhotoSubjectAnalysis>.makeStream()
+        let deadline = Task {
+            try await Task.sleep(for: budget)
+            signal.finish()
+        }
+        Task {
+            defer { signal.finish() }
+            if let result = try? await work.value { signal.yield(result) }
+        }
+        // A slow detector keeps running. The normal request reuses that task.
+        defer { deadline.cancel() }
+        var iterator = results.makeAsyncIterator()
+        if let result = await iterator.next(), imageID == original, !Task.isCancelled {
+            analysis = result
+            analysisTask = nil
+        }
+    }
+
+    private func startAnalysis(data: Data) -> Task<PhotoSubjectAnalysis, Error> {
+        let analyzer = analyzer
+        analysisID = UUID()
+        let task = Task { try await analyzer.analyze(data) }
+        analysisTask = task
+        return task
+    }
+
     func request(data: Data, aspect: PanelAspectRatio, maximumZoom: Double) {
         guard !isFrozen, !isAnalyzing, maximumZoom.isFinite, maximumZoom >= 1 else { return }
         automaticAspects.insert(aspect)
@@ -140,12 +172,7 @@ final class PhotoFramingSession {
             return
         }
         isAnalyzing = true
-        if analysisTask == nil {
-            let analyzer = analyzer
-            analysisID = UUID()
-            analysisTask = Task { try await analyzer.analyze(data) }
-        }
-        guard let work = analysisTask else { return }
+        let work = analysisTask ?? startAnalysis(data: data)
         let workID = analysisID
         applicationTask = Task { [weak self] in
             do {

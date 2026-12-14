@@ -957,6 +957,11 @@ private struct GalleryImageView: View {
                 await loadPreview(selectedImage)
             }
         }
+        .task(id: sendingImageID) {
+            guard let id = sendingImageID, let image = selectedImage, image.id == id else { return }
+            await prepareForSend(image)
+        }
+        .onChange(of: selectedImageID) { sendingImageID = nil }
         .sheet(item: $sendDraft) { draft in
             SendComposerSheet(initialImage: draft) { sendDraft = nil }
         }
@@ -1006,7 +1011,7 @@ private struct GalleryImageView: View {
                 Task { await loadPreview(indexedImage.image, force: true) }
             },
             send: {
-                Task { await prepareForSend(indexedImage.image) }
+                sendingImageID = indexedImage.id
             }
         )
         .tag(indexedImage.id)
@@ -1063,10 +1068,8 @@ private struct GalleryImageView: View {
     }
 
     private func prepareForSend(_ image: GalleryImage) async {
-        guard sendingImageID == nil else { return }
         let connectionRevision = model.connectionRevision
-        sendingImageID = image.id
-        defer { sendingImageID = nil }
+        defer { if sendingImageID == image.id { sendingImageID = nil } }
         do {
             let data: Data
             if let loadedPreview = previewCache[image.id] {
@@ -1083,10 +1086,25 @@ private struct GalleryImageView: View {
                     model.capabilities?.limits.imageContentTypes ?? []
                 )
             )
-            sendDraft = SendImageDraft(
-                data: payload.data,
-                contentType: payload.contentType
-            )
+            let maxEdge = model.imagePreparationMaxEdge
+            let prepared = try await Task.detached(priority: .userInitiated) {
+                try UploadImagePreparer.prepare(
+                    data: payload.data, fallbackContentType: payload.contentType, maximumPixelSize: maxEdge
+                )
+            }.value
+            try Task.checkCancellation()
+            guard model.connectionRevision == connectionRevision else { return }
+            let framing = PhotoFramingSession()
+            if model.capabilities?.supportsImageFraming == true, !model.displays.isEmpty,
+               await model.savedSendPreferences()?.imageFitMode != .fit {
+                await framing.prepareForPresentation(data: prepared.data)
+            }
+            guard !Task.isCancelled, model.connectionRevision == connectionRevision,
+                  selectedImageID == image.id, !immersivePresented else {
+                framing.discardAnalysis()
+                return
+            }
+            sendDraft = SendImageDraft(image: prepared, framing: framing)
         } catch {
             guard !Task.isCancelled, model.connectionRevision == connectionRevision else { return }
             model.lastError = error.localizedDescription
@@ -1172,18 +1190,17 @@ private struct GalleryImagePage: View {
                     Label("Send to Displays", systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
                         .opacity(isLoadingForSend ? 0 : 1)
-                        .overlay {
-                            if isLoadingForSend {
-                                ProgressView()
-                                    .tint(.white)
-                            }
-                        }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(TesseraeTheme.accentFill)
                 .foregroundStyle(.white)
                 .controlSize(.large)
                 .disabled(isLoadingForSend)
+                .overlay {
+                    if isLoadingForSend {
+                        ProgressView().tint(TesseraeTheme.accentFill)
+                    }
+                }
                 .accessibilityIdentifier("gallery-send-image")
             }
             .frame(maxWidth: .infinity)

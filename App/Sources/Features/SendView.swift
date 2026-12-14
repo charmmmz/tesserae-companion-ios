@@ -6,8 +6,20 @@ import UniformTypeIdentifiers
 
 struct SendImageDraft: Identifiable {
     let id = UUID()
-    let data: Data
-    let contentType: String
+    let image: PreparedUploadImage
+    let framing: PhotoFramingSession
+}
+
+extension AppModel {
+    var imagePreparationMaxEdge: Int {
+        let displayMaxEdge = displays
+            .map { max($0.panel.width, $0.panel.height) }
+            .max() ?? 2_048
+        return min(
+            displayMaxEdge,
+            capabilities?.limits.imageMaxEdge ?? displayMaxEdge
+        )
+    }
 }
 
 @MainActor @Observable
@@ -154,7 +166,6 @@ struct SendView: View {
     @State private var mediaFrames = MediaFrameSession()
     @State private var appliedMediaSourceID: UUID?
     @State private var appliedMediaRevision: UUID?
-    @State private var initialImageWasPrepared = false
     @State private var isPhotoPickerPresented = false
     @State private var imageData: Data?
     @State private var previewImage: UIImage?
@@ -162,7 +173,7 @@ struct SendView: View {
     @State private var linkText = ""
     @State private var linkKind: LinkPushKind = .webpage
     @State private var fitMode: ImageFitMode = .fill
-    @State private var framingSession = PhotoFramingSession()
+    @State private var framingSession: PhotoFramingSession
     @State private var imageLoadRevision = UUID()
     @State private var isPreparingImage = false
     private let submission: SendSubmissionSession
@@ -172,7 +183,6 @@ struct SendView: View {
     @State private var hapticEvent = TesseraeHapticEvent()
     @FocusState private var linkFieldIsFocused: Bool
     private let prioritizesFramingGesture: Bool
-    private let initialImage: SendImageDraft?
 
     init(
         initialImage: SendImageDraft? = nil,
@@ -181,7 +191,12 @@ struct SendView: View {
     ) {
         self.submission = submission
         self.prioritizesFramingGesture = prioritizesFramingGesture
-        self.initialImage = initialImage
+        _framingSession = State(initialValue: initialImage?.framing ?? PhotoFramingSession())
+        if let initialImage {
+            _imageData = State(initialValue: initialImage.image.data)
+            _imageContentType = State(initialValue: initialImage.image.contentType)
+            _previewImage = State(initialValue: UIImage(data: initialImage.image.data))
+        }
     }
 
     private var composerPage: some View {
@@ -243,11 +258,6 @@ struct SendView: View {
             }
         }
         #endif
-        .task(id: initialImage?.id) {
-            if !initialImageWasPrepared, imageData == nil, let initialImage {
-                await prepareInitialImage(initialImage)
-            }
-        }
         .onChange(of: automaticFramingContext, initial: true) { _, context in
             framingSession.updateAutomaticContext(context, data: imageData)
         }
@@ -895,7 +905,7 @@ struct SendView: View {
         isPreparingImage = true
         defer { if imageLoadRevision == revision { isPreparingImage = false } }
         do {
-            let source = try await item.load(maximumPixelSize: imagePreparationMaxEdge)
+            let source = try await item.load(maximumPixelSize: model.imagePreparationMaxEdge)
             guard imageLoadRevision == revision, !Task.isCancelled else { return }
             mediaFrames.adopt(source)
             applyMediaFrame()
@@ -921,52 +931,8 @@ struct SendView: View {
         }
     }
 
-    private func prepareInitialImage(_ draft: SendImageDraft) async {
-        let revision = beginImageLoad()
-        defer { if imageLoadRevision == revision { isPreparingImage = false } }
-        do {
-            try await finishImageLoad(data: draft.data, contentType: draft.contentType, revision: revision)
-            if imageLoadRevision == revision, !Task.isCancelled { initialImageWasPrepared = true }
-        } catch {
-            guard imageLoadRevision == revision, !Task.isCancelled else { return }
-            model.lastError = error.localizedDescription
-        }
-    }
-
-    private func beginImageLoad() -> UUID {
-        imageLoadRevision = UUID()
-        imageData = nil
-        previewImage = nil
-        isPreparingImage = true
-        resetImageFramingState()
-        return imageLoadRevision
-    }
-
-    private func finishImageLoad(data: Data, contentType: String, revision: UUID) async throws {
-        let maximumPixelSize = imagePreparationMaxEdge
-        let prepared = try await Task.detached(priority: .userInitiated) {
-            try UploadImagePreparer.prepare(
-                data: data, fallbackContentType: contentType, maximumPixelSize: maximumPixelSize
-            )
-        }.value
-        guard imageLoadRevision == revision, !Task.isCancelled else { return }
-        imageData = prepared.data
-        imageContentType = prepared.contentType
-        previewImage = UIImage(data: prepared.data)
-    }
-
     private func resetImageFramingState() {
         framingSession.replaceImage()
-    }
-
-    private var imagePreparationMaxEdge: Int {
-        let displayMaxEdge = model.displays
-            .map { max($0.panel.width, $0.panel.height) }
-            .max() ?? 2_048
-        return min(
-            displayMaxEdge,
-            model.capabilities?.limits.imageMaxEdge ?? displayMaxEdge
-        )
     }
 }
 
