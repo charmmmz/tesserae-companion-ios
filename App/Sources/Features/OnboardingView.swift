@@ -249,14 +249,29 @@ struct OnboardingView: View {
     }
 
     private var savedConnections: some View {
-        List {
+        let pending = connectionHost.pendingSwitch
+        let checkedID = pending == nil ? currentConnectionID : pending?.from
+        let busy = pending != nil || connectionHost.isSwitching || connectionHost.loginPhase == .committing
+        return List {
             ForEach(availableSavedConnections(for: connectionType)) { connection in
-                let isCurrent = connection.id == currentConnectionID
+                let switching = connection.id == pending?.to
+                let failed = connection.id == connectionHost.failedSwitchID
+                let isCurrent = !failed && connection.id == checkedID
+                let status: Text = if switching {
+                    Text("Switching…")
+                } else if failed {
+                    Text("Couldn’t switch. Tap to retry.")
+                } else {
+                    isCurrent ? Text("Current Connection") : Text("")
+                }
                 Button {
-                    if isCurrent && isChoosingServer {
-                        closeChooser()
-                    } else {
-                        Task { await connectionHost.select(connection.id) }
+                    if isCurrent {
+                        if isChoosingServer { closeChooser() }
+                        return
+                    }
+                    Task {
+                        guard connectionHost.pendingSwitch == nil else { return }
+                        await connectionHost.select(connection.id)
                     }
                 } label: {
                     let layout = dynamicTypeSize.isAccessibilitySize
@@ -274,8 +289,21 @@ struct OnboardingView: View {
                             Text(connectionAddress(connection.identity))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            if isCurrent && dynamicTypeSize.isAccessibilitySize {
-                                Label("Current Connection", systemImage: "checkmark")
+                            if switching && dynamicTypeSize.isAccessibilitySize {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.small)
+                                    status
+                                }
+                                .font(.footnote)
+                                .accessibilityHidden(true)
+                            } else if failed {
+                                Label { status } icon: { Image(systemName: "exclamationmark.circle") }
+                                    .font(.footnote)
+                                    .foregroundStyle(TesseraeTheme.danger)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityHidden(true)
+                            } else if isCurrent && dynamicTypeSize.isAccessibilitySize {
+                                Label { status } icon: { Image(systemName: "checkmark") }
                                     .font(.footnote)
                                     .foregroundStyle(TesseraeTheme.accent)
                                     .accessibilityHidden(true)
@@ -283,7 +311,10 @@ struct OnboardingView: View {
                         }
                         if !dynamicTypeSize.isAccessibilitySize {
                             Spacer(minLength: 8)
-                            if isCurrent {
+                            if switching {
+                                ProgressView().controlSize(.small)
+                                    .accessibilityHidden(true)
+                            } else if isCurrent {
                                 Image(systemName: "checkmark")
                                     .fontWeight(.semibold)
                                     .foregroundStyle(TesseraeTheme.accent)
@@ -295,8 +326,8 @@ struct OnboardingView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(connectionHost.isSwitching || connectionHost.loginPhase == .committing)
-                .accessibilityValue(isCurrent ? Text("Current Connection") : Text(""))
+                .disabled(busy)
+                .accessibilityValue(status)
                 .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 .accessibilityIdentifier("saved-connection-\(connection.id.rawValue)")
             }
@@ -309,6 +340,10 @@ struct OnboardingView: View {
         .tesseraeScreenBackground()
         .navigationTitle(savedConnectionsTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: connectionHost.failedSwitchID) { _, failedID in
+            guard let failedID, availableSavedConnections(for: connectionType).contains(where: { $0.id == failedID }) else { return }
+            AccessibilityNotification.Announcement(String(localized: "Couldn’t switch. Tap to retry.")).post()
+        }
     }
 
     private var minimumNearbyServerRowHeight: CGFloat { max(44, nearbyServerRowHeight) }

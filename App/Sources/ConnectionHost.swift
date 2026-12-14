@@ -37,6 +37,8 @@ final class ConnectionHost {
     var appleSignInAvailable: Bool { appleSignInMethod != nil }
     private var checksAppleAvailability = false
     private(set) var isSwitching = false
+    private(set) var pendingSwitch: (from: ConnectionID?, to: ConnectionID)?
+    private(set) var failedSwitchID: ConnectionID?
     private(set) var isRestoring = true
     var loginError: String?
     private(set) var unconfirmedSignOutID: UUID?
@@ -50,7 +52,12 @@ final class ConnectionHost {
     private var appleTask: Task<Void, Never>?
     private var appleAttemptID: String?
     private var attemptID: UUID?
-    private var selectionIntent = UUID()
+    private var selectionIntent = UUID() {
+        didSet {
+            pendingSwitch = nil
+            failedSwitchID = nil
+        }
+    }
     private var tail: Task<Void, Never>?
     private var didRestore = false
 
@@ -402,31 +409,51 @@ final class ConnectionHost {
         }
     }
     func select(_ id: ConnectionID) async {
-        if loginPhase != .committing, !cancelCloudSignIn() { return }
+        guard !Task.isCancelled else { return }
+        if loginPhase != .committing, !cancelCloudSignIn() {
+            loginError = nil
+            failedSwitchID = id
+            return
+        }
         loginError = nil
         let intent = UUID(); selectionIntent = intent
+        pendingSwitch = (cloud?.fence.connectionID ?? local.activeConnectionFence?.connectionID, id)
+        defer { if selectionIntent == intent { pendingSwitch = nil } }
         var localRevision: UUID?
         await serialized {
-            guard self.selectionIntent == intent, let runtime = self.runtime,
-                  let descriptor = try runtime.registry.connection(id) else { return }
+            guard self.selectionIntent == intent else { return }
             self.isSwitching = true
             defer { self.isSwitching = false }
-            try await self.stopCloudExecution()
-            try await runtime.activate(id)
-            self.cloud?.invalidate(); self.cloud = nil
-            self.local.suspendForConnectionSwitch()
-            switch descriptor.identity {
-            case .cloud:
-                let client = try await CloudReadClient(transport: runtime.cloudTransport(for: id))
-                try self.installCloudPresentation(client: client)
-            case .selfHosted:
-                localRevision = self.local.connectionRevision
+            do {
+                // A session may have closed since the chooser loaded. Keep the old presentation in that case.
+                guard let runtime = self.runtime, let descriptor = try runtime.registry.connection(id),
+                      try await runtime.sessions.hasOpenSession(for: id) else { throw ConnectionError.signedOut }
+                guard self.selectionIntent == intent, !Task.isCancelled else { return }
+                try await self.stopCloudExecution()
+                try await runtime.activate(id)
+                self.cloud?.invalidate(); self.cloud = nil
+                self.local.suspendForConnectionSwitch()
+                switch descriptor.identity {
+                case .cloud:
+                    let client = try await CloudReadClient(transport: runtime.cloudTransport(for: id))
+                    try self.installCloudPresentation(client: client)
+                case .selfHosted:
+                    localRevision = self.local.connectionRevision
+                }
+            } catch {
+                guard self.selectionIntent == intent, !Task.isCancelled, !(error is CancellationError) else { return }
+                self.failedSwitchID = id
             }
         }
+        guard selectionIntent == intent, failedSwitchID == nil else { return }
         if let localRevision {
             await local.restoreSelectedLocalConnection(ifRevision: localRevision)
+            if selectionIntent == intent, !Task.isCancelled, local.activeConnectionFence?.connectionID != id {
+                failedSwitchID = id
+            }
+        } else if cloud?.fence.connectionID == id {
+            await cloud?.refresh()
         }
-        await cloud?.refresh()
     }
     func connectDemo() async {
         if loginPhase != .committing, !cancelCloudSignIn() { return }

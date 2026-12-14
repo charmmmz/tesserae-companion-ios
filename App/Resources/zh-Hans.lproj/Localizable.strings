@@ -1075,6 +1075,8 @@
 "Pages" = "页面";
 "Page" = "页面";
 "Saved Servers" = "已保存的服务器";
+"Switching…" = "正在切换…";
+"Couldn’t switch. Tap to retry." = "切换失败，轻点重试。";
 "Saved Workspaces" = "已保存的工作区";
 "Choose Connection" = "选择连接";
 "Sign In to Cloud" = "登录云端";

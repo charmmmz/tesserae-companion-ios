@@ -220,7 +220,8 @@ final class CloudConnectionTests: XCTestCase {
             sendPreferences: InMemoryCompanionSendPreferencesStore(), shareQueue: InMemoryShareQueueStore(),
             linkShareQueue: InMemoryLinkShareQueueStore(), activityThumbnails: InMemoryActivityThumbnailStore(),
             discovery: StaticDiscoveryService(results: []))
-        let host = ConnectionHost(local: local, runtime: runtime, vault: vault(), issuer: cloudIssuer)
+        let host = ConnectionHost(local: local, runtime: runtime, vault: vault(), issuer: cloudIssuer,
+                                  submissionDirectory: directory.appending(path: "submissions"))
         let instance = TesseraeInstance(id: "local", name: "Home",
             baseURL: URL(string: "https://local.example.invalid:8443")!, serverVersion: "1.0",
             timezone: "UTC", webURL: "https://local.example.invalid:8443")
@@ -232,6 +233,51 @@ final class CloudConnectionTests: XCTestCase {
         let cloud = try await runtime.installCloud(issuer: cloudIssuer, response: tokens)
         return .init(host: host, runtime: runtime, http: http, local: instance,
                      cloud: cloud.connectionID, issuer: cloudIssuer)
+    }
+
+    func testSavedConnectionFeedbackTracksOnlyTheRequestedConnection() async throws {
+        let fixture = try await devicePairingFixture()
+        let host = fixture.host
+        let missing = ConnectionID(rawValue: "missing")
+        await host.select(missing)
+        XCTAssertEqual(host.failedSwitchID, missing)
+        XCTAssertNil(host.loginError)
+        XCTAssertNil(host.pendingSwitch)
+        XCTAssertEqual(try fixture.runtime.registry.selectedID(), fixture.local.connectionIdentity.id)
+
+        await fixture.http.block("/api/t/bootstrap")
+        let selection = Task { await host.select(fixture.cloud) }
+        try await waitForRequest(fixture.http, path: "/api/t/bootstrap")
+        XCTAssertEqual(host.pendingSwitch?.to, fixture.cloud)
+        XCTAssertNil(host.failedSwitchID)
+        await fixture.http.release("/api/t/bootstrap")
+        await selection.value
+        XCTAssertNil(host.pendingSwitch)
+        XCTAssertEqual(host.cloud?.fence.connectionID, fixture.cloud)
+
+        let cancelled = Task { await host.select(missing) }
+        cancelled.cancel()
+        await cancelled.value
+        XCTAssertNil(host.pendingSwitch)
+        XCTAssertNil(host.failedSwitchID)
+        XCTAssertEqual(try fixture.runtime.registry.selectedID(), fixture.cloud)
+    }
+
+    func testSavedSessionClosedAfterListingKeepsCurrentWorkspaceUsable() async throws {
+        let fixture = try await devicePairingFixture()
+        await fixture.host.select(fixture.cloud)
+        let id = fixture.local.connectionIdentity.id
+        let localFence = try await fixture.runtime.sessions.fence(for: id)
+        try await fixture.runtime.closeConnection(XCTUnwrap(localFence))
+
+        await fixture.host.select(id)
+
+        XCTAssertEqual(fixture.host.failedSwitchID, id)
+        XCTAssertNil(fixture.host.loginError)
+        XCTAssertNil(fixture.host.pendingSwitch)
+        XCTAssertEqual(fixture.host.cloud?.fence.connectionID, fixture.cloud)
+        XCTAssertEqual(try fixture.runtime.registry.selectedID(), fixture.cloud)
+        XCTAssertTrue(fixture.host.canUseCloudSubmissions)
     }
 
     func testNearbyPairingCanUseSavedSelfHostedServerWhileCloudStaysSelected() async throws {
