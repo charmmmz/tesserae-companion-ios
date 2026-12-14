@@ -129,7 +129,8 @@ struct DisplaysView: View {
             }
         }
         .overlay {
-            if model.displays.isEmpty && model.isRefreshing {
+            if model.displays.isEmpty &&
+                (model.isRefreshing || model.isRestoringConnection || model.activeOperationIDs.contains("pair")) {
                 ProgressView("Loading displays…")
             } else if model.displays.isEmpty {
                 ContentUnavailableView {

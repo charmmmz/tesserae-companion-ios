@@ -26,6 +26,21 @@ private struct BluetoothModeSyncContext: Hashable {
     let enabled: Bool
 }
 
+// Key the entrance to the workspace so the previous account disappears immediately.
+private struct WorkspaceEntrance: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared || reduceMotion ? 1 : 0)
+            .tesseraeScreenBackground()
+            .onAppear {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { appeared = true }
+            }
+    }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(ConnectionHost.self) private var connectionHost
@@ -74,7 +89,10 @@ struct RootView: View {
     var body: some View {
         Group {
             if let cloud = connectionHost.cloud {
-                CloudRootView(model: cloud).id(cloud.fence)
+                CloudRootView(model: cloud)
+                    .modifier(WorkspaceEntrance())
+                    .id(cloud.fence)
+                    .transition(.identity)
             } else if (connectionHost.isRestoring || model.isRestoringConnection) && model.activeInstance == nil {
                 VStack(spacing: 12) {
                     ProgressView()
@@ -94,11 +112,12 @@ struct RootView: View {
                         connectionRecovery
                     }
                     MainTabView()
+                        .modifier(WorkspaceEntrance())
                         .id(model.connectionRevision)
+                        .transition(.identity)
                 }
             }
         }
-        .animation(.snappy, value: model.activeStorageID)
         .environment(presentation)
         .onChange(of: model.activeStorageID, initial: true) { _, id in
             if let instance = model.activeInstance, let legacy = model.legacyBinding(for: instance), let id {
