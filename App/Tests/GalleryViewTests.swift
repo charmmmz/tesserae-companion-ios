@@ -7,6 +7,80 @@ import XCTest
 
 @MainActor
 final class GalleryViewTests: XCTestCase {
+    func testTransitionUsesArtworkBoundsAndPreservesGridCropping() {
+        let landscape = CGSize(width: 800, height: 480)
+        let portraitPanel = CGRect(x: 100, y: 150, width: 200, height: 260)
+        XCTAssertEqual(PreviewTransition.imageRect(landscape, in: portraitPanel, fill: false),
+                       CGRect(x: 100, y: 220, width: 200, height: 120))
+        let square = CGRect(x: 120, y: 44, width: 120, height: 120)
+        XCTAssertEqual(PreviewTransition.imageRect(landscape, in: square, fill: true), square)
+        XCTAssertEqual(PreviewTransition.imageRect(.zero, in: square, fill: false), .zero)
+        XCTAssertEqual(PreviewTransition.imageRect(landscape, in: .zero, fill: true), .zero)
+    }
+
+    func testTransitionOnlyRoundsArtworkThatReachesThePanelCorners() {
+        let panel = CGRect(x: 18, y: 110, width: 195, height: 260)
+        let landscape = PreviewTransition.ArtworkFrame(
+            size: CGSize(width: 800, height: 480), bounds: panel, fill: false, radius: 9
+        )
+        XCTAssertEqual(landscape.radius, 0)
+        XCTAssertEqual(landscape.rect, CGRect(x: 18, y: 181.5, width: 195, height: 117))
+        let photo = PreviewTransition.ArtworkFrame(
+            size: CGSize(width: 1200, height: 1600), bounds: panel, fill: false, radius: 16
+        )
+        XCTAssertEqual(photo.radius, 16)
+        XCTAssertEqual(photo.rect, panel)
+    }
+
+    func testTransitionSkipsScrolledOrMissingEndpoints() {
+        let page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let rect = CGRect(x: 10, y: 140, width: 100, height: 180)
+        XCTAssertTrue(PreviewTransition.isVisible(rect, in: page))
+        XCTAssertFalse(PreviewTransition.isVisible(rect.offsetBy(dx: 400, dy: 0), in: page))
+        XCTAssertFalse(PreviewTransition.isVisible(rect.offsetBy(dx: 0, dy: -300), in: page))
+        XCTAssertFalse(PreviewTransition.isVisible(.zero, in: page))
+    }
+
+    func testDisplayTransitionsRequireAnImageInACompactWindow() throws {
+        let data = try preview().data
+        XCTAssertEqual(DisplaySelection(id: "desk", sizeClass: .compact, preview: data).previewSourceID, "desk")
+        XCTAssertNil(DisplaySelection(id: "desk", sizeClass: .regular, preview: data).previewSourceID)
+        XCTAssertNil(DisplaySelection(id: "desk", sizeClass: .compact, preview: nil).previewSourceID)
+        XCTAssertNil(DisplaySelection(id: "desk", sizeClass: .compact, preview: Data()).previewSourceID)
+    }
+
+    func testPhotoTransitionFollowsTheVisiblePageWithoutChangingTheRoute() throws {
+        let first = image(id: "first", width: 640, height: 480)
+        let second = image(id: "second", width: 640, height: 480)
+        let offscreen = image(id: "offscreen", width: 640, height: 480)
+        let ready = PreviewImageState(data: try preview().data, eTag: nil, phase: .ready)
+        let route = GalleryPhotoRoute(
+            opening: first,
+            visibleThumbnails: [second.id: second.thumbnailURL],
+            thumbnailStates: [
+                first.thumbnailURL: ready,
+                second.thumbnailURL: ready,
+                offscreen.thumbnailURL: ready,
+            ]
+        )
+
+        XCTAssertEqual(route.sourceID(for: first), first.id)
+        XCTAssertEqual(route.sourceID(for: second), second.id)
+        XCTAssertNil(route.sourceID(for: offscreen))
+        XCTAssertNil(route.sourceID(for: nil))
+        XCTAssertEqual(route.initialImageID, first.id)
+    }
+
+    func testPhotoTransitionSkipsMissingThumbnails() {
+        let photo = image(id: "loading", width: 640, height: 480)
+        let route = GalleryPhotoRoute(
+            opening: photo,
+            visibleThumbnails: [photo.id: photo.thumbnailURL],
+            thumbnailStates: [photo.thumbnailURL: .idle]
+        )
+        XCTAssertNil(route.sourceID(for: photo))
+    }
+
     func testImmersivePreviewUsesThumbnailPathWhenOriginalIsUnavailable() throws {
         let original = image(id: "photo-1", width: 50, height: 30)
         let thumbnail = try preview()

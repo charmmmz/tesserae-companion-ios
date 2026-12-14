@@ -244,8 +244,12 @@ import XCTest
         XCTAssertLessThan(preview.frame.maxY, general.frame.minY)
         XCTAssertTrue(app.descendants(matching: .any)["cloud-dashboard-web"].firstMatch.exists)
         XCTAssertFalse(app.buttons["cloud-refresh-current"].exists)
-        XCTAssertTrue(app.buttons["root-send-action"].isHittable)
-        XCTAssertEqual(app.buttons.matching(identifier: "root-send-action").count, 1)
+        if app.buttons["cloud-dashboard-detail-push"].exists {
+            XCTAssertFalse(app.buttons["root-send-action"].exists)
+        } else {
+            XCTAssertTrue(app.buttons["root-send-action"].isHittable)
+            XCTAssertEqual(app.buttons.matching(identifier: "root-send-action").count, 1)
+        }
         let detail = app.descendants(matching: .any)["cloud-resource-detail"].firstMatch
         XCTAssertTrue(detail.exists)
         detail.swipeDown()
@@ -256,6 +260,7 @@ import XCTest
         if !mode.exists, cancelSearch.exists, cancelSearch.isHittable { cancelSearch.tap() }
         XCTAssertTrue(mode.waitForExistence(timeout: 5)); mode.tap()
         XCTAssertEqual(mode.label, "Use List View")
+        XCTAssertTrue(app.buttons["root-send-action"].isHittable)
         app.tabBars.buttons["Displays"].tap()
         app.buttons["cloud-device-a3_land"].tap()
         capture(app, "cloud-display-screen-preview")

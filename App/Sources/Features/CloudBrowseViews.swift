@@ -25,12 +25,15 @@ struct CloudNavigationTitle: View {
 struct CloudResourceList: View {
     let model: CloudBrowseModel
     let isDevice: Bool
+    @Binding var dashboardRoute: DashboardSettingsRoute?
+    @State private var previewTransition = PreviewTransition()
     let isActive: Bool
     let showResult: (UUID) -> Void
     let onDashboardAccepted: (UUID, CloudPresentationContext) -> Void
     @Environment(ConnectionHost.self) private var host
+    @Environment(NearbyDeviceManager.self) private var nearby
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var selectedID: String?
+    @State private var selectedDisplay: DisplaySelection?
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
     @State private var connectionsPresented = false
     @State private var pushTarget: CloudDashboardPushTarget?
@@ -54,8 +57,11 @@ struct CloudResourceList: View {
             }
         }
         .onChange(of: ids) { _, ids in
-            if let selectedID, !ids.contains(selectedID) {
-                self.selectedID = nil
+            if let dashboardRoute, !ids.contains(dashboardRoute.dashboardID) {
+                self.dashboardRoute = nil
+            }
+            if let selectedDisplay, !ids.contains(selectedDisplay.id) {
+                self.selectedDisplay = nil
                 preferredColumn = .sidebar
             }
         }
@@ -73,37 +79,42 @@ struct CloudResourceList: View {
             browseContent
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    TesseraeRootToolbar(showsGlobalActions: horizontalSizeClass == .compact || selectedID == nil) {
+                    TesseraeRootToolbar(showsGlobalActions: horizontalSizeClass == .compact || selectedDisplay == nil) {
                         EmptyView()
                     }
                 }
         } detail: {
             NavigationStack {
-                if let selectedID {
-                    CloudResourceDetail(model: model, id: selectedID, isDevice: true, isActive: isActive,
+                if let selectedDisplay {
+                    CloudResourceDetail(model: model, id: selectedDisplay.id, isDevice: true, isActive: isActive,
                         showResult: showResult, pushDashboard: nil)
-                        .id(selectedID)
+                        .id(selectedDisplay.id)
                 } else {
                     ContentUnavailableView("Select an Item", systemImage: icon)
                         .tesseraeScreenBackground()
                 }
             }
+            .previewNavigationTransition(
+                sourceID: horizontalSizeClass == .compact ? selectedDisplay?.previewSourceID : nil,
+                in: previewTransition
+            )
         }
         .navigationSplitViewStyle(.balanced)
     }
 
     private var dashboardNavigation: some View {
         DashboardBrowseNavigation(
-            query: $query, selection: $selectedID, layout: $layoutMode,
+            query: $query, selection: $dashboardRoute, layout: $layoutMode,
             isActive: isActive, isPushPresented: pushTarget != nil, showsCloudBadge: true
         ) {
             browseContent
-        } detail: { id in
+        } detail: { route in
             CloudResourceDetail(
-                model: model, id: id, isDevice: false, isActive: isActive, showResult: showResult,
+                model: model, id: route.dashboardID, isDevice: false, isActive: isActive, showResult: showResult,
                 pushDashboard: canPushDashboard ? { page in beginPush(page) } : nil
             )
-            .id(id)
+            .id(route.dashboardID)
+            .previewNavigationTransition(sourceID: route.source, in: previewTransition)
         }
     }
 
@@ -154,9 +165,9 @@ struct CloudResourceList: View {
         LazyVStack(spacing: 14) {
             ForEach(model.devices) { device in
                 Button {
-                    open(device.id)
+                    openDisplay(device)
                 } label: {
-                    CloudDisplayCard(model: model, device: device, loadsPreview: loadsPreviews)
+                    CloudDisplayCard(model: model, device: device, loadsPreview: loadsPreviews, previewTransition: previewTransition)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -197,8 +208,8 @@ struct CloudResourceList: View {
                 model: model, page: page, layout: layoutMode, context: context,
                 targets: context.scope.targetDescription(bound.map(\.name)),
                 previewPanel: previewDevice?.panel.displayProfile,
-                loadsPreview: isActive && selectedID == nil,
-                open: { open(page.id) },
+                loadsPreview: isActive && dashboardRoute == nil,
+                previewTransition: previewTransition, open: { dashboardRoute = $0 },
                 push: canPushDashboard ? { beginPush(page, scope: context.scope) } : nil
             )
         }
@@ -237,9 +248,12 @@ struct CloudResourceList: View {
         .accessibilityIdentifier("cloud-read-problem")
     }
 
-    private func open(_ id: String) {
-        selectedID = id
-        if isDevice { preferredColumn = .detail }
+    private func openDisplay(_ device: CloudDevice) {
+        guard host.cloud === model, !model.needsSignIn, !model.isRestricted else { return }
+        let local = nearby.displayRecords.presentation(for: device, connectionID: model.fence.connectionID)
+        selectedDisplay = DisplaySelection(id: device.id, sizeClass: horizontalSizeClass,
+            preview: local.preview?.data ?? model.deviceCardFrames[device.id])
+        preferredColumn = .detail
     }
 }
 
@@ -247,6 +261,7 @@ private struct CloudDisplayCard: View {
     let model: CloudBrowseModel
     let device: CloudDevice
     let loadsPreview: Bool
+    let previewTransition: PreviewTransition
     @Environment(NearbyDeviceManager.self) private var nearby
 
     var body: some View {
@@ -257,7 +272,8 @@ private struct CloudDisplayCard: View {
                 metricsIdentifier: "display-metrics-\(device.id)", fallbackIcon: panel.cardPreviewSymbol,
                 lastSeenAt: local.lastSeenAt(fallback: device.lastSeenAt))
         } preview: { canvasSize in
-            DisplayCardPreview(panel: panel, canvasSize: canvasSize) {
+            DisplayCardPreview(displayID: device.id, panel: panel, canvasSize: canvasSize, previewTransition: previewTransition,
+                               previewData: local.preview?.data ?? model.deviceCardFrames[device.id]) {
                 CloudDisplayCardPreview(model: model, id: device.id,
                     loadsPreview: loadsPreview && device.frame != nil, title: device.name,
                     symbol: panel.cardPreviewSymbol, detail: "\(panel.width) × \(panel.height)", localPreview: local.preview)
@@ -278,7 +294,8 @@ private struct CloudDashboardCard: View {
     let targets: String?
     let previewPanel: PanelProfile?
     let loadsPreview: Bool
-    let open: () -> Void
+    let previewTransition: PreviewTransition
+    let open: (DashboardSettingsRoute) -> Void
     let push: (() -> Void)?
 
     private var thumbnailRequest: CloudBrowseModel.DashboardThumbnailRequest? {
@@ -299,7 +316,7 @@ private struct CloudDashboardCard: View {
             ),
             previewState: thumbnail.map { PreviewImageState(data: $0, eTag: nil, phase: .ready) },
             previewPanel: previewPanel, placeholderSymbol: cloudDashboardSymbol(page),
-            cachesDecodedImage: false, open: open
+            cachesDecodedImage: false, previewTransition: previewTransition, previewDeviceID: nil, open: open
         ) {
             Image(systemName: cloudDashboardSymbol(page))
                 .font(.system(size: 18))
@@ -486,6 +503,16 @@ private struct CloudResourceDetail: View {
                         signal: device.rssi.map { "\($0.formatted(.number.precision(.fractionLength(0)))) dBm" })
                     DisplayDeviceDetails(deviceID: device.id, kind: device.kind,
                         panel: device.panel.displayProfile, firmwareVersion: bluetooth.firmwareVersion)
+                } else if let device, isCheckingPreview {
+                    // Reserve geometry only. A list thumbnail never becomes a verified detail frame.
+                    DisplayPreviewCard {
+                        Label(previewTitleText, systemImage: "display").font(.headline)
+                            .frame(minHeight: 40)
+                        Color.clear.aspectRatio(panelAspectRatio(device), contentMode: .fit)
+                            .frame(maxHeight: 380)
+                            .overlay { detailStatus }
+                            .previewDestination()
+                    }
                 } else {
                     detailStatus
                 }
@@ -512,16 +539,24 @@ private struct CloudResourceDetail: View {
                     }
                 }
                 dashboardDetails(page)
+            } else if isCheckingPreview {
+                Section {
+                    DashboardDetailPreview { detailStatus } action: { EmptyView() }
+                }
             } else {
                 Section { detailStatus }
             }
         }
     }
 
+    private var isCheckingPreview: Bool {
+        exists && !model.isRestricted && !model.needsSignIn && (previewState == nil || previewState == .loading)
+    }
+
     @ViewBuilder private var detailStatus: some View {
         if exists, case .rateLimited(let until) = previewState {
             rateLimitedPreview(until: until)
-        } else if exists && (previewState == nil || previewState == .loading) {
+        } else if isCheckingPreview {
             ProgressView("Loading Preview…").frame(maxWidth: .infinity, minHeight: 180)
         } else {
             ContentUnavailableView("Item Unavailable", systemImage: "rectangle.slash",
@@ -537,7 +572,7 @@ private struct CloudResourceDetail: View {
                     panelAspectRatio: panelAspectRatio(device), hasNext: true, nextRenderedAt: nil) {
                     displayPreviewHeader
                 } current: {
-                    preview
+                    preview.previewDestination()
                 } next: {
                     PreviewArtwork(state: PreviewImageState(data: stagedPreview, eTag: nil, phase: .ready),
                         placeholderSystemName: "display", placeholderLabel: String(localized: "Preview Unavailable"),
@@ -552,8 +587,9 @@ private struct CloudResourceDetail: View {
                         accessibilityIdentifier: "cloud-bluetooth-preview", cachesDecodedImage: false)
                         .aspectRatio(panelAspectRatio(device), contentMode: .fit)
                         .frame(maxHeight: 380)
+                        .previewDestination()
                 } else {
-                    preview
+                    preview.previewDestination()
                 }
             }
             refreshMessage

@@ -93,7 +93,7 @@ enum DashboardBrowseScope {
         }
     }
 
-    @ViewBuilder var icon: some View {
+    @MainActor @ViewBuilder var icon: some View {
         if case let .display(display) = self {
             PhosphorIcon(name: display.iconName, size: 18, color: TesseraeTheme.accent, fallbackSystemName: symbol)
         } else {
@@ -131,6 +131,17 @@ struct DashboardBrowseSection<Item: Identifiable>: Identifiable where Item.ID ==
     }
 }
 
+struct DashboardSettingsRoute: Hashable {
+    enum Source: Hashable {
+        case thumbnail(DashboardOccurrenceID)
+        case expanded(DashboardOccurrenceID)
+    }
+
+    let dashboardID: String
+    let previewDeviceID: String?
+    let source: Source?
+}
+
 struct DashboardBrowseRowContext {
     let occurrence: DashboardOccurrenceID
     let scope: DashboardBrowseScope
@@ -140,13 +151,13 @@ struct DashboardBrowseRowContext {
 
 struct DashboardBrowseNavigation<Content: View, Detail: View>: View {
     @Binding var query: String
-    @Binding var selection: String?
+    @Binding var selection: DashboardSettingsRoute?
     @Binding var layout: DashboardLayoutMode
     let isActive: Bool
     let isPushPresented: Bool
     var showsCloudBadge = false
     @ViewBuilder let content: () -> Content
-    @ViewBuilder let detail: (String) -> Detail
+    @ViewBuilder let detail: (DashboardSettingsRoute) -> Detail
     @FocusState private var searchFocused: Bool
 
     private var title: String {
@@ -182,6 +193,7 @@ struct DashboardBrowseNavigation<Content: View, Detail: View>: View {
 }
 
 struct DashboardBrowseGrid<Item: Identifiable, Card: View, DragIcon: View>: View where Item.ID == String {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let sections: [DashboardBrowseSection<Item>]
     let orderedIDs: [String]
     let query: String
@@ -238,12 +250,12 @@ struct DashboardBrowseGrid<Item: Identifiable, Card: View, DragIcon: View>: View
                             let context = DashboardBrowseRowContext(
                                 occurrence: occurrence, scope: section.scope, isExpanded: expanded == occurrence
                             ) {
-                                withAnimation(.smooth(duration: 0.28)) {
+                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
                                     expanded = expanded == occurrence ? nil : occurrence
                                 }
                             }
                             reorderableCard(item, context: context)
-                                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: orderedIDs)
+                                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82), value: orderedIDs)
                         }
                     }
                 } header: {
@@ -304,22 +316,22 @@ struct DashboardBrowseGrid<Item: Identifiable, Card: View, DragIcon: View>: View
         guard !isSearching else { return }
         guard targeted else {
             if dropTarget == target {
-                withAnimation(.easeOut(duration: 0.12)) { dropTarget = nil }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { dropTarget = nil }
             }
             return
         }
         guard let source = dragged, source.sectionID == target.sectionID else { return }
-        withAnimation(.easeInOut(duration: 0.15)) { dropTarget = target }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { dropTarget = target }
         guard source.dashboardID != target.dashboardID,
               let targetIndex = orderedIDs.firstIndex(of: target.dashboardID) else { return }
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
             move(source.dashboardID, targetIndex)
             hapticEvent.trigger(.rigidImpact)
         }
     }
 
     private func endDrag() {
-        withAnimation(.easeOut(duration: 0.12)) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
             dragged = nil
             dropTarget = nil
         }
@@ -346,44 +358,82 @@ struct DashboardBrowseCard<Icon: View, Push: View>: View {
     let previewPanel: PanelProfile?
     let placeholderSymbol: String
     var cachesDecodedImage = true
-    let open: () -> Void
+    let previewTransition: PreviewTransition
+    let previewDeviceID: String?
+    let open: (DashboardSettingsRoute) -> Void
+    @State private var expandedIsVisible = false
     @ViewBuilder let icon: () -> Icon
     @ViewBuilder let push: () -> Push
 
     private let canvasSize = CGSize(width: 112, height: 118)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: layout == .cards && context.isExpanded ? 14 : 0) {
+        VStack(alignment: .leading, spacing: 0) {
             if layout == .cards {
-                let image = previewState?.data.flatMap(UIImage.init(data:))
-                DashboardCardRow {
-                    identityIcon
-                } details: {
-                    DashboardBrowseCardDetails(
-                        name: name, kind: kind, targetDescription: targets, titleID: identifiers.title,
-                        openID: identifiers.openSettings, open: open, push: push
-                    )
-                } preview: {
-                    DashboardBrowsePreviewButton(
-                        name: name, identifier: identifiers.previewButton, canExpand: image != nil,
-                        isExpanded: context.isExpanded, toggle: context.togglePreview
-                    ) { thumbnail }
-                }
-                if context.isExpanded, let image {
-                    DashboardExpandedPreview(image: image, name: name, identifier: identifiers.expandedPreview)
-                        .transition(.opacity)
+                let image = cachesDecodedImage
+                    ? PreviewImageCache.shared.image(for: previewState?.data)
+                    : previewState?.data.flatMap(UIImage.init(data:))
+                let expanded = context.isExpanded && image != nil
+                let size = previewPanel?.fittedPreviewSize(maxWidth: canvasSize.width, maxHeight: canvasSize.height)
+                let thumbnail = size.map { CGSize(width: $0.width, height: $0.height) } ?? canvasSize
+                let ratio = image.map { $0.size.width / max(1, $0.size.height) }
+                DashboardPreviewLayout(canvas: canvasSize, thumbnail: thumbnail, expandedRatio: expanded ? ratio : nil) {
+                    HStack(spacing: 12) {
+                        identityIcon
+                        DashboardBrowseCardDetails(
+                            name: name, kind: kind, targetDescription: targets, titleID: identifiers.title,
+                            openID: identifiers.openSettings, open: { showDetail(hasPreview: image != nil) }, push: push
+                        )
+                        DashboardBrowsePreviewButton(
+                            name: name, identifier: identifiers.previewButton, canExpand: image != nil,
+                            isExpanded: expanded, toggle: context.togglePreview
+                        ) {
+                            Image(systemName: "chevron.up")
+                                .foregroundStyle(.secondary)
+                                .opacity(expanded ? 1 : 0)
+                                .frame(width: canvasSize.width, height: canvasSize.height)
+                        }
+                    }
+                    Button(action: context.togglePreview) {
+                        PreviewArtwork(
+                            state: previewState, placeholderSystemName: placeholderSymbol,
+                            placeholderLabel: "Dashboard preview placeholder",
+                            imageLabel: "Cached visual preview for \(name)",
+                            accessibilityIdentifier: identifiers.preview, cachesDecodedImage: cachesDecodedImage,
+                            decodedImage: image
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .allowsHitTesting(expanded)
+                    .accessibilityHidden(!expanded)
+                    .accessibilityIdentifier(expanded ? identifiers.expandedPreview : identifiers.preview)
+                    .accessibilityLabel(expanded ? Text("Expanded preview for \(name)") : Text("Preview \(name)"))
+                    .accessibilityHint("Collapse dashboard preview")
+                    .previewSource(expanded ? DashboardSettingsRoute.Source.expanded(context.occurrence)
+                                            : .thumbnail(context.occurrence), in: previewTransition, image: image)
+                    .onScrollVisibilityChange { expandedIsVisible = $0 }
                 }
             } else {
                 DashboardBrowseListRow(
                     name: name, subtitle: [kind, targets].compactMap { $0 }.joined(separator: " · "),
                     titleID: identifiers.title, openID: identifiers.openListRow
-                ) { identityIcon } open: { open() }
+                ) { identityIcon } open: { showDetail(hasPreview: false) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .tesseraeCard()
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func showDetail(hasPreview: Bool) {
+        let source: DashboardSettingsRoute.Source = context.isExpanded
+            ? .expanded(context.occurrence) : .thumbnail(context.occurrence)
+        open(DashboardSettingsRoute(
+            dashboardID: context.occurrence.dashboardID,
+            previewDeviceID: previewDeviceID,
+            source: hasPreview && (!context.isExpanded || expandedIsVisible) ? source : nil
+        ))
     }
 
     private var identityIcon: some View {
@@ -393,20 +443,4 @@ struct DashboardBrowseCard<Icon: View, Push: View>: View {
             .accessibilityHidden(true)
     }
 
-    private var thumbnail: some View {
-        let size = previewPanel?.fittedPreviewSize(maxWidth: canvasSize.width, maxHeight: canvasSize.height)
-        return ZStack {
-            Color.clear
-            PreviewArtwork(
-                state: previewState, placeholderSystemName: placeholderSymbol,
-                placeholderLabel: "Dashboard preview placeholder",
-                imageLabel: "Cached visual preview for \(name)",
-                accessibilityIdentifier: identifiers.preview,
-                cachesDecodedImage: cachesDecodedImage
-            )
-            .frame(width: size.map { CGFloat($0.width) } ?? canvasSize.width,
-                   height: size.map { CGFloat($0.height) } ?? canvasSize.height)
-        }
-        .frame(width: canvasSize.width, height: canvasSize.height)
-    }
 }

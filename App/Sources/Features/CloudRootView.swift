@@ -9,6 +9,7 @@ struct CloudRootView: View {
     @Environment(ConnectionHost.self) private var host
     @Environment(TesseraeMessageCenter.self) private var messageCenter
     @State private var tab: Tab = .displays
+    @State private var dashboardRoute: DashboardSettingsRoute?
     @State private var activityResultToReveal: UUID?
     @State private var feedbackScope = UUID()
     @State private var feedbackTasks: [UUID: Task<Void, Never>] = [:]
@@ -20,12 +21,12 @@ struct CloudRootView: View {
     var body: some View {
         @Bindable var presentation = presentation
         TabView(selection: $tab) {
-            CloudResourceList(model: model, isDevice: true, isActive: tab == .displays && presentation.sheet == nil,
+            CloudResourceList(model: model, isDevice: true, dashboardRoute: .constant(nil), isActive: tab == .displays && presentation.sheet == nil,
                 showResult: showActivity, onDashboardAccepted: sendAccepted)
                 .tesseraeTabSendViewport(isSelected: tab == .displays)
                 .tabItem { Label("Displays", systemImage: "display").accessibilityIdentifier("cloud-displays-tab") }
                 .tag(Tab.displays)
-            CloudResourceList(model: model, isDevice: false, isActive: tab == .dashboards && presentation.sheet == nil,
+            CloudResourceList(model: model, isDevice: false, dashboardRoute: $dashboardRoute, isActive: tab == .dashboards && presentation.sheet == nil,
                 showResult: showActivity, onDashboardAccepted: sendAccepted)
                 .tesseraeTabSendViewport(isSelected: tab == .dashboards)
                 .tabItem { Label("Dashboards", systemImage: "rectangle.grid.2x2").accessibilityIdentifier("cloud-pages-tab") }
@@ -35,7 +36,7 @@ struct CloudRootView: View {
                 .tabItem { Label("Activity", systemImage: "clock.arrow.circlepath").accessibilityIdentifier("cloud-activity-tab") }
                 .tag(Tab.activity)
         }
-        .tesseraeTabSendChrome(isEnabled: canSend)
+        .tesseraeTabSendChrome(isEnabled: canSend && !showingDashboardPush)
         .sheet(item: $presentation.sheet) { sheet in
             switch sheet {
             case .settings:
@@ -72,6 +73,11 @@ struct CloudRootView: View {
                     .navigationTitle("Activity")
             }
         }
+    }
+
+    private var showingDashboardPush: Bool {
+        tab == .dashboards && dashboardRoute != nil
+            && model.snapshot?.account.auth.scopes.contains(CloudTokenResponse.dashboardPushScope) == true
     }
 
     private var canSend: Bool {

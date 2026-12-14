@@ -86,6 +86,10 @@
 "Long press and drag to reorder." = "长按并拖动以调整顺序。";
 "Dashboard preview placeholder" = "仪表盘预览占位";
 "Preview %@" = "预览%@";
+"Expanded preview for %@" = "%@ 的大图预览";
+"Expand dashboard preview" = "展开仪表盘预览";
+"Collapse dashboard preview" = "收起仪表盘预览";
+"Dashboard preview unavailable" = "仪表盘预览不可用";
 "Opens a full-size preview." = "打开大图预览。";
 "Full-size preview for %@" = "%@的大图预览";
 "Pinch to zoom, or double-tap to zoom in and out." = "双指缩放，或双击放大和还原。";
@@ -822,6 +826,7 @@
 "Not configured" = "尚未配置";
 
 "Dashboard preview" = "仪表盘预览";
+"Preview · %@" = "预览 · %@";
 
 "Remove unavailable display" = "移除不可用的显示屏";
 

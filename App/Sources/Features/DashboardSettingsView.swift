@@ -17,6 +17,7 @@ struct DashboardDetailPreview<Artwork: View, Action: View>: View {
 
   var body: some View {
     artwork()
+      .previewDestination()
       .frame(maxWidth: .infinity)
       .frame(height: 260)
       .overlay(alignment: .topTrailing, content: action)
@@ -49,10 +50,19 @@ struct DashboardSettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-  let dashboardID: String
+  let route: DashboardSettingsRoute
+  let previewTransition: PreviewTransition
+
+  private struct PreviewRequest: Equatable {
+    let generation: Int
+    let deviceID: String?
+  }
+
+  private var dashboardID: String { route.dashboardID }
   @ScaledMetric(relativeTo: .body) private var numberFieldWidth: CGFloat = 90
   @State private var draft: DashboardSettingsDraft?
   @State private var isLoading = false
+  @State private var showsLoadingIndicator = false
   @State private var isSaving = false
   @State private var error: String?
   @State private var fieldErrors: [String: String] = [:]
@@ -70,17 +80,36 @@ struct DashboardSettingsView: View {
   private var canEdit: Bool {
     draft?.original.canEdit == true && !isSaving && !isLoading && !writeDenied
   }
-  private var previewDeviceID: String? { dashboard?.deviceIDs.first }
+  private var previewDisplay: DisplaySummary? {
+    guard let dashboard else { return nil }
+    if let id = route.previewDeviceID, dashboard.deviceIDs.contains(id),
+       let source = model.displays.first(where: { $0.id == id }) {
+      return source
+    }
+    return dashboard.deviceIDs.lazy.compactMap { id in
+      model.displays.first { $0.id == id }
+    }.first
+  }
+  private var previewDeviceID: String? { previewDisplay?.id ?? dashboard?.deviceIDs.first }
   private var webURL: URL? {
     guard let base = model.activeInstance?.baseURL else { return nil }
     return dashboardWebURL(draft?.original.webURL ?? dashboard?.webURL, relativeTo: base)
   }
 
   var body: some View {
+    let request = PreviewRequest(generation: model.previewGeneration, deviceID: previewDeviceID)
     DashboardDetailForm {
       overview
       if isLoading && draft == nil {
-        ProgressView().frame(maxWidth: .infinity)
+        // Keep the preview stationary and avoid flashing a spinner on a fast response.
+        Color.clear
+          .frame(height: 100)
+          .listRowBackground(Color.clear)
+          .overlay { if showsLoadingIndicator { ProgressView() } }
+          .task {
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            showsLoadingIndicator = true
+          }
       }
       if let error {
         Section {
@@ -117,6 +146,7 @@ struct DashboardSettingsView: View {
         }
       }
     }
+    .previewNavigationTransition(sourceID: route.source, in: previewTransition)
     .scrollDismissesKeyboard(.interactively)
     .navigationTitle(dashboard?.name ?? String(localized: "Dashboard Settings"))
     .navigationBarTitleDisplayMode(.inline)
@@ -171,12 +201,12 @@ struct DashboardSettingsView: View {
     .sheet(item: $pushTarget) { target in
       DashboardPreviewActionSheet(
         dashboardID: target.id, dashboardName: target.name,
-        previewDeviceID: target.deviceIDs.first, displays: model.sortedDisplays,
+        previewDeviceID: previewDeviceID, displays: model.sortedDisplays,
         initialDeviceIDs: Set(target.deviceIDs), showsDisplayPicker: true, action: .push(target))
     }
     .task { if draft == nil { await load() } }
-    .task(id: model.previewGeneration) {
-      await model.loadDashboardPreview(id: dashboardID, deviceID: previewDeviceID)
+    .task(id: request) {
+      await model.loadDashboardPreview(id: dashboardID, deviceID: request.deviceID)
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active && !dirty && !isSaving { Task { await load() } }
@@ -189,16 +219,31 @@ struct DashboardSettingsView: View {
   private var overview: some View {
     Section {
       if let dashboard {
+        let display = previewDisplay
         DashboardDetailPreview {
           PreviewArtwork(
             state: model.dashboardPreview(for: dashboard, deviceID: previewDeviceID),
             placeholderSystemName: "rectangle", placeholderLabel: "Dashboard preview placeholder",
             imageLabel: "Dashboard preview", accessibilityIdentifier: "dashboard-settings-preview"
           )
+          .aspectRatio(display.map { CGFloat($0.panel.width) / CGFloat(max(1, $0.panel.height)) },
+                       contentMode: .fit)
         } action: {
           DashboardDetailPushButton(identifier: "dashboard-settings-push", isDisabled: dirty || isSaving) {
             pushTarget = dashboard
           }
+        }
+        .listRowSeparator(.hidden)
+        if let display, dashboard.deviceIDs.count > 1 {
+          let caption = Text("Preview · \(display.name)")
+          Label { caption } icon: { Image(systemName: "display") }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(caption)
+            .accessibilityIdentifier("dashboard-settings-preview-display")
         }
       }
       if saved { Label("Settings saved", systemImage: "checkmark.circle").foregroundStyle(.green) }
@@ -465,7 +510,10 @@ struct DashboardSettingsView: View {
   private func load() async {
     guard model.supportsDashboardSettings, !isLoading else { return }
     isLoading = true
-    defer { isLoading = false }
+    defer {
+      isLoading = false
+      showsLoadingIndicator = false
+    }
     do {
       let settings = try await model.fetchDashboardSettings(dashboardID)
       try Task.checkCancellation()
@@ -489,7 +537,6 @@ struct DashboardSettingsView: View {
       self.draft = draft.rebased(afterSaving: result)
       saved = true
       numberText = [:]
-      await model.loadDashboardPreview(id: dashboardID, deviceID: previewDeviceID)
     } catch let validation as DashboardSettingsValidationError {
       error = validation.message
       fieldErrors = validation.fields

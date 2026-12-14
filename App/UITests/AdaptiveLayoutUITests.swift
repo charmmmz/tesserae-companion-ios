@@ -286,6 +286,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Kitchen"].waitForExistence(timeout: 5))
         let preview = app.descendants(matching: .any)["display-detail-preview-picpak-kitchen"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(preview.firstMatch.isHittable)
+        XCTAssertTrue(app.staticTexts["Current Screen"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "root-send-action").count, 1)
         XCTAssertTrue(send.isHittable)
         XCTAssertGreaterThan(send.frame.minX, app.frame.midX)

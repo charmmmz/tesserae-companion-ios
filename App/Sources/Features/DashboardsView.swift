@@ -38,7 +38,8 @@ struct DashboardsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var query = ""
-    @State private var settingsDashboardID: String?
+    @Binding var settingsRoute: DashboardSettingsRoute?
+    @State private var previewTransition = PreviewTransition()
     @State private var dashboardToPush: DashboardPushContext?
     @AppStorage("dashboardLayoutMode") private var layoutMode = DashboardLayoutMode.cards
 
@@ -71,13 +72,13 @@ struct DashboardsView: View {
 
     var body: some View {
         DashboardBrowseNavigation(
-            query: $query, selection: $settingsDashboardID, layout: $layoutMode,
+            query: $query, selection: $settingsRoute, layout: $layoutMode,
             isActive: isActive, isPushPresented: dashboardToPush != nil
         ) {
             dashboardList.tesseraeMessageCenter()
-        } detail: { id in
-            DashboardSettingsView(dashboardID: id)
-                .id("\(model.activeStorageID ?? "")|\(id)")
+        } detail: { route in
+            DashboardSettingsView(route: route, previewTransition: previewTransition)
+                .id("\(model.activeStorageID ?? "")|\(route.dashboardID)")
         }
         .sheet(item: $dashboardToPush) { _ in
             if let context = selectedContext {
@@ -167,7 +168,8 @@ struct DashboardsView: View {
             previewState: layoutMode == .cards ? model.dashboardPreview(for: dashboard, deviceID: previewDeviceID) : nil,
             previewPanel: model.displays.first { $0.id == previewDeviceID }?.panel,
             placeholderSymbol: dashboard.kind == .canvas ? "scribble.variable" : "square.grid.2x2",
-            open: { settingsDashboardID = dashboard.id }
+            previewTransition: previewTransition, previewDeviceID: previewDeviceID,
+            open: { settingsRoute = $0 }
         ) {
             PhosphorIcon(name: dashboard.canonicalIconName, size: 18, color: TesseraeTheme.accent)
         } push: {
@@ -708,7 +710,7 @@ struct DashboardActionPanel: View {
 #Preview("Dashboard Cards") {
     TesseraePreviewHost {
         NavigationStack {
-            DashboardsView(isActive: false)
+            DashboardsView(settingsRoute: .constant(nil), isActive: false)
                 .navigationTitle("Dashboards")
         }
     }
@@ -863,34 +865,33 @@ struct DashboardBrowsePreviewButton<Artwork: View>: View {
     }
 }
 
-struct DashboardExpandedPreview: View {
-    let image: UIImage
-    let name: String
-    let identifier: String
+// Place the same artwork beside the title or below it. The button in the row
+// keeps its hit area and becomes the collapse control when the image moves.
+struct DashboardPreviewLayout: Layout {
+    let canvas: CGSize
+    let thumbnail: CGSize
+    let expandedRatio: CGFloat?
+    private let spacing: CGFloat = 14
 
-    var body: some View {
-        FittedPreviewLayout(aspectRatio: image.size.width / image.size.height, maximumHeight: 420) {
-            Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
-        }
-        .frame(maxWidth: .infinity)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .accessibilityIdentifier(identifier)
-        .accessibilityLabel("Expanded preview for \(name)")
+    private func expandedHeight(_ width: CGFloat) -> CGFloat {
+        expandedRatio.map { min(width / max($0, 0.01), 420) } ?? 0
     }
-}
 
-struct DashboardCardRow<Icon: View, Details: View, Preview: View>: View {
-    @ViewBuilder let icon: Icon
-    @ViewBuilder let details: Details
-    @ViewBuilder let preview: Preview
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let row = subviews[0].sizeThatFits(.init(width: proposal.width, height: nil))
+        let width = proposal.width ?? row.width
+        return CGSize(width: width, height: row.height + (expandedRatio == nil ? 0 : spacing + expandedHeight(width)))
+    }
 
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            icon
-            details
-            preview
-        }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let row = ProposedViewSize(width: bounds.width, height: nil)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: row)
+        let height = expandedHeight(bounds.width)
+        let center = expandedRatio == nil
+            ? CGPoint(x: bounds.maxX - canvas.width / 2, y: bounds.minY + subviews[0].sizeThatFits(row).height / 2)
+            : CGPoint(x: bounds.midX, y: bounds.maxY - height / 2)
+        let size = expandedRatio == nil ? thumbnail : CGSize(width: bounds.width, height: height)
+        subviews[1].place(at: center, anchor: .center, proposal: ProposedViewSize(size))
     }
 }
 

@@ -5,7 +5,8 @@ final class DashboardSettingsUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
   private func openDashboard(
-    layout: String = "cards", chineseLargeText: Bool = false
+    layout: String = "cards", chineseLargeText: Bool = false,
+    dashboardID: String = "pantry", displayID: String = "picpak-kitchen"
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
@@ -27,19 +28,72 @@ final class DashboardSettingsUITests: XCTestCase {
     for _ in 0..<5 where !demo.isHittable { app.swipeUp() }
     demo.tap()
     app.buttons[chineseLargeText ? "仪表盘" : "Dashboards"].firstMatch.tap()
-    let target = app.buttons[
-      layout == "cards"
-        ? "dashboard-settings-pantry-display-picpak-kitchen"
-        : "dashboard-row-pantry-display-picpak-kitchen"]
+    let prefix = layout == "cards" ? "dashboard-settings" : "dashboard-row"
+    let target = app.buttons["\(prefix)-\(dashboardID)-display-\(displayID)"]
     if !target.isHittable {
-      let group = app.buttons["dashboard-section-toggle-display-picpak-kitchen"]
+      let group = app.buttons["dashboard-section-toggle-display-\(displayID)"]
       if group.exists && group.value as? String == "Collapsed" { group.tap() }
     }
     XCTAssertTrue(target.waitForExistence(timeout: 5))
     if !target.isHittable { app.swipeUp() }
+    if layout == "cards" {
+      let preview = app.buttons["dashboard-preview-button-\(dashboardID)-display-\(displayID)"]
+      XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+    }
     target.tap()
     XCTAssertTrue(app.buttons["dashboard-settings-save"].waitForExistence(timeout: 5))
     return app
+  }
+
+  func testSharedDashboardUsesTheOpeningDisplayWithoutChangingPushTargets() {
+    let app = openDashboard(dashboardID: "photo-frame", displayID: "e1004-desk")
+    let caption = app.descendants(matching: .any)["dashboard-settings-preview-display"].firstMatch
+    XCTAssertTrue(caption.waitForExistence(timeout: 3))
+    XCTAssertEqual(caption.label, "Preview · Desk")
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "Dashboard preview from Desk"
+    shot.lifetime = .keepAlways
+    add(shot)
+    app.buttons["dashboard-settings-push"].tap()
+    let resolution = app.staticTexts["dashboard-push-preview-caption-photo-frame"]
+    XCTAssertTrue(resolution.waitForExistence(timeout: 3))
+    XCTAssertTrue(resolution.label.contains("1200 × 1600"))
+    for id in ["picpak-kitchen", "e1004-desk"] {
+      XCTAssertTrue(app.descendants(matching: .any)["dashboard-push-device-\(id)"].firstMatch.exists)
+    }
+    app.buttons["Cancel"].tap()
+    navigateBack(in: app)
+    let other = app.buttons["dashboard-settings-photo-frame-display-picpak-kitchen"]
+    let group = app.buttons["dashboard-section-toggle-display-picpak-kitchen"]
+    scrollTo(group, in: app)
+    if group.value as? String == "Collapsed" { group.tap() }
+    scrollTo(other, in: app)
+    other.tap()
+    XCTAssertTrue(caption.waitForExistence(timeout: 3))
+    XCTAssertEqual(caption.label, "Preview · Kitchen")
+  }
+
+  func testExpandedPreviewSurvivesSettingsAndCollapsesInPlace() {
+    let app = openDashboard(dashboardID: "photo-frame", displayID: "e1004-desk")
+    navigateBack(in: app)
+    let suffix = "photo-frame-display-e1004-desk"
+    let toggle = app.buttons["dashboard-preview-button-\(suffix)"]
+    let title = app.buttons["dashboard-settings-\(suffix)"]
+    let expanded = app.buttons["dashboard-preview-expanded-\(suffix)"]
+    XCTAssertTrue(toggle.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    let position = title.frame
+    toggle.tap()
+    XCTAssertTrue(expanded.waitForExistence(timeout: 3))
+    XCTAssertEqual(toggle.value as? String, "Expanded")
+    title.tap()
+    XCTAssertTrue(app.buttons["dashboard-settings-save"].waitForExistence(timeout: 4))
+    navigateBack(in: app)
+    XCTAssertTrue(expanded.waitForExistence(timeout: 4))
+    XCTAssertEqual(toggle.value as? String, "Expanded")
+    expanded.tap()
+    XCTAssertTrue(expanded.waitForNonExistence(timeout: 3))
+    XCTAssertEqual(toggle.value as? String, "Collapsed")
+    XCTAssertEqual(title.frame.minY, position.minY, accuracy: 1)
   }
 
   func testHiddenDraftSurvivesSaveAndProtectsExit() {
@@ -228,6 +282,7 @@ final class DashboardSettingsUITests: XCTestCase {
 
   func testDetailSaveAndPush() {
     let app = openDashboard()
+    XCTAssertFalse(app.buttons["root-send-action"].exists)
     let preview = app.descendants(matching: .any)["dashboard-settings-preview"].firstMatch
     XCTAssertTrue(preview.waitForExistence(timeout: 3))
     XCTAssertGreaterThan(preview.frame.height, 200)
@@ -276,7 +331,6 @@ final class DashboardSettingsUITests: XCTestCase {
     scrollToTop(in: app)
     XCTAssertTrue(app.staticTexts["Settings saved"].waitForExistence(timeout: 4))
     XCTAssertFalse(app.buttons["dashboard-settings-save"].isEnabled)
-    app.swipeDown()
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "Dashboard native settings saved"
     screenshot.lifetime = .keepAlways
@@ -284,6 +338,101 @@ final class DashboardSettingsUITests: XCTestCase {
     app.buttons["dashboard-settings-push"].tap()
     XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 3))
     app.buttons["Cancel"].tap()
+    navigateBack(in: app)
+    let card = app.buttons["dashboard-settings-pantry-display-picpak-kitchen"]
+    XCTAssertTrue(card.waitForExistence(timeout: 3))
+    XCTAssertTrue(card.isHittable)
+    XCTAssertTrue(app.buttons["root-send-action"].isHittable)
+  }
+
+  func testDateSwitchDoesNotOpenSendComposer() {
+    let app = openDashboard()
+    let toggle = app.switches.matching(NSPredicate(format: "label CONTAINS[c] %@", "Show date")).firstMatch
+    XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+    let original = toggle.value as? String
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.78)).tap()
+    XCTAssertFalse(app.buttons["root-send-close"].exists)
+    XCTAssertNotEqual(toggle.value as? String, original)
+    XCTAssertTrue(app.buttons["dashboard-settings-save"].isEnabled)
+    XCTAssertFalse(app.buttons["dashboard-settings-push"].isEnabled)
+  }
+
+  func testCancelBackGestureKeepsPreviewAndNormalBackAvailable() {
+    let app = openDashboard(dashboardID: "photo-frame", displayID: "e1004-desk")
+    let preview = app.descendants(matching: .any)["dashboard-settings-preview"].firstMatch
+    let frame = preview.frame
+    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5))
+    let partial = app.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.5))
+    edge.press(forDuration: 0.08, thenDragTo: partial, withVelocity: .slow, thenHoldForDuration: 0.65)
+    XCTAssertTrue(preview.waitForExistence(timeout: 5))
+    XCTAssertEqual(preview.frame, frame)
+    XCTAssertTrue(app.buttons["dashboard-settings-save"].exists)
+    navigateBack(in: app)
+    let thumbnail = app.buttons["dashboard-preview-button-photo-frame-display-e1004-desk"]
+    XCTAssertTrue(thumbnail.wait(for: \.isHittable, toEqual: true, timeout: 4))
+  }
+
+  func testCompletedPreviewSwipeReturnsToExpandedCardAndCanReopen() {
+    let app = openDashboard(dashboardID: "photo-frame", displayID: "e1004-desk")
+    navigateBack(in: app)
+    let suffix = "photo-frame-display-e1004-desk"
+    let title = app.buttons["dashboard-settings-\(suffix)"]
+    let expanded = app.buttons["dashboard-preview-expanded-\(suffix)"]
+    app.buttons["dashboard-preview-button-\(suffix)"].tap()
+    XCTAssertTrue(expanded.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    let frame = expanded.frame
+    title.tap()
+    let save = app.buttons["dashboard-settings-save"]
+    XCTAssertTrue(save.waitForExistence(timeout: 4))
+    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.5))
+    edge.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    XCTAssertTrue(expanded.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertEqual(expanded.frame, frame)
+    title.tap()
+    XCTAssertTrue(save.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.descendants(matching: .any)["dashboard-settings-preview"].firstMatch.exists)
+  }
+
+  func testPreviewEdgeSwipePreservesTypedName() {
+    let app = openDashboard()
+    let name = app.textFields["dashboard-settings-name"]
+    name.tap()
+    name.typeText(" Draft")
+    let value = name.value as? String
+    XCTAssertTrue(value?.contains("Draft") == true)
+    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.31))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.31))
+    edge.press(forDuration: 0.05, thenDragTo: end)
+    XCTAssertTrue(name.exists)
+    XCTAssertEqual(name.value as? String, value)
+    XCTAssertTrue(app.buttons["dashboard-settings-save"].isEnabled)
+    app.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(app.alerts["Discard Changes?"].waitForExistence(timeout: 3))
+    app.alerts.buttons["Discard Changes"].tap()
+    XCTAssertTrue(app.buttons["dashboard-settings-pantry-display-picpak-kitchen"].waitForExistence(timeout: 3))
+  }
+
+  func testPreviewGestureCannotDiscardUnsavedSettings() {
+    let app = openDashboard()
+    let icon = app.buttons["dashboard-settings-icon"]
+    icon.tap()
+    let calendar = app.buttons["dashboard-icon-calendar"]
+    XCTAssertTrue(calendar.waitForExistence(timeout: 3))
+    calendar.tap()
+    let save = app.buttons["dashboard-settings-save"]
+    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 3))
+    app.swipeDown()
+    if app.alerts["Discard Changes?"].exists {
+      app.alerts.buttons["Keep Editing"].tap()
+    }
+    XCTAssertTrue(icon.exists)
+    XCTAssertEqual(icon.value as? String, "Calendar")
+    XCTAssertTrue(save.isEnabled)
+    app.buttons["Back"].firstMatch.tap()
+    XCTAssertTrue(app.alerts["Discard Changes?"].waitForExistence(timeout: 3))
+    app.alerts.buttons["Keep Editing"].tap()
+    XCTAssertTrue(save.isEnabled)
   }
 
   func testListEntryAndUnsavedBackProtection() {

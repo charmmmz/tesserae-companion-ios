@@ -66,12 +66,13 @@ struct MainTabView: View {
     @Environment(GalleryUploadCoordinator.self) private var galleryUploads
     @Environment(TesseraeMessageCenter.self) private var messageCenter
     @State private var selection: AppTab = .displays
+    @State private var dashboardRoute: DashboardSettingsRoute?
     @Environment(CompanionPresentation.self) private var presentation
 
     var body: some View {
         @Bindable var presentation = presentation
         tabs
-            .tesseraeTabSendChrome()
+            .tesseraeTabSendChrome(isEnabled: selection != .dashboards || dashboardRoute == nil)
             .sheet(item: $presentation.sheet) { sheet in
                 switch sheet {
                 case .settings:
@@ -116,7 +117,7 @@ struct MainTabView: View {
             .tabItem { Label("Displays", systemImage: "display") }
             .tag(AppTab.displays)
 
-            DashboardsView(isActive: selection == .dashboards && rootContentIsVisible)
+            DashboardsView(settingsRoute: $dashboardRoute, isActive: selection == .dashboards && rootContentIsVisible)
             .tesseraeTabSendViewport(isSelected: selection == .dashboards)
             .tabItem { Label("Dashboards", systemImage: "rectangle.grid.2x2") }
             .tag(AppTab.dashboards)

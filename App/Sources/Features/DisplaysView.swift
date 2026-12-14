@@ -9,6 +9,17 @@ private struct DisplayPreviewRefreshID: Hashable {
     let lastSeenAt: Date?
 }
 
+// Keep only the identity of the tapped card. Cloud detail must fetch its own frame.
+struct DisplaySelection {
+    let id: String
+    let previewSourceID: String?
+
+    init(id: String, sizeClass: UserInterfaceSizeClass?, preview: Data?) {
+        self.id = id
+        previewSourceID = sizeClass == .compact && preview.flatMap(UIImage.init(data:)) != nil ? id : nil
+    }
+}
+
 struct DisplaysView: View {
     @Environment(NearbyDeviceManager.self) private var nearby
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,7 +33,8 @@ struct DisplaysView: View {
     @State private var dragStartFrames: [String: CGRect] = [:]
     @State private var dragStartOrderIDs: [String] = []
     @State private var lastReorderedIndex: Int?
-    @State private var selectedDisplayID: String?
+    @State private var selection: DisplaySelection?
+    @State private var previewTransition = PreviewTransition()
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
     @State private var lineupsPresented = false
     @State private var hapticEvent = TesseraeHapticEvent()
@@ -59,7 +71,7 @@ struct DisplaysView: View {
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
         } detail: {
             NavigationStack {
-                if let display = model.displays.first(where: { $0.id == selectedDisplayID }) {
+                if let display = model.displays.first(where: { $0.id == selection?.id }) {
                     DisplayDetailView(display: display)
                         .id(display.id)
                 } else {
@@ -68,6 +80,10 @@ struct DisplaysView: View {
                 }
             }
             .lineupDestinations()
+            .previewNavigationTransition(
+                sourceID: horizontalSizeClass == .compact ? selection?.previewSourceID : nil,
+                in: previewTransition
+            )
         }
         .navigationSplitViewStyle(.balanced)
         .tesseraeScreenBackground()
@@ -174,7 +190,7 @@ struct DisplaysView: View {
         .onDisappear { cancelDisplayDrag() }
         .toolbar {
             TesseraeRootToolbar(
-                showsGlobalActions: horizontalSizeClass == .compact || selectedDisplayID == nil
+                showsGlobalActions: horizontalSizeClass == .compact || selection == nil
             ) {
                 if model.supportsLineups {
                     manageLineupsButton
@@ -206,12 +222,14 @@ struct DisplaysView: View {
     ) -> some View {
         Button {
             lineupsPresented = false
-            selectedDisplayID = display.id
+            let preview = localState(display).preview ?? model.displayPreviews[display.id]
+            selection = DisplaySelection(id: display.id, sizeClass: horizontalSizeClass, preview: preview?.data)
             preferredColumn = .detail
         } label: {
             DisplayCard(
                 display: display,
-                preview: model.displayPreviews[display.id]
+                preview: model.displayPreviews[display.id],
+                previewTransition: previewTransition
             )
             .contentShape(Rectangle())
         }
@@ -695,29 +713,36 @@ struct DisplayCardDetails: View {
 }
 
 struct DisplayCardPreview<Artwork: View>: View {
+    let displayID: String
     let panel: PanelProfile
     let canvasSize: CGSize
-    var pendingDisplayID: String?
+    let previewTransition: PreviewTransition?
+    let previewData: Data?
+    var isPending = false
     @ViewBuilder let artwork: () -> Artwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let size = panel.fittedPreviewSize(maxWidth: canvasSize.width, maxHeight: canvasSize.height)
         ZStack(alignment: .topTrailing) {
-            artwork()
-            if let pendingDisplayID {
+            if let previewTransition {
+                artwork().previewSource(displayID, in: previewTransition, data: previewData)
+            } else {
+                artwork()
+            }
+            if isPending {
                 PendingRenderGlyph()
                     .offset(x: 6, y: -6)
                     .transition(.scale(scale: 0.75).combined(with: .opacity))
                     .accessibilityElement()
                     .accessibilityLabel("Waiting for display refresh")
                     .accessibilityHint("A frame is queued. Device collection and screen appearance are not confirmed.")
-                    .accessibilityIdentifier("display-pending-indicator-\(pendingDisplayID)")
+                    .accessibilityIdentifier("display-pending-indicator-\(displayID)")
             }
         }
         .frame(width: CGFloat(size.width), height: CGFloat(size.height))
         .frame(width: canvasSize.width, height: canvasSize.height)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: pendingDisplayID)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPending)
     }
 }
 
@@ -726,6 +751,7 @@ private struct DisplayCard: View {
     @Environment(NearbyDeviceManager.self) private var nearby
     let display: DisplaySummary
     let preview: PreviewImageState?
+    var previewTransition: PreviewTransition?
 
     var body: some View {
         let local = nearby.displayRecords.presentation(for: display, serverID: model.activeStorageID)
@@ -735,7 +761,8 @@ private struct DisplayCard: View {
                 metricsIdentifier: "display-metrics-\(display.id)", fallbackIcon: display.previewSymbol,
                 canonicalIcon: display.canonicalIconName, freshness: display.freshness)
         } preview: { canvasSize in
-            DisplayCardPreview(panel: display.panel, canvasSize: canvasSize, pendingDisplayID: isWaiting ? display.id : nil) {
+            DisplayCardPreview(displayID: display.id, panel: display.panel, canvasSize: canvasSize,
+                               previewTransition: previewTransition, previewData: (local.preview ?? preview)?.data, isPending: isWaiting) {
                 PreviewArtwork(
                     state: local.preview ?? preview,
                     placeholderSystemName: display.previewSymbol,
@@ -1087,7 +1114,7 @@ struct DisplayDetailView: View {
             ) {
                 Label(currentScreenTitle, systemImage: "display").font(.headline)
             } current: {
-                currentScreenPreview
+                currentScreenPreview.previewDestination()
             } next: {
                 nextScreenPreview
             }

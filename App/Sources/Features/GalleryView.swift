@@ -274,7 +274,8 @@ private struct GalleryFolderView: View {
     @State private var pinchStartColumnCount: Int?
     @State private var suppressPhotoSelection = false
     @State private var gridGestureSequence = 0
-    @State private var selectedPhotoID: String?
+    @State private var photoTransition = PreviewTransition()
+    @State private var photoRoute: GalleryPhotoRoute?
     @State private var offlineAlbumEditorPresented = false
     @State private var offlineAlbumPermissionAlertPresented = false
     @State private var isPreparingOfflineAlbumEditor = false
@@ -325,9 +326,14 @@ private struct GalleryFolderView: View {
                         images: detail.images,
                         mode: gridMode,
                         columnCount: gridColumnCount,
-                        openPhoto: { image in
+                        photoTransition: photoTransition,
+                        openPhoto: { image, visibleThumbnails in
                             guard !suppressPhotoSelection else { return }
-                            selectedPhotoID = image.id
+                            photoRoute = GalleryPhotoRoute(
+                                opening: image,
+                                visibleThumbnails: visibleThumbnails,
+                                thumbnailStates: model.galleryThumbnailStates
+                            )
                         }
                     )
                 }
@@ -433,10 +439,11 @@ private struct GalleryFolderView: View {
             await model.refreshGalleryFolder(id: folderID, showErrors: false)
             await model.refreshOfflineAlbum(folderID: folderID, showErrors: false)
         }
-        .navigationDestination(item: $selectedPhotoID) { imageID in
+        .navigationDestination(item: $photoRoute) { route in
             GalleryImageView(
                 images: detail?.images ?? [],
-                initialImageID: imageID
+                route: route,
+                photoTransition: photoTransition
             )
         }
         .photosPicker(
@@ -557,14 +564,40 @@ private struct GalleryFolderView: View {
     }
 }
 
+// Snapshot the visible sources before the grid leaves the screen. Paging changes
+// the return target without replacing the route or moving the underlying grid.
+struct GalleryPhotoRoute: Hashable {
+    let initialImageID: String
+    private let sources: [String: String]
+
+    init(
+        opening image: GalleryImage,
+        visibleThumbnails: [String: String],
+        thumbnailStates: [String: PreviewImageState]
+    ) {
+        initialImageID = image.id
+        var visible = visibleThumbnails
+        visible[image.id] = image.thumbnailURL
+        sources = visible.filter { thumbnailStates[$0.value]?.data?.isEmpty == false }
+    }
+
+    func sourceID(for image: GalleryImage?) -> String? {
+        guard let image, sources[image.id] == image.thumbnailURL else { return nil }
+        return image.id
+    }
+}
+
 private struct GalleryPhotoGrid: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var availableWidth: CGFloat = 0
+    @State private var visibleThumbnails: [String: String] = [:]
+    @Environment(AppModel.self) private var model
 
     let images: [GalleryImage]
     let mode: GalleryGridMode
     let columnCount: Int
-    let openPhoto: (GalleryImage) -> Void
+    let photoTransition: PreviewTransition
+    let openPhoto: (GalleryImage, [String: String]) -> Void
 
     private let spacing: CGFloat = 2
 
@@ -574,10 +607,11 @@ private struct GalleryPhotoGrid: View {
             case .square:
                 LazyVGrid(columns: squareColumns, spacing: spacing) {
                     ForEach(images) { image in
-                        GallerySquarePhotoCell(
-                            image: image,
-                            openPhoto: openPhoto
-                        )
+                        Rectangle()
+                            .fill(.clear)
+                            .aspectRatio(1, contentMode: .fit)
+                            .overlay { photoLink(image) }
+                            .clipped()
                     }
                 }
             case .aspectRatio:
@@ -586,10 +620,7 @@ private struct GalleryPhotoGrid: View {
                         ForEach(aspectRows) { row in
                             HStack(spacing: spacing) {
                                 ForEach(row.items) { item in
-                                    GalleryPhotoLink(
-                                        image: item.image,
-                                        openPhoto: openPhoto
-                                    )
+                                    photoLink(item.image)
                                         .frame(width: item.width, height: row.height)
                                 }
                             }
@@ -611,6 +642,17 @@ private struct GalleryPhotoGrid: View {
         }
     }
 
+    private func photoLink(_ image: GalleryImage) -> some View {
+        GalleryPhotoLink(image: image) {
+            openPhoto(image, visibleThumbnails)
+        }
+        .previewSource(image.id, in: photoTransition,
+                       data: model.galleryThumbnailStates[image.thumbnailURL]?.data, fill: true)
+        .onScrollVisibilityChange(threshold: 0.1) { visible in
+            visibleThumbnails[image.id] = visible ? image.thumbnailURL : nil
+        }
+    }
+
     private var squareColumns: [GridItem] {
         Array(
             repeating: GridItem(.flexible(), spacing: spacing),
@@ -628,35 +670,14 @@ private struct GalleryPhotoGrid: View {
     }
 }
 
-private struct GallerySquarePhotoCell: View {
-    let image: GalleryImage
-    let openPhoto: (GalleryImage) -> Void
-
-    var body: some View {
-        Rectangle()
-            .fill(.clear)
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                GalleryPhotoLink(
-                    image: image,
-                    openPhoto: openPhoto
-                )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .clipped()
-    }
-}
-
 private struct GalleryPhotoLink: View {
     @Environment(AppModel.self) private var model
 
     let image: GalleryImage
-    let openPhoto: (GalleryImage) -> Void
+    let openPhoto: () -> Void
 
     var body: some View {
-        Button {
-            openPhoto(image)
-        } label: {
+        Button(action: openPhoto) {
             GalleryThumbnail(
                 path: image.thumbnailURL,
                 symbol: "photo"
@@ -765,9 +786,14 @@ private struct GalleryImageView: View {
     @State private var immersivePresented = false
 
     let images: [GalleryImage]
+    let route: GalleryPhotoRoute
+    let photoTransition: PreviewTransition
 
-    init(images: [GalleryImage], initialImageID: String) {
+    init(images: [GalleryImage], route: GalleryPhotoRoute, photoTransition: PreviewTransition) {
         self.images = images
+        self.route = route
+        self.photoTransition = photoTransition
+        let initialImageID = route.initialImageID
         let initialID = images.contains { $0.id == initialImageID }
             ? initialImageID
             : images.first?.id ?? initialImageID
@@ -792,6 +818,7 @@ private struct GalleryImageView: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .accessibilityIdentifier("gallery-photo-pager")
+        .previewNavigationTransition(sourceID: route.sourceID(for: selectedImage), in: photoTransition)
         .navigationTitle("Photo")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: immersivePresented ? nil : selectedImageID) {
@@ -965,6 +992,7 @@ private struct GalleryImagePage: View {
                         thumbnailData: thumbnailData,
                         isLoading: isLoadingPreview
                     )
+                    .previewDestination(photoID: image.id, image: previewImage, cornerRadius: 16)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

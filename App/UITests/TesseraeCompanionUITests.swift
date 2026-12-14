@@ -1059,7 +1059,8 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.launchEnvironment["TESSERAE_UI_TEST_AUTO_FRAMING"] = "1"
         app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "0"
         app.launchEnvironment["TESSERAE_UI_TEST_GALLERY_GRID_MODE"] = "square"
-        app.launchEnvironment["TESSERAE_UI_TEST_GALLERY_GRID_COLUMNS"] = "3"
+        // Start above the phone's three-column minimum so a pinch can change density.
+        app.launchEnvironment["TESSERAE_UI_TEST_GALLERY_GRID_COLUMNS"] = "5"
         app.launch()
 
         XCTAssertTrue(
@@ -1232,6 +1233,7 @@ final class TesseraeCompanionUITests: XCTestCase {
             XCTWaiter.wait(for: [immersiveDismissed], timeout: 2),
             .completed
         )
+        XCTAssertTrue(app.buttons["gallery-image-preview-image_family_03"].waitForExistence(timeout: 3))
 
         let sendImage = app.buttons["gallery-send-image"]
         XCTAssertTrue(sendImage.waitForExistence(timeout: 3))
@@ -3226,6 +3228,34 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 3))
     }
 
+    func testLibraryReturnsToCurrentThumbnailAfterPaging() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "0"
+        app.launchEnvironment["TESSERAE_UI_TEST_GALLERY_GRID_MODE"] = "square"
+        app.launchEnvironment["TESSERAE_UI_TEST_GALLERY_GRID_COLUMNS"] = "3"
+        app.launch()
+        let demo = app.onboardingShortcut("onboarding-demo")
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        demo.tap()
+        app.buttons["Library"].firstMatch.tap()
+        let folder = app.buttons["gallery-folder-folder_family"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 3))
+        folder.tap()
+        let destination = app.buttons["gallery-image-image_family_03"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 3))
+        let originalFrame = destination.frame
+        app.buttons["gallery-image-image_family_02"].tap()
+        let photo = app.buttons["gallery-image-preview-image_family_02"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 3))
+        photo.swipeLeft()
+        XCTAssertTrue(app.buttons["gallery-image-preview-image_family_03"].wait(for: \.isHittable, toEqual: true, timeout: 3))
+        app.navigationBars["Photo"].buttons.firstMatch.tap()
+        XCTAssertTrue(destination.waitForExistence(timeout: 3))
+        XCTAssertTrue(destination.isHittable)
+        XCTAssertEqual(destination.frame, originalFrame)
+    }
+
     func testLibraryPhotoSendClosesBackToPhotoDetail() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
@@ -3252,6 +3282,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         send.tap()
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(sendPhoto.isHittable)
+        app.navigationBars["Photo"].buttons.firstMatch.tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 3))
+        XCTAssertTrue(photo.isHittable)
     }
 
     func testFailedPhotoSendRetriesFromCapsuleAfterComposerCloses() {
