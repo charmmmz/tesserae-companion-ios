@@ -361,6 +361,14 @@ public actor MockTesseraeClient: TesseraeServing {
         let throughAt = generatedAt.addingTimeInterval(
             TimeInterval(min(max(hours ?? 24, 1), 168) * 3_600)
         )
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_UNSCHEDULED_DISPLAY"] == id {
+            // Keep the initial request and cached-empty refresh observable to UI tests.
+            try await Task.sleep(for: .seconds(3))
+            return DeviceUpcomingResponse(deviceID: id, generatedAt: generatedAt,
+                timezone: "Asia/Shanghai", throughAt: throughAt, events: [])
+        }
+        #endif
         let candidates = [
             DeviceUpcomingEvent(
                 id: "upcoming-\(id)-cycle",
@@ -1241,6 +1249,11 @@ public actor MockTesseraeClient: TesseraeServing {
         instance: TesseraeInstance
     ) async throws -> PreviewFetchResult {
         try await pause()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_UNSCHEDULED_DISPLAY"] == id {
+            return .image(data: Self.dashboardPreviewData, eTag: "unscheduled-display")
+        }
+        #endif
         return .notFound
     }
 

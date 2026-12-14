@@ -521,6 +521,7 @@ private struct CloudResourceDetail: View {
             .padding(16)
             .frame(maxWidth: .infinity)
         }
+        .tesseraeAvoidFloatingSend()
         .tesseraeScreenBackground()
     }
 

@@ -2187,6 +2187,47 @@ final class TesseraeCompanionUITests: XCTestCase {
         snapshot("Restored portrait display without queue \(language)")
     }
 
+    func testUnscheduledDisplaySkipsEmptyCardAndScrollsBehindSend() {
+        let app = XCUIApplication()
+        let id = "e1004-desk"
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "0"
+        app.launchEnvironment["TESSERAE_UI_TEST_UNSCHEDULED_DISPLAY"] = id
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.onboardingShortcut("onboarding-demo").tap()
+        let card = app.buttons["display-card-\(id)"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let connection = app.staticTexts["Connection & Power"]
+        let next = app.staticTexts["Next in Line"]
+        let send = app.buttons["root-send-action"]
+        let detailsID = "display-device-details-\(id)"
+        let details = app.buttons[detailsID]
+        let scroll = app.scrollViews.containing(.button, identifier: detailsID).firstMatch
+        for attempt in 0...1 {
+            card.tap()
+            XCTAssertTrue(connection.waitForExistence(timeout: 4))
+            let initialY = connection.frame.minY
+            XCTAssertFalse(next.exists)
+            XCTAssertFalse(next.waitForExistence(timeout: 3.2))
+            XCTAssertEqual(connection.frame.minY, initialY, accuracy: 1)
+            if attempt == 0 {
+                if card.isHittable {
+                    app.buttons["display-card-picpak-kitchen"].tap()
+                    XCTAssertTrue(app.navigationBars["Kitchen"].waitForExistence(timeout: 4))
+                } else {
+                    app.navigationBars["Desk"].buttons.firstMatch.tap()
+                }
+                XCTAssertTrue(card.waitForExistence(timeout: 4))
+            }
+        }
+        XCTAssertTrue(send.isHittable)
+        XCTAssertGreaterThan(scroll.frame.maxY, send.frame.midY)
+        scroll.swipeUp()
+        XCTAssertTrue(details.isHittable)
+        XCTAssertLessThanOrEqual(details.frame.maxY, send.frame.minY + 1)
+    }
+
     func testDisplayDetailsOpenInNavigation() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"

@@ -73,6 +73,18 @@ private struct TesseraeTabSendChrome: ViewModifier {
     }
 }
 
+private struct TesseraeFloatingSendClearance: ViewModifier {
+    @Environment(TesseraeTabSendPosition.self) private var position: TesseraeTabSendPosition?
+
+    func body(content: Content) -> some View {
+        // A split-view detail can consume the tab's safe-area padding. Reserve
+        // space at the end of its scroll content and keep the full viewport.
+        content.contentMargins(
+            .bottom, position == nil ? nil : TesseraeFloatingSendMetrics.reservedHeight, for: .scrollContent
+        )
+    }
+}
+
 private struct TesseraeFloatingSendAction: View {
     var body: some View {
         HStack {
@@ -117,6 +129,10 @@ private struct TesseraeFloatingSendButtonStyle: ButtonStyle {
 }
 
 extension View {
+    func tesseraeAvoidFloatingSend() -> some View {
+        modifier(TesseraeFloatingSendClearance())
+    }
+
     /// Reserve room in the tab's navigation container and report the edge above its tab bar.
     func tesseraeTabSendViewport(isSelected: Bool) -> some View {
         modifier(TesseraeTabSendViewport(isSelected: isSelected))

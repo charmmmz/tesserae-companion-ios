@@ -858,7 +858,7 @@ struct DisplayDetailView: View {
             VStack(spacing: 14) {
                 screenCarouselCard
 
-                if shouldShowNextUpdateCard {
+                if model.supportsDeviceTimeline, !local.isBluetooth {
                     nextUpdateCard
                 }
 
@@ -871,6 +871,7 @@ struct DisplayDetailView: View {
             }
             .padding(16)
         }
+        .tesseraeAvoidFloatingSend()
         .navigationTitle(currentDisplay.name)
         .tesseraeMessageCenter()
         .navigationBarTitleDisplayMode(.inline)
@@ -961,21 +962,10 @@ struct DisplayDetailView: View {
         upcomingResponse?.events.first
     }
 
-    private var shouldShowNextUpdateCard: Bool {
-        guard model.supportsDeviceTimeline, !local.isBluetooth else { return false }
-        if model.loadingDeviceTimelineIDs.contains(currentDisplay.id) {
-            return true
-        }
-        if model.deviceTimelineErrors[currentDisplay.id] != nil {
-            return true
-        }
-        return model.deviceUpcomingResponses[currentDisplay.id]?.events.isEmpty == false
-    }
-
     @ViewBuilder
     private var nextUpdateCard: some View {
-        DisplayNextInLineCard(displayID: currentDisplay.id) {
-            if let event = nextUpcomingEvent {
+        if let event = nextUpcomingEvent {
+            DisplayNextInLineCard(displayID: currentDisplay.id) {
                 DisplayNextUpdateContent(
                     name: upcomingTarget(event),
                     reason: upcomingReason(event),
@@ -989,16 +979,9 @@ struct DisplayDetailView: View {
                     Divider()
                     upcomingQueueList
                 }
-            } else if model.loadingDeviceTimelineIDs.contains(currentDisplay.id),
-                      upcomingResponse == nil
-            {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Loading scheduled updates…")
-                        .foregroundStyle(.secondary)
-                }
-                .frame(minHeight: 48)
-            } else if let error = model.deviceTimelineErrors[currentDisplay.id] {
+            }
+        } else if let error = model.deviceTimelineErrors[currentDisplay.id] {
+            DisplayNextInLineCard(displayID: currentDisplay.id) {
                 HStack(alignment: .center, spacing: 12) {
                     Text(error)
                         .font(.subheadline)
