@@ -20,6 +20,7 @@ struct NearbyPhotoSendView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(NearbyDeviceManager.self) private var nearby
     let device: NearbyTesseraeDevice
     let onPhotoReceived: (TesseraeMessage) -> Void
@@ -92,7 +93,7 @@ struct NearbyPhotoSendView: View {
         .frame(idealWidth: 960, idealHeight: 760)
         .presentationSizing(.fitted)
         .presentationDetents([preferredDetent])
-        .animation(phase == .received ? nil : .snappy, value: phase)
+        .animation(reduceMotion || phase == .received ? nil : .easeInOut(duration: 0.18), value: phase)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .interactiveDismissDisabled(busy)
@@ -144,7 +145,7 @@ struct NearbyPhotoSendView: View {
             }
             Spacer(minLength: 0)
             Button("Send") {
-                withAnimation(.snappy) { hasStarted = true }
+                hasStarted = true
             }
             .buttonStyle(.borderedProminent)
             .tint(TesseraeTheme.accentFill)
@@ -160,23 +161,34 @@ struct NearbyPhotoSendView: View {
         AdaptiveComposerLayout {
             previewCard
         } controls: {
-            if nearby.photoState == .sending {
+            let sending = nearby.photoState == .sending
+            ZStack {
+                Button { send() } label: {
+                    Label(sendTitle, systemImage: "paperplane.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(TesseraeTheme.accentFill).controlSize(.large)
+                .foregroundStyle(.white)
+                .disabled(image == nil || busy)
+                .opacity(preparing || sending ? 0 : 1)
+                .accessibilityHidden(preparing || sending)
+                .accessibilityIdentifier("ble-send-photo")
+
                 VStack(spacing: 8) {
-                    Text("Sending photo…").font(.subheadline)
-                    ProgressView(value: nearby.photoProgress)
+                    Text(sending ? String(localized: "Sending photo…") : String(localized: "Preparing…"))
+                        .font(.subheadline)
+                        .contentTransition(.opacity)
+                    ProgressView(value: sending ? nearby.photoProgress : 0)
                         .tint(TesseraeTheme.info)
                 }
                 .frame(maxWidth: .infinity)
+                .opacity(preparing || sending ? 1 : 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(!preparing && !sending)
             }
-            Button { send() } label: {
-                Label(preparing ? String(localized: "Preparing…") : sendTitle, systemImage: "paperplane.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(TesseraeTheme.accentFill).controlSize(.large)
-            .foregroundStyle(.white)
-            .disabled(image == nil || busy)
-            .accessibilityIdentifier("ble-send-photo")
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: preparing || sending)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: sending)
             if let localError { Text(localError).font(.footnote).foregroundStyle(.secondary) }
             Text(isUnifiedPhoto
                  ? String(localized: "Keep this app open and close to the display. Automatic updates stay paused in Bluetooth mode.")
