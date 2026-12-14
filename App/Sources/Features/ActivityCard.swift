@@ -1,16 +1,13 @@
 import SwiftUI
 
-struct ActivityCard<Header: View, Details: View>: View {
-    var spacing: CGFloat = 12
+struct ActivityCard<Content: View>: View {
     var hasShadow = false
-    @ViewBuilder let header: Header
-    @ViewBuilder let details: Details
+    @ViewBuilder let content: Content
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        VStack(alignment: .leading, spacing: spacing) {
-            header
-            details
+        VStack(alignment: .leading, spacing: 12) {
+            content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .tesseraeCard()
@@ -24,10 +21,7 @@ enum ActivityCardMetrics {
     static let previewSize = CGSize(width: 64, height: 64)
 }
 
-struct ActivityCardRow<Artwork: View>: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.calendar) private var calendar
-
+struct ActivitySummary {
     let title: String
     let targets: String?
     let createdAt: Date
@@ -38,10 +32,24 @@ struct ActivityCardRow<Artwork: View>: View {
     let statusIdentifier: String
     var summaryIdentifier: String? = nil
     var allowsStatusWrap = false
+}
+
+struct ActivityCardRow<Artwork: View>: View {
+    struct Truncation {
+        var title = false
+        var targets = false
+        var status = false
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.calendar) private var calendar
+
+    let summary: ActivitySummary
     let isExpanded: Bool?
+    var truncated: Binding<Truncation> = .constant(.init())
     @ViewBuilder let artwork: Artwork
 
-    private var showFullText: Bool { isExpanded == true || dynamicTypeSize.isAccessibilitySize }
+    private var showFullText: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
@@ -52,31 +60,34 @@ struct ActivityCardRow<Artwork: View>: View {
             layout {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(title).font(.headline)
-                        if let targets, !targets.isEmpty {
+                        Text(summary.title).font(.headline)
+                            .reportTruncation(to: truncated.title)
+                        if let targets = summary.targets, !targets.isEmpty {
                             separator
                             Text(targets).font(.subheadline).foregroundStyle(.secondary)
+                                .reportTruncation(to: truncated.targets)
                         }
                     }
                     .lineLimit(showFullText ? nil : 1)
 
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Label {
-                            Text(showFullText ? status : compactStatus ?? status)
+                            Text(showFullText ? summary.status : summary.compactStatus ?? summary.status)
+                                .reportTruncation(to: truncated.status)
                         } icon: {
-                            Image(systemName: symbol)
+                            Image(systemName: summary.symbol)
                         }
                         .fontWeight(.semibold)
-                        .foregroundStyle(color)
-                        .lineLimit(showFullText || allowsStatusWrap ? nil : 1)
+                        .foregroundStyle(summary.color)
+                        .lineLimit(showFullText || summary.allowsStatusWrap ? nil : 1)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(status))
+                        .accessibilityLabel(Text(summary.status))
                         .accessibilityAddTraits(.isStaticText)
-                        .accessibilityIdentifier(statusIdentifier)
+                        .accessibilityIdentifier(summary.statusIdentifier)
 
                         separator
                         Group {
-                            if let summaryIdentifier {
+                            if let summaryIdentifier = summary.summaryIdentifier {
                                 timestamp.accessibilityIdentifier(summaryIdentifier)
                             } else {
                                 timestamp
@@ -94,17 +105,13 @@ struct ActivityCardRow<Artwork: View>: View {
                 .multilineTextAlignment(.leading)
                 artwork
             }
-            Image(systemName: chevron)
+            Image(systemName: isExpanded == nil ? "chevron.right" : "chevron.down")
+                .rotationEffect(.degrees(isExpanded == true ? 180 : 0))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         }
         .contentShape(Rectangle())
-    }
-
-    private var chevron: String {
-        guard let isExpanded else { return "chevron.right" }
-        return isExpanded ? "chevron.up" : "chevron.down"
     }
 
     private var separator: some View {
@@ -113,32 +120,113 @@ struct ActivityCardRow<Artwork: View>: View {
 
     private var timestamp: Text {
         if showFullText {
-            Text(createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute())
-        } else if calendar.isDateInToday(createdAt) {
-            Text(createdAt, format: .dateTime.hour().minute())
+            Text(summary.createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute())
+        } else if calendar.isDateInToday(summary.createdAt) {
+            Text(summary.createdAt, format: .dateTime.hour().minute())
         } else {
-            Text(createdAt, format: .dateTime.month(.abbreviated).day())
+            Text(summary.createdAt, format: .dateTime.month(.abbreviated).day())
         }
     }
 }
 
-struct ActivityDisclosureButton<Label: View>: View {
-    let isExpanded: Bool
-    let expandHint: LocalizedStringKey
-    let collapseHint: LocalizedStringKey
-    let onToggle: () -> Void
-    @ViewBuilder let label: Label
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+private extension View {
+    func reportTruncation(to flag: Binding<Bool>) -> some View {
+        onPreferenceChange(Text.LayoutKey.self) { layouts in
+            let truncated = layouts.contains { $0.layout.isTruncated }
+            if flag.wrappedValue != truncated { flag.wrappedValue = truncated }
+        }
+    }
+}
+
+struct ActivityDetailMetadata: View {
+    let createdAt: Date
+    let status: String?
+    @Environment(\.calendar) private var calendar
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { onToggle() }
-        } label: {
-            label.contentShape(Rectangle())
+        if !dynamicTypeSize.isAccessibilitySize {
+            let date = Text(createdAt, format: calendar.isDateInToday(createdAt)
+                ? .dateTime.year().month(.abbreviated).day()
+                : .dateTime.year().month(.abbreviated).day().hour().minute())
+            Group {
+                if let status {
+                    Text("\(status) · \(date)")
+                } else {
+                    date
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .accessibilityLabel(date)
         }
-        .buttonStyle(.plain)
-        .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
-        .accessibilityHint(Text(isExpanded ? collapseHint : expandHint))
+    }
+}
+
+struct ActivityDisclosureCard<Artwork: View, Details: View>: View {
+    enum DetailKind {
+        case actions, preview, perDisplay
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var truncated = ActivityCardRow<Artwork>.Truncation()
+
+    let summary: ActivitySummary
+    let identifier: String
+    let isExpanded: Bool
+    let kind: DetailKind
+    let onToggle: () -> Void
+    @ViewBuilder let artwork: Artwork
+    @ViewBuilder let details: (ActivityDetailMetadata) -> Details
+
+    var body: some View {
+        ActivityCard(hasShadow: kind != .actions) {
+            Button {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { onToggle() }
+            } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    ActivityCardRow(summary: summary, isExpanded: isExpanded, truncated: $truncated) {
+                        artwork
+                    }
+                    // A preview can collapse on tap. Keep other controls outside the button.
+                    if kind == .preview { panel }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
+            .accessibilityHint(isExpanded ? Text("Collapse activity details") : Text("Expand activity details"))
+            .accessibilityIdentifier(identifier)
+
+            if kind != .preview { panel }
+        }
+    }
+
+    private var detailStatus: String? {
+        guard kind != .perDisplay else { return nil }
+        let shortened = summary.compactStatus.map { $0 != summary.status } ?? false
+        return shortened || truncated.status ? summary.status : nil
+    }
+
+    @ViewBuilder private var panel: some View {
+        if isExpanded {
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                if truncated.title { Text(summary.title).font(.subheadline.weight(.semibold)) }
+                if truncated.targets, kind != .perDisplay, let targets = summary.targets {
+                    Text(targets).font(.subheadline)
+                        .accessibilityIdentifier("\(identifier)-targets")
+                }
+                details(ActivityDetailMetadata(createdAt: summary.createdAt, status: detailStatus))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .transition(reduceMotion ? .identity : .asymmetric(
+                insertion: .opacity.animation(.easeInOut(duration: 0.13).delay(0.13)),
+                removal: .opacity.animation(.easeOut(duration: 0.065))
+            ))
+        }
     }
 }
 

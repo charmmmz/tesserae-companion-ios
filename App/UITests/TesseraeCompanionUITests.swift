@@ -1451,18 +1451,65 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertLessThan(historyStatus.frame.midX, historyPreview.frame.minX)
         XCTAssertGreaterThan(historyStatus.frame.midY, sharedPhotoTitle.frame.midY)
         let historyCard = app.buttons["history-card-history-demo-photo"]
+        let time = app.descendants(matching: .any)["history-summary-history-demo-photo"]
+        let summary = [sharedPhotoTitle, historyStatus, time, historyPreview]
+        let frames = summary.map(\.frame)
+        let shortTime = time.label
         historyCard.tap()
         XCTAssertTrue(historyResend.waitForExistence(timeout: 2))
+        XCTAssertEqual(time.label, shortTime)
+        XCTAssertEqual(summary.map(\.frame), frames)
+        XCTAssertGreaterThan(historyResend.frame.minY, historyPreview.frame.maxY)
         XCTAssertLessThan(historyResend.frame.width, 112)
         XCTAssertEqual(historyResend.label, "Resend")
         XCTAssertFalse(app.buttons["Resend to Original Displays"].exists)
+
+        let nextCard = app.buttons["history-card-history-demo-dashboard"]
+        let nextPreview = app.descendants(matching: .any)["history-preview-history-demo-dashboard"]
+        let nextFrame = nextPreview.frame
+        nextCard.tap()
+        XCTAssertTrue(app.buttons["history-resend-history-demo-dashboard"].waitForExistence(timeout: 2))
+        XCTAssertTrue(historyResend.exists)
+        XCTAssertEqual(nextPreview.frame, nextFrame)
+        XCTAssertEqual(summary.map(\.frame), frames)
+        nextPreview.tap()
+        XCTAssertTrue(app.buttons["history-resend-history-demo-dashboard"].waitForNonExistence(timeout: 2))
+        XCTAssertTrue(historyResend.exists)
         historyCard.tap()
         XCTAssertTrue(historyResend.waitForNonExistence(timeout: 2))
+        XCTAssertEqual(summary.map(\.frame), frames)
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Activity Compact Cards Dark"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    func testActivityShowsTruncatedDisplayNameBelowSummary() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_LONG_DISPLAY_NAMES"] = "1"
+        app.launch()
+        XCTAssertTrue(app.onboardingShortcut("onboarding-demo").waitForExistence(timeout: 4))
+        app.onboardingShortcut("onboarding-demo").tap()
+        app.tabBars.firstMatch.buttons["Activity"].tap()
+        let card = app.buttons["history-card-history-demo-photo"]
+        XCTAssertTrue(card.waitForExistence(timeout: 3))
+        try XCTSkipIf(card.frame.width > 500, "This fixture needs a narrow layout to truncate the name.")
+        let target = card.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Desk Planning Display'")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 2))
+        let label = target.label
+        let original = target.frame
+        let preview = app.descendants(matching: .any)["history-preview-history-demo-photo"]
+        card.tap()
+        let fullName = app.staticTexts["history-card-history-demo-photo-targets"]
+        XCTAssertTrue(fullName.waitForExistence(timeout: 2))
+        XCTAssertEqual(fullName.label, label)
+        XCTAssertEqual(target.frame, original)
+        XCTAssertGreaterThan(fullName.frame.minY, preview.frame.maxY)
+        XCTAssertGreaterThan(fullName.frame.height, target.frame.height)
+        target.tap()
+        XCTAssertTrue(fullName.waitForNonExistence(timeout: 2))
     }
 
     func testRootToolbarsKeepSettingsAndContextActionsConsistent() {

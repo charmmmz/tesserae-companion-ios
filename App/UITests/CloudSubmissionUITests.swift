@@ -476,9 +476,13 @@ import XCTest
             XCTAssertFalse(app.staticTexts[completedID].exists)
         }
         reveal(card, in: app)
+        let summarySize = summary.frame.size
+        let summaryOffset = summary.frame.minY - card.frame.minY
         card.tap()
         let target = app.descendants(matching: .any)["cloud-result-target-a3_large"]
         XCTAssertTrue(target.waitForExistence(timeout: 8))
+        XCTAssertEqual(summary.frame.size, summarySize)
+        XCTAssertEqual(summary.frame.minY - card.frame.minY, summaryOffset, accuracy: 1)
         XCTAssertEqual(card.value as? String, chinese ? "已展开" : "Expanded")
         capture(app, "A3-partial-batch-summary")
         reveal(card, in: app)

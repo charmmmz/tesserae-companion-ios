@@ -111,6 +111,16 @@ final class AlbumsAndActivityUITests: XCTestCase {
         app.tabBars.firstMatch.buttons["Activity"].tap()
         XCTAssertTrue(app.buttons["activity-filter"].waitForExistence(timeout: 3))
         attach(app, name: "Activity dark accessibility text")
+        let card = app.buttons["history-card-history-demo-photo"]
+        let time = app.descendants(matching: .any)["history-summary-history-demo-photo"]
+        XCTAssertTrue(time.waitForExistence(timeout: 3))
+        let original = time.frame
+        card.tap()
+        XCTAssertTrue(app.buttons["history-resend-history-demo-photo"].waitForExistence(timeout: 2))
+        XCTAssertEqual(time.frame, original)
+        attach(app, name: "Activity expanded accessibility text")
+        time.tap()
+        XCTAssertTrue(app.buttons["history-resend-history-demo-photo"].waitForNonExistence(timeout: 2))
         openAlbum(app)
         attach(app, name: "Album dark accessibility text")
         let target = app.buttons["offline-album-target-e1004-desk"]

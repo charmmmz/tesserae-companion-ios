@@ -25,7 +25,7 @@ struct CloudSubmissionActivity: View {
     @Environment(ConnectionHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var filter: ActivityFilter = .all
-    @State private var expandedID: UUID?
+    @State private var expandedIDs = Set<UUID>()
     @State private var reloadRevision = UUID()
     @State private var history: [CloudSubmissionBatch] = []
     @State private var pending: [CloudPendingInput] = []
@@ -77,7 +77,7 @@ struct CloudSubmissionActivity: View {
                 .accessibilityIdentifier("cloud-activity-list")
                 .task(id: revealID) {
                     guard let revealID else { return }
-                    expandedID = revealID
+                    expandedIDs.insert(revealID)
                     await Task.yield()
                     guard !Task.isCancelled, resultToReveal == revealID else { return }
                     scroll.scrollTo(revealID, anchor: .top)
@@ -157,9 +157,7 @@ struct CloudSubmissionActivity: View {
                 history = results
                 didLoadResults = true
                 historyError = nil
-                if let expandedID, !results.contains(where: { $0.id == expandedID }) {
-                    self.expandedID = nil
-                }
+                expandedIDs.formIntersection(results.lazy.map(\.id))
                 if let requestedID, resultToReveal == requestedID, !results.contains(where: { $0.id == requestedID }) {
                     historyError = CloudSubmissionError.missingResult.localizedDescription
                     resultToReveal = nil
@@ -197,12 +195,14 @@ struct CloudSubmissionActivity: View {
         } label: {
             ActivityCard {
                 ActivityCardRow(
-                    title: input.kind == .photo ? String(localized: "Photo to review") : String(localized: "Refresh to review"),
-                    targets: pendingTargetNames(input),
-                    createdAt: input.createdAt,
-                    status: String(localized: "Not Sent"),
-                    symbol: "clock", color: TesseraeTheme.warning,
-                    statusIdentifier: "cloud-pending-status-\(input.id.uuidString)",
+                    summary: ActivitySummary(
+                        title: input.kind == .photo ? String(localized: "Photo to review") : String(localized: "Refresh to review"),
+                        targets: pendingTargetNames(input),
+                        createdAt: input.createdAt,
+                        status: String(localized: "Not Sent"),
+                        symbol: "clock", color: TesseraeTheme.warning,
+                        statusIdentifier: "cloud-pending-status-\(input.id.uuidString)"
+                    ),
                     isExpanded: nil
                 ) {
                     Image(systemName: input.kind == .photo ? "photo.badge.clock" : "arrow.clockwise")
@@ -212,8 +212,6 @@ struct CloudSubmissionActivity: View {
                         .background(TesseraeTheme.surfaceInset, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityHidden(true)
                 }
-            } details: {
-                EmptyView()
             }
         }
         .buttonStyle(.plain)
@@ -231,7 +229,6 @@ struct CloudSubmissionActivity: View {
     }
 
     private func activityCard(_ batch: CloudSubmissionBatch) -> some View {
-        let isExpanded = expandedID == batch.id
         let title: String = switch batch.kind {
         case .photo: String(localized: "Shared Photo")
         case .currentPage: String(localized: "Dashboard Refresh")
@@ -242,31 +239,26 @@ struct CloudSubmissionActivity: View {
         let color = attention ? TesseraeTheme.warning : batch.isActive ? TesseraeTheme.info : TesseraeTheme.success
         let symbol = attention ? "exclamationmark.circle.fill" : batch.isActive ? "clock" : "paperplane.fill"
 
-        return ActivityCard(spacing: 14, hasShadow: true) {
-            ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand activity details",
-                                     collapseHint: "Collapse activity details", onToggle: {
-                expandedID = isExpanded ? nil : batch.id
-            }) {
-                ActivityCardRow(
-                    title: title,
-                    targets: batch.targets.map(\.name).formatted(.list(type: .and)),
-                    createdAt: batch.createdAt,
-                    status: CloudBatchStatus.summary(batch),
-                    compactStatus: ready ? String(localized: "Ready") : nil,
-                    symbol: symbol, color: color,
-                    statusIdentifier: "cloud-result-summary-\(batch.id.uuidString)",
-                    allowsStatusWrap: attention, isExpanded: isExpanded
-                ) {
-                    CloudActivityThumbnail(batch: batch, context: context)
-                }
-            }
-            .accessibilityIdentifier("cloud-result-\(batch.id.uuidString)")
-        } details: {
-            if isExpanded {
-                CloudSubmissionResultView(id: batch.id, context: context, isActive: isActive, onChanged: requestReload) {
-                    resultToReveal = $0
-                }
-                .transition(.opacity)
+        return ActivityDisclosureCard(
+            summary: ActivitySummary(
+                title: title,
+                targets: batch.targets.map(\.name).formatted(.list(type: .and)),
+                createdAt: batch.createdAt,
+                status: CloudBatchStatus.summary(batch),
+                compactStatus: ready ? String(localized: "Ready") : nil,
+                symbol: symbol, color: color,
+                statusIdentifier: "cloud-result-summary-\(batch.id.uuidString)",
+                allowsStatusWrap: attention
+            ),
+            identifier: "cloud-result-\(batch.id.uuidString)",
+            isExpanded: expandedIDs.contains(batch.id), kind: .perDisplay,
+            onToggle: { expandedIDs.formSymmetricDifference([batch.id]) }
+        ) {
+            CloudActivityThumbnail(batch: batch, context: context)
+        } details: { metadata in
+            metadata
+            CloudSubmissionResultView(historyBatch: batch, context: context, isActive: isActive, onChanged: requestReload) {
+                resultToReveal = $0
             }
         }
     }
@@ -334,7 +326,8 @@ private struct CloudActivityThumbnail: View {
 }
 
 private struct CloudSubmissionResultView: View {
-    let id: UUID
+    let historyBatch: CloudSubmissionBatch
+    private var id: UUID { historyBatch.id }
     let context: CloudPresentationContext
     let isActive: Bool
     let onChanged: () -> Void
@@ -345,7 +338,7 @@ private struct CloudSubmissionResultView: View {
     @State private var reloadRevision = UUID()
     @State private var previewTaskID: UUID?
     @State private var batch: CloudSubmissionBatch?
-    @State private var previewData: Data?
+    @State private var previewImage: UIImage?
     @State private var mediaHidden = false
     @State private var selectedIDs: Set<String> = []
     @State private var decision = UUID()
@@ -362,13 +355,17 @@ private struct CloudSubmissionResultView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let batch {
-                photoPreview(batch)
-                displays(batch)
-            } else if let error {
+            if let error {
                 Label(error, systemImage: "exclamationmark.circle")
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("cloud-result-unavailable")
+            } else if let displayed = batch ?? (mediaHidden ? nil : historyBatch) {
+                // Size the disclosure from the visible history. Actions require a fresh result.
+                Group {
+                    photoPreview(displayed)
+                    displays(displayed)
+                }
+                .disabled(batch == nil)
             } else {
                 ProgressView("Loading Activity…").frame(maxWidth: .infinity, minHeight: 60)
             }
@@ -391,13 +388,11 @@ private struct CloudSubmissionResultView: View {
         }
         .task(id: previewKey) {
             let requestKey = previewKey
-            previewData = nil
+            previewImage = nil
             guard !mediaHidden, let batch, !mediaUnavailable(batch), let task = previewTask(batch) else { return }
-            do {
-                let data = try await host.cloudSubmissionPreview(id, taskID: task.id, context: context)
-                guard !Task.isCancelled, !mediaHidden, previewKey == requestKey else { return }
-                host.withCurrentCloudPresentation(context) { previewData = data }
-            } catch { if previewKey == requestKey { previewData = nil } }
+            guard let data = try? await host.cloudSubmissionPreview(id, taskID: task.id, context: context),
+                  !Task.isCancelled, !mediaHidden, previewKey == requestKey else { return }
+            host.withCurrentCloudPresentation(context) { previewImage = UIImage(data: data) }
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { reloadRevision = UUID() } }
         .confirmationDialog("Some Displays May Already Have Received This", isPresented: $confirmResend,
@@ -418,10 +413,24 @@ private struct CloudSubmissionResultView: View {
     }
 
     @ViewBuilder private func photoPreview(_ batch: CloudSubmissionBatch) -> some View {
-        if let previewData, let image = UIImage(data: previewData) {
-            ActivityExpandedPhoto(image: image, maximumHeight: 150)
-                .accessibilityLabel("Submitted Photo")
-                .accessibilityIdentifier("cloud-submitted-photo")
+        if mediaUnavailable(batch) {
+            Text("The saved photo is no longer available.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("cloud-result-media-expired")
+        } else if !mediaHidden, let geometry = previewTask(batch)?.raster?.geometry {
+            if let previewImage {
+                ActivityExpandedPhoto(image: previewImage, maximumHeight: 150)
+                    .accessibilityLabel("Submitted Photo")
+                    .accessibilityIdentifier("cloud-submitted-photo")
+            } else {
+                let ratio = CGFloat(geometry.width) / CGFloat(max(1, geometry.height))
+                FittedPreviewLayout(aspectRatio: ratio, maximumHeight: 150) {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                        .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
+                        .accessibilityHidden(true)
+                }
+            }
             if batch.initialUploadCount > 1 {
                 Menu {
                     ForEach(batch.tasks.filter { $0.raster != nil }) { task in
@@ -435,10 +444,6 @@ private struct CloudSubmissionResultView: View {
                 }
                 .accessibilityIdentifier("cloud-result-preview-picker")
             }
-        } else if mediaUnavailable(batch) {
-            Text("The saved photo is no longer available.")
-                .font(.footnote).foregroundStyle(.secondary)
-                .accessibilityIdentifier("cloud-result-media-expired")
         }
     }
 
@@ -603,10 +608,10 @@ private struct CloudSubmissionResultView: View {
             guard !Task.isCancelled else { return }
             batch = value
             error = nil
-            if mediaUnavailable(value) { previewData = nil }
+            if mediaUnavailable(value) { previewImage = nil }
         } catch {
             guard !Task.isCancelled else { return }
-            batch = nil; previewData = nil; self.error = error.localizedDescription
+            batch = nil; previewImage = nil; self.error = error.localizedDescription
         }
     }
     private func resend(targetIDs: Set<String>, confirmsDuplicates: Bool) {
@@ -637,7 +642,7 @@ private struct CloudSubmissionResultView: View {
     private func delete(mediaOnly: Bool) {
         mediaHidden = true
         actionError = nil
-        previewData = nil
+        previewImage = nil
         if !mediaOnly { batch = nil }
         Task {
             do {

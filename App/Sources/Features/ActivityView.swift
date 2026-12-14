@@ -9,7 +9,7 @@ struct ActivityView: View {
     @Environment(CompanionPresentation.self) private var presentation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var expandedEntry: ActivityTimeline.Entry?
+    @State private var expandedEntries = Set<ActivityTimeline.Entry>()
     @State private var filter: ActivityFilter = .all
     private let previewCanvasSize = ActivityCardMetrics.previewSize
 
@@ -88,7 +88,7 @@ struct ActivityView: View {
                 guard let request else { return }
                 filter = .all
                 let entry = timeline.entry(for: request.jobID, in: model.jobs)
-                expandedEntry = entry
+                if let entry { expandedEntries.insert(entry) }
                 await Task.yield()
                 guard !Task.isCancelled, presentation.sendSubmission.activityRequest?.id == request.id else { return }
                 if let entry {
@@ -147,13 +147,17 @@ struct ActivityView: View {
                 accessibilityLabel: "Queued link preview placeholder",
                 accessibilityIdentifier: "queued-link-preview-\(request.id)"
             )
-        } details: {
+        } details: { metadata in
             queueActions(
+                entry: .init(section: .queuedLink, id: request.id),
                 isBusy: busy,
                 retry: { await model.retryQueuedLink(request) },
                 discard: { await model.discardQueuedLink(request) }
             )
-            sourceDetails(fallbackTitle(request.jobKind), fit: request.fit)
+            VStack(alignment: .leading, spacing: 4) {
+                sourceDetails(fallbackTitle(request.jobKind), fit: request.fit)
+                metadata
+            }
         }
     }
 
@@ -180,13 +184,17 @@ struct ActivityView: View {
                     : "Queued photo preview",
                 accessibilityIdentifier: "queued-image-preview-\(request.id)"
             )
-        } details: {
+        } details: { metadata in
             queueActions(
+                entry: .init(section: .queuedImage, id: request.id),
                 isBusy: busy,
                 retry: { await model.retryQueuedImage(request) },
                 discard: { await model.discardQueuedImage(request) }
             )
-            sourceDetails(String(localized: "File"), fit: request.fit)
+            VStack(alignment: .leading, spacing: 4) {
+                sourceDetails(String(localized: "File"), fit: request.fit)
+                metadata
+            }
             if let thumbnail {
                 expandedPhoto(thumbnail)
             }
@@ -197,6 +205,7 @@ struct ActivityView: View {
     }
 
     private func queueActions(
+        entry: ActivityTimeline.Entry,
         isBusy: Bool,
         retry: @escaping @MainActor () async -> Void,
         discard: @escaping @MainActor () async -> Void
@@ -210,7 +219,7 @@ struct ActivityView: View {
                 accessibilityTitle: isBusy ? Text("Retrying…") : Text("Retry"),
                 isWorking: isBusy
             ) {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { expandedEntry = nil }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { _ = expandedEntries.remove(entry) }
                 Task { await retry() }
             }
             .disabled(isBusy || model.connectionMode != .live)
@@ -252,7 +261,8 @@ struct ActivityView: View {
                     : "Sent photo preview",
                 accessibilityIdentifier: "activity-preview-\(job.id)"
             )
-        } details: {
+        } details: { metadata in
+            metadata
             if let thumbnail {
                 expandedPhoto(thumbnail)
             } else if let label = job.label, label != fallbackTitle(job.kind) {
@@ -288,16 +298,20 @@ struct ActivityView: View {
                     : "Sent composition preview",
                 accessibilityIdentifier: "history-preview-\(item.id)"
             )
-        } details: {
+        } details: { metadata in
             let source = item.source.replacingOccurrences(of: "_", with: " ").capitalized
+            let info = VStack(alignment: .leading, spacing: 4) {
+                sourceDetails(source, fit: item.fit)
+                metadata
+            }
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    sourceDetails(source, fit: item.fit).fixedSize()
+                    info.fixedSize()
                     Spacer(minLength: 12)
                     if canResend { resendButton(item, isBusy: isResending) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    sourceDetails(source, fit: item.fit)
+                    info
                     if canResend { resendButton(item, isBusy: isResending) }
                 }
             }
@@ -339,46 +353,30 @@ struct ActivityView: View {
         createdAt: Date,
         status: ActivityStatusPresentation,
         @ViewBuilder artwork: () -> Artwork,
-        @ViewBuilder details: () -> Details
+        @ViewBuilder details: @escaping (ActivityDetailMetadata) -> Details
     ) -> some View {
         let entry = ActivityTimeline.Entry(section: section, id: id)
         let identifier = section == .job ? "activity-photo-card-\(id)" : "\(section.rawValue)-card-\(id)"
-        let isExpanded = expandedEntry == entry
-        return ActivityCard(hasShadow: section == .job) {
-            ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand activity details",
-                                     collapseHint: "Collapse activity details", onToggle: {
-                expandedEntry = isExpanded ? nil : entry
-            }) {
-                VStack(alignment: .leading, spacing: 10) {
-                    ActivityCardRow(
-                        title: title, targets: targets, createdAt: createdAt,
-                        status: status.label, compactStatus: status.compactLabel,
-                        symbol: status.symbol, color: status.color,
-                        statusIdentifier: "\(section.rawValue)-status-\(id)",
-                        summaryIdentifier: "\(section.rawValue)-summary-\(id)",
-                        isExpanded: isExpanded
-                    ) {
-                        artwork()
-                    }
-                    if isExpanded {
-                        if let explanation = status.explanation {
-                            Text(explanation)
-                                .font(.footnote)
-                                .foregroundStyle(status.needsAttention ? TesseraeTheme.danger : .secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        // Jobs have no secondary actions, so their enlarged photo also collapses on tap.
-                        if section == .job { details() }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        return ActivityDisclosureCard(
+            summary: ActivitySummary(
+                title: title, targets: targets, createdAt: createdAt,
+                status: status.label, compactStatus: status.compactLabel,
+                symbol: status.symbol, color: status.color,
+                statusIdentifier: "\(section.rawValue)-status-\(id)",
+                summaryIdentifier: "\(section.rawValue)-summary-\(id)"
+            ),
+            identifier: identifier, isExpanded: expandedEntries.contains(entry),
+            kind: section == .job ? .preview : .actions,
+            onToggle: { expandedEntries.formSymmetricDifference([entry]) }
+        ) {
+            artwork()
+        } details: { metadata in
+            if let explanation = status.explanation {
+                Text(explanation)
+                    .font(.footnote)
+                    .foregroundStyle(status.needsAttention ? TesseraeTheme.danger : .secondary)
             }
-            .accessibilityIdentifier(identifier)
-        } details: {
-            if isExpanded && section != .job {
-                Divider()
-                details()
-            }
+            details(metadata)
         }
         .id(entry)
     }
