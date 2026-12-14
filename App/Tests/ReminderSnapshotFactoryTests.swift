@@ -414,11 +414,14 @@ final class ReminderSnapshotFactoryTests: XCTestCase {
 
         XCTAssertEqual(model.includedListCount, 1)
         XCTAssertFalse(model.hasPendingSelectionChanges)
+        XCTAssertEqual(model.settingsSummary(isSupported: true), "1 list · Synced")
 
         model.toggleList("weekend-list")
 
         XCTAssertEqual(model.includedListCount, 1)
         XCTAssertTrue(model.hasPendingSelectionChanges)
+        XCTAssertEqual(model.settingsSummary(isSupported: true), "2 lists · Changes Pending")
+        XCTAssertEqual(model.settingsSummary(isSupported: false), "Server update required")
         XCTAssertEqual(
             PersonalDataSyncState.reminders(
                 isSupported: true,
@@ -431,6 +434,7 @@ final class ReminderSnapshotFactoryTests: XCTestCase {
 
         XCTAssertEqual(model.includedListCount, 2)
         XCTAssertFalse(model.hasPendingSelectionChanges)
+        XCTAssertEqual(model.settingsSummary(isSupported: true), "2 lists · Synced")
     }
 
     @MainActor

@@ -371,6 +371,7 @@
 "%lld days" = "%lld 天";
 "%lld nights" = "%lld 晚";
 "%lld workouts" = "%lld 次训练";
+"1 list" = "1 个列表";
 "%lld lists" = "%lld 个列表";
 "%lld activity days" = "%lld 个活动日";
 "%lld sleep nights" = "%lld 晚睡眠";

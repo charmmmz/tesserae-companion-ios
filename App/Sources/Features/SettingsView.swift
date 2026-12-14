@@ -138,7 +138,9 @@ struct SettingsView: View {
                 RemindersBridgeView()
             } label: {
                 LabeledContent {
-                    Text(remindersStatus)
+                    Text(remindersBridgeModel.settingsSummary(isSupported: model.supportsRemindersPersonalData))
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
                 } label: {
                     Label("Reminders", systemImage: "checklist")
                 }
@@ -173,13 +175,6 @@ struct SettingsView: View {
             : instanceName
     }
 
-    private var remindersStatus: String {
-        PersonalDataSyncState.reminders(
-            isSupported: model.supportsRemindersPersonalData,
-            model: remindersBridgeModel
-        ).settingsLabel
-    }
-
     private var healthStatus: String {
         PersonalDataSyncState.health(
             isSupported: model.supportsHealthSummaryPersonalData,
@@ -196,6 +191,20 @@ struct SettingsView: View {
         ) as? String ?? ""
 
         return build.isEmpty ? version : "\(version) (\(build))"
+    }
+}
+
+extension RemindersBridgeModel {
+    func settingsSummary(isSupported: Bool) -> String {
+        let status = PersonalDataSyncState.reminders(isSupported: isSupported, model: self).settingsLabel
+        guard isSupported, authorizationState == .fullAccess, isEnabled || !selectedListIDs.isEmpty else {
+            return status
+        }
+        let count = selectedListIDs.count
+        let selection = count == 1
+            ? String(localized: "1 list")
+            : String.localizedStringWithFormat(String(localized: "%lld lists"), count)
+        return "\(selection) · \(status)"
     }
 }
 
