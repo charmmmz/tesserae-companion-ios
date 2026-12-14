@@ -615,25 +615,43 @@ references and are not bundled in the app.
 - Expand the existing Dashboard image within the card. Tap the expanded
   image or the collapse button to return it to the row. Avoid briefly showing
   a loading indicator for a fast settings response.
+- Keep the Dashboard group heading in place. Clear the cards before the
+  next group moves up and make space before revealing them again. Searching
+  reveals matches without animating group changes.
 - Self-hosted Dashboard settings inherit the preview device from the opening group.
   Match cards by group and Dashboard ID, keep thumbnail expansion separate
   from navigation and leave the actual Push selection independent. Cloud
   navigation revalidates access and fetches fresh display frames on entry.
 - Library returns to the photo currently being viewed, including changes
-  made in full screen. Use a matching visible thumbnail when available.
+  made in full screen. Keep the visible thumbnail registered when a grid
+  layout replaces its cells. Expand only the photo into full screen, fading
+  the background in place. Return to the current preview on a downward drag
+  at resting zoom. A short drag cancels. Use a fade for Reduce Motion or
+  when the preview is offscreen.
+- When pinching either Library grid, preserve the touched point's vertical
+  position within the scroll limits. Let the new columns determine its
+  horizontal position. Start preparing the selected image before opening
+  Send. Allow a brief wait for automatic framing, then reuse any pending
+  analysis without overriding a manual crop.
+- During a nearby Bluetooth photo transfer, show progress in the space
+  reserved for Send so the photo and device information stay in place.
 - In display details, show Next in Line when there is an upcoming event
   or an error to retry. Keep an existing schedule visible during refresh
   and omit the card while checking an empty schedule.
 - Keep Lineup controls next to the reported schedule step. Respect the
   selected targets and distinguish incomplete or mixed reports.
-- Activity summaries pair content with targets and status with time.
-  Reveal explanations, previews and available actions on expansion. Allow
-  more lines at accessibility text sizes. A submitted job still needs a
-  display refresh.
+- Cloud and self-hosted Activity keep the title, targets, status, time
+  and thumbnail in place as the chevron turns. Expand entries independently
+  so opening one never collapses another. Open space below the summary
+  and fade in the details. Fade them out first when collapsing. Show the
+  full date and any truncated text in the details, avoiding repetition of
+  per-display results. Allow more lines at accessibility text sizes and
+  skip motion with Reduce Motion. A submitted job still needs a display refresh.
 - Settings shows the current Reminders selection alongside sync status so
   pending selections stay distinct from the last uploaded snapshot.
 - While switching saved connections, keep the previous checkmark and show
-  progress on the requested row. Show failures on that row.
+  progress on the requested row. Show failures on that row. On success,
+  remove the previous workspace immediately and briefly fade in the new one.
 
 ## 6. Native iOS architecture
 

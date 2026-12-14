@@ -13,6 +13,9 @@ capabilities.
 
 ### Fixed
 
+- Displays no longer flashes “No Displays” while a connection is opening.
+- Library photos keep expanding from their thumbnails after switching grid
+  layouts or changing the number of columns.
 - Dashboard settings keep the preview of the display group you opened.
   Previewing a display leaves the Dashboard's bindings and Push selection intact.
 - The floating Send button no longer covers Dashboard settings. Display
@@ -25,13 +28,23 @@ capabilities.
 
 ### Changed
 
+- Keep multiple Activity entries open at once on Cloud and self-hosted servers.
+- Dashboard groups fade their cards in and out as the next group moves.
+  Switching saved connections fades in the new workspace.
+- Pinching a Library grid keeps the touched photo at the same height
+  where scrolling allows. Send opens with the prepared photo and uses
+  automatic framing immediately when ready.
+- Bluetooth photo transfer progress takes the place of the Send button
+  so the preview stays still.
 - When opening or closing a Dashboard, a Library photo or a display on a
   compact screen, only the preview moves. Lists and controls fade in place.
   Tap an expanded Dashboard image to collapse it.
   After paging through Library photos, returning targets the current photo
   when its thumbnail is visible. Reduce Motion uses system navigation.
-- Cloud and self-hosted Activity now show compact summaries. Tap a row for
-  details, larger previews and available actions. Cloud keeps per-display
+- Open a Library photo full screen directly from its preview. Drag down to
+  return to the current photo or release a short drag to stay in full screen.
+- Cloud and self-hosted Activity keep the summary and thumbnail in place
+  as details, larger previews and actions appear below. Cloud keeps per-display
   outcomes and confirmation before a possible duplicate send.
 - Lineups show the reported schedule step in the list and detail. Previous
   and Next operate on the selected displays when supported.
