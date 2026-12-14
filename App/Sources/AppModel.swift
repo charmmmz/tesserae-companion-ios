@@ -3,6 +3,70 @@ import Observation
 import TesseraeKit
 import UIKit
 
+enum SendOutcome: Equatable {
+    case ready(String)
+    case retry(String)
+    case rejected(String)
+    case review(String, jobID: String?)
+    case cancelled
+
+    var isReady: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+
+    // A successful server job can still skip some displays or respect quiet hours.
+    static func resolve(jobs: [PushJob], targets: [String], errors: [any Error] = []) -> Self {
+        let requested = Set(targets)
+        var ready = Set<String>()
+        var reviewID: String?
+        for job in jobs {
+            if job.status == .succeeded, let result = job.result, result.status == .published {
+                let published = Set(result.deviceIDs).intersection(job.targetDeviceIDs)
+                ready.formUnion(published)
+                if published.isSuperset(of: job.targetDeviceIDs) { continue }
+            }
+            reviewID = reviewID ?? job.id
+        }
+        if !requested.isEmpty, ready.isSuperset(of: requested), reviewID == nil, errors.isEmpty {
+            return .ready(requested.count == 1
+                ? String(localized: "Ready for next wake")
+                : String(localized: "\(requested.count) displays ready"))
+        }
+        if !ready.isDisjoint(with: requested) {
+            let count = ready.intersection(requested).count
+            return .review(String(localized: "\(count) of \(requested.count) displays ready"),
+                           jobID: reviewID ?? jobs.first?.id)
+        }
+        if errors.isEmpty, !jobs.isEmpty, jobs.allSatisfy({ $0.status == .succeeded && $0.result?.status == .quiet }) {
+            return .review(String(localized: "Quiet Hours"), jobID: reviewID)
+        }
+        // Retry the entire submission only if every group definitely failed.
+        // A lost response from even one group makes replay unsafe.
+        if jobs.allSatisfy({ $0.status == .failed }) {
+            if errors.isEmpty, let job = jobs.first {
+                return .retry(job.error?.message ?? String(localized: "Sending failed. Your draft is still available to retry."))
+            }
+            if let first = errors.first, errors.allSatisfy(isRetryableRejection) {
+                return .retry(first.localizedDescription)
+            }
+            if errors.count == 1, let failure = errors.first as? TesseraeClientError {
+                switch failure {
+                case .forbidden, .missingCredential, .unauthorized, .noTargets, .missingFeatures:
+                    return .rejected(failure.localizedDescription)
+                default: break
+                }
+            }
+        }
+        return .review(String(localized: "Couldn’t confirm"), jobID: reviewID)
+    }
+
+    private static func isRetryableRejection(_ error: any Error) -> Bool {
+        guard case let .server(code, _, _) = error as? TesseraeClientError else { return false }
+        return ["send_failed", "temporary_error", "render_failed"].contains(code)
+    }
+}
+
 private enum QueuedLinkSubmissionError: Error, LocalizedError {
     case unsupported
 
@@ -2188,19 +2252,19 @@ final class AppModel {
         targetGroups: [ImageSendTargetGroup],
         idempotencyKeys: [String: String],
         contentType: String
-    ) async -> Bool {
+    ) async -> SendOutcome {
         let revision = connectionRevision
         let client = activeClient
-        guard let activeInstance, !targetGroups.isEmpty else { return false }
+        guard let activeInstance, !targetGroups.isEmpty else { return .cancelled }
         activeOperationIDs.insert("image")
         defer {
             if connectionRevision == revision { activeOperationIDs.remove("image") }
         }
 
         var acceptedJobs: [PushJob] = []
-        var firstError: (any Error)?
+        var errors: [any Error] = []
         for group in targetGroups {
-            guard connectionRevision == revision, !Task.isCancelled else { return false }
+            guard connectionRevision == revision, !Task.isCancelled else { return .cancelled }
             do {
                 let job = try await client.sendImage(
                     data: data,
@@ -2227,30 +2291,29 @@ final class AppModel {
                 acceptedJobs.append(job)
                 await persistSnapshot(showErrors: false)
             } catch {
-                guard connectionRevision == revision, !Task.isCancelled else { return false }
-                if firstError == nil {
-                    firstError = error
-                }
+                guard connectionRevision == revision, !Task.isCancelled else { return .cancelled }
+                errors.append(error)
             }
         }
 
-        var allSucceeded = true
+        var completedOrPending: [PushJob] = []
         for job in acceptedJobs {
-            guard connectionRevision == revision, !Task.isCancelled else { return false }
+            guard connectionRevision == revision, !Task.isCancelled else { return .cancelled }
             let completedJob = await updateUntilTerminal(job, instance: activeInstance)
-            guard connectionRevision == revision, !Task.isCancelled else { return false }
-            if !confirmSendCompletion(completedJob) { allSucceeded = false }
+            guard connectionRevision == revision, !Task.isCancelled else { return .cancelled }
+            completedOrPending.append(completedJob ?? job)
         }
-        guard connectionRevision == revision, !Task.isCancelled else { return false }
+        guard connectionRevision == revision, !Task.isCancelled else { return .cancelled }
         await refreshDeviceUpcomingIfSupported(
             deviceIDs: targetGroups.flatMap(\.deviceIDs)
         )
-        guard connectionRevision == revision, !Task.isCancelled else { return false }
-        if let firstError {
-            await presentOperationError(firstError)
-            return false
-        }
-        return allSucceeded
+        guard connectionRevision == revision, !Task.isCancelled else { return .cancelled }
+        if let firstError = errors.first { await presentOperationError(firstError) }
+        let outcome = SendOutcome.resolve(
+            jobs: completedOrPending, targets: targetGroups.flatMap(\.deviceIDs), errors: errors
+        )
+        recordSendError(outcome, revision: revision)
+        return outcome
     }
 
     func sendImage(
@@ -2260,46 +2323,9 @@ final class AppModel {
         deviceIDs: [String],
         contentType: String
     ) async -> Bool {
-        let revision = connectionRevision
-        let client = activeClient
-        guard let activeInstance else { return false }
-        activeOperationIDs.insert("image")
-        defer {
-            if connectionRevision == revision { activeOperationIDs.remove("image") }
-        }
-
-        do {
-            let job = try await client.sendImage(
-                data: data,
-                fileName: imageFileName(for: contentType),
-                contentType: contentType,
-                fit: fit,
-                framing: framing,
-                deviceIDs: deviceIDs,
-                overrideQuietHours: ManualSendPolicy.overridesQuietHours,
-                idempotencyKey: UUID().uuidString,
-                instance: activeInstance
-            )
-            try checkConnectionRevision(revision)
-            await rememberActivityThumbnail(
-                imageData: data,
-                for: job,
-                instanceID: storageID(for: activeInstance)
-            )
-            try checkConnectionRevision(revision)
-            jobs.insert(job, at: 0)
-            await persistSnapshot()
-            try checkConnectionRevision(revision)
-            let completedJob = await updateUntilTerminal(job, instance: activeInstance)
-            try checkConnectionRevision(revision)
-            await refreshDeviceUpcomingIfSupported(deviceIDs: deviceIDs)
-            try checkConnectionRevision(revision)
-            return confirmSendCompletion(completedJob)
-        } catch {
-            guard connectionRevision == revision, !Task.isCancelled else { return false }
-            await presentOperationError(error)
-            return false
-        }
+        let group = ImageSendTargetGroup(id: "all", aspectRatio: nil, deviceIDs: deviceIDs, framing: framing)
+        return await sendImage(data: data, fit: fit, targetGroups: [group],
+                               idempotencyKeys: [group.id: UUID().uuidString], contentType: contentType).isReady
     }
 
     func sendLink(
@@ -2307,15 +2333,16 @@ final class AppModel {
         kind: LinkPushKind,
         fit: ImageFitMode,
         deviceIDs: [String]
-    ) async -> Bool {
+    ) async -> SendOutcome {
         let revision = connectionRevision
         let client = activeClient
-        guard let activeInstance else { return false }
+        guard let activeInstance else { return .cancelled }
         guard supportedLinkPushKinds.contains(kind) else {
-            lastError = String(
+            let message = String(
                 localized: "This Tesserae server does not support the selected link action."
             )
-            return false
+            lastError = message
+            return .rejected(message)
         }
         activeOperationIDs.insert("link")
         defer {
@@ -2354,11 +2381,13 @@ final class AppModel {
             try checkConnectionRevision(revision)
             await refreshDeviceUpcomingIfSupported(deviceIDs: deviceIDs)
             try checkConnectionRevision(revision)
-            return confirmSendCompletion(completedJob)
+            let outcome = SendOutcome.resolve(jobs: [completedJob ?? job], targets: deviceIDs)
+            recordSendError(outcome, revision: revision)
+            return outcome
         } catch {
-            guard connectionRevision == revision, !Task.isCancelled else { return false }
+            guard connectionRevision == revision, !Task.isCancelled else { return .cancelled }
             await presentOperationError(error)
-            return false
+            return SendOutcome.resolve(jobs: [], targets: deviceIDs, errors: [error])
         }
     }
 
@@ -3299,15 +3328,12 @@ final class AppModel {
         }
     }
 
-    private func confirmSendCompletion(_ job: PushJob?) -> Bool {
-        if job?.status == .succeeded { return true }
-        if job?.status == .failed {
-            lastError = job?.error?.message
-                ?? String(localized: "Sending failed. Your draft is still available to retry.")
-        } else if lastError == nil, connectionHealth != .offline {
-            lastError = String(localized: "Could not confirm the send. Check Activity before retrying.")
+    private func recordSendError(_ outcome: SendOutcome, revision: UUID) {
+        guard connectionRevision == revision, connectionHealth != .offline, lastError == nil else { return }
+        switch outcome {
+        case .retry(let text), .review(let text, _), .rejected(let text): lastError = text
+        case .ready, .cancelled: break
         }
-        return false
     }
 
     @discardableResult

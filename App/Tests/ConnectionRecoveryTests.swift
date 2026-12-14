@@ -392,7 +392,7 @@ struct ServerSessionIsolationTests {
                     deviceIDs: ["picpak-kitchen"], contentType: "image/jpeg")
             }
             return await model.sendLink(url: URL(string: "https://example.com")!, kind: .webpage,
-                                        fit: .fill, deviceIDs: ["picpak-kitchen"])
+                                        fit: .fill, deviceIDs: ["picpak-kitchen"]).isReady
         }
         await fixture.transport.gate.waitUntilStarted()
         await model.connectDemo()

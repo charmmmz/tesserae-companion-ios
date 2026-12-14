@@ -2438,7 +2438,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         ]
         XCTAssertTrue(sentBanner.waitForExistence(timeout: 10))
         XCTAssertTrue(
-            sentBanner.label.contains("Sent to Displays")
+            sentBanner.label.contains("Ready for next wake") || sentBanner.label.contains("displays ready")
         )
 
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 3))

@@ -83,6 +83,9 @@ struct MainTabView: View {
                     GalleryUploadDetailView()
                 }
             }
+            .onChange(of: presentation.sendSubmission.activityRequest?.id) { _, id in
+                if id != nil { selection = .activity }
+            }
             .onChange(of: galleryUploads.hasUploads) { _, hasUploads in
                 if !hasUploads && presentation.sheet == .uploads {
                     presentation.sheet = nil

@@ -33,7 +33,7 @@ struct SendSubmissionTests {
                 deviceIDs: ["e1004-desk"], contentType: "image/jpeg")
         default:
             sent = await model.sendLink(url: try #require(URL(string: "https://example.com/photo")),
-                kind: .imageURL, fit: .fill, deviceIDs: ["e1004-desk"])
+                kind: .imageURL, fit: .fill, deviceIDs: ["e1004-desk"]).isReady
         }
         #expect(sent == (outcome == .success))
         #expect(model.activeOperationIDs.isEmpty)
@@ -113,6 +113,71 @@ struct SendSubmissionTests {
         #expect(center.currentMessage?.kind == .success)
     }
 
+    @Test("Checking an accepted send navigates to the original job without submitting again")
+    func unconfirmedSendOpensActivity() async throws {
+        let model = await makeModel(MockTesseraeClient(latency: .zero,
+            jobFetchError: .server(code: "temporary_error", message: "Polling failed", requestID: nil)))
+        let submission = SendSubmissionSession()
+        let center = TesseraeMessageCenter()
+        let url = try #require(URL(string: "https://example.com/photo"))
+        var attempts = 0
+        let task = try #require(submission.submit(messageCenter: center) {
+            attempts += 1
+            return await model.sendLink(url: url, kind: .imageURL, fit: .fill, deviceIDs: ["e1004-desk"])
+        })
+        await task.value
+        let job = try #require(model.jobs.first)
+        let action = try #require(center.currentMessage?.action)
+        #expect(action.title == "View")
+        action.perform()
+        #expect(submission.activityRequest?.jobID == job.id)
+        #expect(attempts == 1)
+        #expect(!submission.isSubmitting)
+    }
+
+    @Test("A result action cannot reopen an old connection or replay its write")
+    func ignoreAfterConnectionChange() async throws {
+        let submission = SendSubmissionSession()
+        let center = TesseraeMessageCenter()
+        final class Session { var current = true }
+        let session = Session()
+        for result in [SendOutcome.review("Check", jobID: "old"), .retry("Failed")] {
+            session.current = true
+            var attempts = 0
+            let task = try #require(submission.submit(messageCenter: center, isCurrent: { session.current }) {
+                attempts += 1
+                return result
+            })
+            await task.value
+            let action = try #require(center.currentMessage?.action)
+            session.current = false
+            action.perform()
+            #expect(submission.activityRequest == nil)
+            #expect(attempts == 1)
+            #expect(!submission.isSubmitting)
+        }
+    }
+
+    @Test("Partial, quiet and unknown results cannot produce a success banner or replay")
+    func partialSend() {
+        let ids = ["desk", "kitchen"]
+        func job(_ result: PushJobResult?) -> PushJob {
+            PushJob(id: "job", kind: .dashboardPush, status: .succeeded,
+                    label: "Weather", targetDeviceIDs: ids,
+                    createdAt: .now, updatedAt: .now, result: result)
+        }
+        #expect(SendOutcome.resolve(jobs: [job(.init(status: .published, deviceIDs: ["desk"]))],
+                                    targets: ids) == .review("1 of 2 displays ready", jobID: "job"))
+        #expect(SendOutcome.resolve(jobs: [job(.init(status: .quiet, deviceIDs: ids))],
+                                    targets: ids) == .review("Quiet Hours", jobID: "job"))
+        #expect(SendOutcome.resolve(jobs: [job(nil)], targets: ids) == .review("Couldn’t confirm", jobID: "job"))
+        let rejected = TesseraeClientError.server(code: "send_failed", message: "Refused", requestID: nil)
+        #expect(SendOutcome.resolve(jobs: [], targets: ids, errors: [rejected, TesseraeClientError.transport("Lost")])
+                == .review("Couldn’t confirm", jobID: nil))
+        #expect(SendOutcome.resolve(jobs: [], targets: ids, errors: [TesseraeClientError.transport("Lost")])
+                == .review("Couldn’t confirm", jobID: nil))
+    }
+
     private func sendPhoto(_ model: AppModel) async -> Bool {
         await model.sendImage(data: photo, fit: .fill,
             targetGroups: [
@@ -122,7 +187,7 @@ struct SendSubmissionTests {
                     deviceIDs: ["picpak-kitchen"], framing: .centeredFill)
             ],
             idempotencyKeys: ["portrait": "portrait-request", "landscape": "landscape-request"],
-            contentType: "image/jpeg")
+            contentType: "image/jpeg").isReady
     }
 
     private var photo: Data {

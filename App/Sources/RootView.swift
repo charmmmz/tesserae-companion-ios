@@ -213,7 +213,9 @@ struct RootView: View {
         .onChange(of: connectionContext) { previous, _ in
             presentation.sheet = nil
             presentation.isSendComposerPresented = false
+            presentation.sendSubmission.activityRequest = nil
             guard previous.instanceID != nil else { return }
+            messageCenter.dismiss(id: "send.submission")
             galleryUploads.cancelAndClear()
             messageCenter.dismiss(id: "gallery.uploads")
         }

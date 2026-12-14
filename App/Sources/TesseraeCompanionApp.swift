@@ -25,7 +25,10 @@ struct TesseraeCompanionApp: App {
         let demoLineupIntent: LineupIntent
         let demoDisplayNames: [String: String]
         let demoImageSendErrors: [TesseraeClientError]
+        let demoJobFetchError: TesseraeClientError?
 #if DEBUG
+        demoJobFetchError = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_UNCONFIRMED_SEND"] == "1"
+            ? .server(code: "temporary_error", message: "Polling failed", requestID: nil) : nil
         demoImageSendErrors = ProcessInfo.processInfo.environment[
             "TESSERAE_UI_TEST_IMAGE_SEND_FAILURE_ONCE"
         ] == "1" ? [.server(code: "send_failed", message: "Test send failed. Try again.", requestID: nil)] : []
@@ -116,6 +119,7 @@ struct TesseraeCompanionApp: App {
         demoLineupIntent = .manual
         demoDisplayNames = [:]
         demoImageSendErrors = []
+        demoJobFetchError = nil
 #endif
         let runtime = (credentials is InMemoryCredentialStore) ? nil : AppConfiguration.sharedContainerURL.map {
             ConnectionRuntime(directory: $0, suiteName: AppConfiguration.stateSuiteName,
@@ -135,6 +139,7 @@ struct TesseraeCompanionApp: App {
                     latency: demoLatency,
                     lineupIntent: demoLineupIntent,
                     displayNames: demoDisplayNames,
+                    jobFetchError: demoJobFetchError,
                     imageSendErrors: demoImageSendErrors
                 ),
                 credentials: credentials,

@@ -12,6 +12,12 @@ struct SendImageDraft: Identifiable {
 
 @MainActor @Observable
 final class SendSubmissionSession {
+    struct ActivityRequest: Identifiable {
+        let id = UUID()
+        let jobID: String?
+    }
+    var activityRequest: ActivityRequest?
+
     private(set) var isSubmitting = false
     private var task: Task<Void, Never>?
     private var bluetoothSession: BluetoothShareSession?
@@ -24,7 +30,19 @@ final class SendSubmissionSession {
         confirmation: String,
         operation: @escaping @MainActor () async -> String?
     ) -> Task<Void, Never>? {
-        guard !isSubmitting else { return nil }
+        submit(messageCenter: messageCenter) {
+            if let failure = await operation() { return .retry(failure) }
+            return .ready(confirmation)
+        }
+    }
+
+    @discardableResult
+    func submit(
+        messageCenter: TesseraeMessageCenter,
+        isCurrent: @escaping @MainActor () -> Bool = { true },
+        operation: @escaping @MainActor () async -> SendOutcome
+    ) -> Task<Void, Never>? {
+        guard !isSubmitting, isCurrent() else { return nil }
         isSubmitting = true
         messageCenter.post(TesseraeMessage(
             id: "send.submission", text: String(localized: "Sending…"),
@@ -33,10 +51,33 @@ final class SendSubmissionSession {
             accessibilityIdentifier: "send-progress-capsule"
         ))
         let task = Task { @MainActor [self, messageCenter] in
-            let failure = await operation()
+            let outcome = await operation()
             self.isSubmitting = false
             self.task = nil
-            if let failure {
+            guard isCurrent() else {
+                messageCenter.dismiss(id: "send.submission")
+                return
+            }
+            switch outcome {
+            case .cancelled:
+                messageCenter.dismiss(id: "send.submission")
+            case let .review(text, jobID):
+                messageCenter.post(TesseraeMessage(
+                    id: "send.submission", text: text, kind: .warning, lifetime: .persistent,
+                    survivesPresentationChange: true, accessibilityIdentifier: "send-review-capsule",
+                    action: TesseraeMessageAction(title: String(localized: "View")) {
+                        [weak self, weak messageCenter] in
+                        guard isCurrent() else { return }
+                        self?.activityRequest = ActivityRequest(jobID: jobID)
+                        messageCenter?.dismiss(id: "send.submission")
+                    }
+                ))
+            case .rejected(let text):
+                messageCenter.post(TesseraeMessage(
+                    id: "send.submission", text: text, kind: .error, lifetime: .automatic(seconds: 8),
+                    survivesPresentationChange: true, accessibilityIdentifier: "send-error-capsule", haptic: .error
+                ))
+            case .retry(let failure):
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: failure,
                     kind: .error, lifetime: .persistent,
@@ -45,11 +86,10 @@ final class SendSubmissionSession {
                     action: TesseraeMessageAction(title: String(localized: "Retry")) {
                         [weak self, weak messageCenter] in
                         guard let self, let messageCenter else { return }
-                        self.start(messageCenter: messageCenter, confirmation: confirmation,
-                                   operation: operation)
+                        self.submit(messageCenter: messageCenter, isCurrent: isCurrent, operation: operation)
                     }
                 ))
-            } else {
+            case .ready(let confirmation):
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: confirmation,
                     kind: .success, lifetime: .automatic(seconds: 3),
@@ -126,8 +166,6 @@ struct SendView: View {
     @State private var imageLoadRevision = UUID()
     @State private var isPreparingImage = false
     private let submission: SendSubmissionSession
-    @State private var imageRevision = UUID()
-    @State private var imageSendAttempt: ImageSendAttempt?
     @State private var selectedDeviceIDs: Set<String> = []
     @State private var previewDeviceID: String?
     @State private var didLoadSendPreferences = false
@@ -342,46 +380,33 @@ struct SendView: View {
             let submittedFit = fitMode
             let submittedContentType = imageContentType
             let targetGroups = outgoingImageTargetGroups
-            let keys = imageIdempotencyKeys(for: targetGroups)
             let submittedURL = linkURL
             let submittedLinkKind = linkKind
             let submittedIDs = Array(selectedDeviceIDs)
             let submittedConnection = model.connectionSession
-            submission.start(messageCenter: messageCenter, confirmation: confirmationMessage) { [model] in
-                guard model.connectionSession == submittedConnection else {
-                    return String(localized: "Could not confirm the send. Check Activity before retrying.")
-                }
-                let sent: Bool
+            submission.submit(messageCenter: messageCenter, isCurrent: { [model] in
+                submittedConnection != nil && model.connectionSession == submittedConnection
+            }) { [model] in
+                let outcome: SendOutcome
                 switch submittedSource {
                 case .photo:
-                    guard let submittedData else {
-                        return String(localized: "Could not confirm the send. Check Activity before retrying.")
-                    }
-                    sent = await model.sendImage(
-                        data: submittedData,
-                        fit: submittedFit,
-                        targetGroups: targetGroups,
-                        idempotencyKeys: keys,
-                        contentType: submittedContentType
+                    guard let submittedData else { return .cancelled }
+                    // A confirmed failure can be retried as a fresh operation. Reusing
+                    // a terminal job's key would only replay the same failed result.
+                    let keys = Dictionary(uniqueKeysWithValues: targetGroups.map { ($0.id, UUID().uuidString) })
+                    outcome = await model.sendImage(
+                        data: submittedData, fit: submittedFit, targetGroups: targetGroups,
+                        idempotencyKeys: keys, contentType: submittedContentType
                     )
                 case .link:
-                    guard let submittedURL else {
-                        return String(localized: "Could not confirm the send. Check Activity before retrying.")
-                    }
-                    sent = await model.sendLink(
-                        url: submittedURL,
-                        kind: submittedLinkKind,
-                        fit: submittedFit,
-                        deviceIDs: submittedIDs
+                    guard let submittedURL else { return .cancelled }
+                    outcome = await model.sendLink(
+                        url: submittedURL, kind: submittedLinkKind, fit: submittedFit, deviceIDs: submittedIDs
                     )
                 }
-                guard model.connectionSession == submittedConnection else {
-                    return String(localized: "Could not confirm the send. Check Activity before retrying.")
-                }
-                let failure = model.lastError ?? model.connectionNotice
-                    ?? String(localized: "Could not confirm the send. Check Activity before retrying.")
+                guard model.connectionSession == submittedConnection else { return .cancelled }
                 model.lastError = nil
-                return sent ? nil : failure
+                return outcome
             }
             linkFieldIsFocused = false
             dismiss()
@@ -697,10 +722,6 @@ struct SendView: View {
         supportedLinkKinds.map(\.capability).joined(separator: ",")
     }
 
-    private var confirmationMessage: String {
-        String(localized: "Sent to Displays")
-    }
-
     private var previewDisplay: DisplaySummary? {
         if let previewDeviceID,
            selectedDeviceIDs.contains(previewDeviceID),
@@ -897,8 +918,6 @@ struct SendView: View {
             appliedMediaSourceID = source.id
         } else {
             framingSession.discardAnalysis()
-            imageRevision = UUID()
-            imageSendAttempt = nil
         }
     }
 
@@ -938,29 +957,6 @@ struct SendView: View {
 
     private func resetImageFramingState() {
         framingSession.replaceImage()
-        imageRevision = UUID()
-        imageSendAttempt = nil
-    }
-
-    private func imageIdempotencyKeys(
-        for groups: [ImageSendTargetGroup]
-    ) -> [String: String] {
-        let signature = ImageSendBatchSignature(
-            imageRevision: imageRevision,
-            fit: fitMode,
-            groups: groups
-        )
-        if let imageSendAttempt, imageSendAttempt.signature == signature {
-            return imageSendAttempt.idempotencyKeys
-        }
-        let keys = Dictionary(uniqueKeysWithValues: groups.map {
-            ($0.id, UUID().uuidString)
-        })
-        imageSendAttempt = ImageSendAttempt(
-            signature: signature,
-            idempotencyKeys: keys
-        )
-        return keys
     }
 
     private var imagePreparationMaxEdge: Int {
@@ -1116,15 +1112,4 @@ private extension LinkPushKind {
 private struct SendPreferenceSelection: Equatable {
     let deviceIDs: [String]
     let fit: ImageFitMode
-}
-
-private struct ImageSendBatchSignature: Hashable {
-    let imageRevision: UUID
-    let fit: ImageFitMode
-    let groups: [ImageSendTargetGroup]
-}
-
-private struct ImageSendAttempt {
-    let signature: ImageSendBatchSignature
-    let idempotencyKeys: [String: String]
 }

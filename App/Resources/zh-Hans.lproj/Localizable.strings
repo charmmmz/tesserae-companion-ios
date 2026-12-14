@@ -1403,6 +1403,7 @@
 "Preview for %@" = "%@ 的预览";
 "Preview unavailable for %@" = "无法预览 %@";
 "Ready for next wake" = "已就绪，等待屏幕唤醒";
+"%lld displays ready" = "%lld 台屏幕已就绪";
 "Ready with a note" = "已就绪，附有说明";
 "Refresh Again…" = "再次刷新…";
 "Refresh Details" = "刷新详情";
