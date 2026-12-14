@@ -21,18 +21,103 @@ struct ActivityCard<Header: View, Details: View>: View {
 }
 
 enum ActivityCardMetrics {
-    static let previewSize = CGSize(width: 112, height: 118)
+    static let previewSize = CGSize(width: 64, height: 64)
 }
 
-struct ActivityCardRow<Summary: View, Artwork: View>: View {
-    @ViewBuilder let summary: Summary
+struct ActivityCardRow<Artwork: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.calendar) private var calendar
+
+    let title: String
+    let targets: String?
+    let createdAt: Date
+    let status: String
+    var compactStatus: String? = nil
+    let symbol: String
+    let color: Color
+    let statusIdentifier: String
+    var summaryIdentifier: String? = nil
+    var allowsStatusWrap = false
+    let isExpanded: Bool?
     @ViewBuilder let artwork: Artwork
 
+    private var showFullText: Bool { isExpanded == true || dynamicTypeSize.isAccessibilitySize }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) { summary }
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+
+        HStack(spacing: 10) {
+            layout {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(title).font(.headline)
+                        if let targets, !targets.isEmpty {
+                            separator
+                            Text(targets).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(showFullText ? nil : 1)
+
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Label {
+                            Text(showFullText ? status : compactStatus ?? status)
+                        } icon: {
+                            Image(systemName: symbol)
+                        }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(color)
+                        .lineLimit(showFullText || allowsStatusWrap ? nil : 1)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(status))
+                        .accessibilityAddTraits(.isStaticText)
+                        .accessibilityIdentifier(statusIdentifier)
+
+                        separator
+                        Group {
+                            if let summaryIdentifier {
+                                timestamp.accessibilityIdentifier(summaryIdentifier)
+                            } else {
+                                timestamp
+                            }
+                        }
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(showFullText ? nil : 1)
+                        .layoutPriority(showFullText ? 0 : 1)
+                    }
+                    .font(.caption)
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            artwork
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                artwork
+            }
+            Image(systemName: chevron)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var chevron: String {
+        guard let isExpanded else { return "chevron.right" }
+        return isExpanded ? "chevron.up" : "chevron.down"
+    }
+
+    private var separator: some View {
+        Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+    }
+
+    private var timestamp: Text {
+        if showFullText {
+            Text(createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute())
+        } else if calendar.isDateInToday(createdAt) {
+            Text(createdAt, format: .dateTime.hour().minute())
+        } else {
+            Text(createdAt, format: .dateTime.month(.abbreviated).day())
         }
     }
 }
@@ -164,22 +249,6 @@ struct ActivityRepeatButton: View {
         .buttonStyle(.plain)
         .disabled(isWorking)
         .accessibilityLabel(accessibilityTitle)
-    }
-}
-
-struct ActivityStatusBadge: View {
-    let label: String
-    let symbol: String
-    let color: Color
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .frame(width: 24, height: 24)
-            .background(.thinMaterial, in: Circle())
-            .accessibilityLabel(Text(label))
-            .allowsHitTesting(false)
     }
 }
 

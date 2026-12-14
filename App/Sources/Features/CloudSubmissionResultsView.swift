@@ -113,7 +113,7 @@ struct CloudSubmissionActivity: View {
             guard isActive else { return }
             while !Task.isCancelled {
                 await loadPending()
-                guard let deadline = pending.map(\.expiresAt).filter { $0 > Date() }.min() else { return }
+                guard let deadline = pending.map(\.expiresAt).filter({ $0 > Date() }).min() else { return }
                 do { try await Task.sleep(for: .seconds(max(0.05, deadline.timeIntervalSinceNow))) }
                 catch { return }
             }
@@ -196,18 +196,20 @@ struct CloudSubmissionActivity: View {
             pendingPresentation.show(input)
         } label: {
             ActivityCard {
-                ActivityCardRow {
-                    Text(input.kind == .photo ? String(localized: "Photo to review") : String(localized: "Refresh to review"))
-                        .font(.headline)
-                    Text("Not Sent").font(.caption.weight(.semibold)).foregroundStyle(TesseraeTheme.warning)
-                    timestamp(input.createdAt)
-                } artwork: {
+                ActivityCardRow(
+                    title: input.kind == .photo ? String(localized: "Photo to review") : String(localized: "Refresh to review"),
+                    targets: pendingTargetNames(input),
+                    createdAt: input.createdAt,
+                    status: String(localized: "Not Sent"),
+                    symbol: "clock", color: TesseraeTheme.warning,
+                    statusIdentifier: "cloud-pending-status-\(input.id.uuidString)",
+                    isExpanded: nil
+                ) {
                     Image(systemName: input.kind == .photo ? "photo.badge.clock" : "arrow.clockwise")
                         .font(.title3)
                         .foregroundStyle(TesseraeTheme.accent)
-                        .frame(width: 112, height: 70)
-                        .background(TesseraeTheme.surfaceInset, in: RoundedRectangle(cornerRadius: 12))
                         .frame(width: ActivityCardMetrics.previewSize.width, height: ActivityCardMetrics.previewSize.height)
+                        .background(TesseraeTheme.surfaceInset, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityHidden(true)
                 }
             } details: {
@@ -218,6 +220,16 @@ struct CloudSubmissionActivity: View {
         .accessibilityIdentifier("cloud-pending-\(input.id.uuidString)")
     }
 
+    private func pendingTargetNames(_ input: CloudPendingInput) -> String? {
+        guard host.canUseCloudSubmissions, context == host.cloudPresentationContext,
+              input.targets.connectionID == context.fence.connectionID,
+              let devices = host.cloud?.devices else { return nil }
+        let ids = input.targets.deviceIDs
+        let names = ids.compactMap { id in devices.first { $0.id == id }?.name }
+        guard names.count == ids.count else { return nil }
+        return names.formatted(.list(type: .and))
+    }
+
     private func activityCard(_ batch: CloudSubmissionBatch) -> some View {
         let isExpanded = expandedID == batch.id
         let title: String = switch batch.kind {
@@ -225,31 +237,30 @@ struct CloudSubmissionActivity: View {
         case .currentPage: String(localized: "Dashboard Refresh")
         case .dashboard: batch.dashboard?.name ?? String(localized: "Push Dashboard")
         }
-        let summary = CloudBatchStatus.summary(batch)
         let attention = CloudBatchStatus.needsAttention(batch)
+        let ready = CloudBatchStatus.isReady(batch)
         let color = attention ? TesseraeTheme.warning : batch.isActive ? TesseraeTheme.info : TesseraeTheme.success
+        let symbol = attention ? "exclamationmark.circle.fill" : batch.isActive ? "clock" : "paperplane.fill"
+
         return ActivityCard(spacing: 14, hasShadow: true) {
-            ActivityCardRow {
-                Text(title).font(.headline)
-                Text(batch.targets.map(\.name).formatted(.list(type: .and)))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Text(summary)
-                    .font(.caption.weight(.semibold)).foregroundStyle(color)
-                    .accessibilityLabel(attention ? CloudBatchStatus.labels(for: batch).joined(separator: ", ") : summary)
-                    .accessibilityIdentifier("cloud-result-summary-\(batch.id.uuidString)")
-                timestamp(batch.createdAt)
-            } artwork: {
-                ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand activity details",
-                                         collapseHint: "Collapse activity details", onToggle: {
-                    expandedID = isExpanded ? nil : batch.id
-                }) {
-                    CloudActivityThumbnail(batch: batch, context: context, isExpanded: isExpanded,
-                                           status: summary, statusColor: color)
+            ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand activity details",
+                                     collapseHint: "Collapse activity details", onToggle: {
+                expandedID = isExpanded ? nil : batch.id
+            }) {
+                ActivityCardRow(
+                    title: title,
+                    targets: batch.targets.map(\.name).formatted(.list(type: .and)),
+                    createdAt: batch.createdAt,
+                    status: CloudBatchStatus.summary(batch),
+                    compactStatus: ready ? String(localized: "Ready") : nil,
+                    symbol: symbol, color: color,
+                    statusIdentifier: "cloud-result-summary-\(batch.id.uuidString)",
+                    allowsStatusWrap: attention, isExpanded: isExpanded
+                ) {
+                    CloudActivityThumbnail(batch: batch, context: context)
                 }
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("cloud-result-\(batch.id.uuidString)")
             }
+            .accessibilityIdentifier("cloud-result-\(batch.id.uuidString)")
         } details: {
             if isExpanded {
                 CloudSubmissionResultView(id: batch.id, context: context, isActive: isActive, onChanged: requestReload) {
@@ -259,19 +270,11 @@ struct CloudSubmissionActivity: View {
             }
         }
     }
-
-    private func timestamp(_ date: Date) -> some View {
-        Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
-            .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-    }
 }
 
 private struct CloudActivityThumbnail: View {
     let batch: CloudSubmissionBatch
     let context: CloudPresentationContext
-    let isExpanded: Bool
-    let status: String
-    let statusColor: Color
     @Environment(ConnectionHost.self) private var host
     @State private var image: UIImage?
 
@@ -283,7 +286,7 @@ private struct CloudActivityThumbnail: View {
     private var artworkSize: CGSize {
         guard let geometry = rasterTask?.raster?.geometry,
               geometry.width > 0, geometry.height > 0 else {
-            return CGSize(width: ActivityCardMetrics.previewSize.width, height: 70)
+            return ActivityCardMetrics.previewSize
         }
         let canvas = ActivityCardMetrics.previewSize
         let scale = min(canvas.width / CGFloat(geometry.width), canvas.height / CGFloat(geometry.height))
@@ -310,19 +313,7 @@ private struct CloudActivityThumbnail: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(alignment: .topTrailing) {
-            ActivityStatusBadge(label: status, symbol: batch.isActive ? "clock"
-                : CloudBatchStatus.isReady(batch) ? "paperplane.fill" : "exclamationmark.circle.fill", color: statusColor)
-                .padding(5)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
-                .background(.thinMaterial, in: Circle())
-                .padding(5)
-        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
         .frame(width: ActivityCardMetrics.previewSize.width, height: ActivityCardMetrics.previewSize.height)
         .accessibilityHidden(true)
         .task(id: rasterTask?.id) {
@@ -705,7 +696,7 @@ private struct CloudDisplayActivityStatus {
     }
 }
 
-private enum CloudBatchStatus: CaseIterable {
+enum CloudBatchStatus: CaseIterable {
     case generated, generatedWithWarnings, notSent, unconfirmed, waiting
 
     static func readyCount(_ batch: CloudSubmissionBatch) -> Int {
@@ -721,25 +712,26 @@ private enum CloudBatchStatus: CaseIterable {
     }
 
     static func summary(_ batch: CloudSubmissionBatch) -> String {
-        if batch.isActive {
-            return batch.kind == .currentPage ? String(localized: "Refreshing…") : String(localized: "Sending…")
-        }
+        // Keep every outcome visible when a partially successful send needs review.
+        if needsAttention(batch) { return labels(for: batch).joined(separator: " · ") }
         if isReady(batch) { return String(localized: "Ready for next wake") }
-        let ready = readyCount(batch)
-        return ready > 0 ? String(localized: "\(ready) of \(batch.targets.count) displays ready")
-            : labels(for: batch).joined(separator: " · ")
+        return batch.kind == .currentPage ? String(localized: "Refreshing…") : String(localized: "Sending…")
     }
 
     static func labels(for batch: CloudSubmissionBatch) -> [String] {
         let outcomes = Dictionary(batch.results.map { ($0.id, $0.outcome) }, uniquingKeysWith: { first, _ in first })
+        return labels(for: batch.targets.map { outcomes[$0.id] }, isActive: batch.isActive)
+    }
+
+    static func labels(for outcomes: [CloudTargetOutcome?], isActive: Bool) -> [String] {
         var counts: [CloudBatchStatus: Int] = [:]
-        for target in batch.targets {
+        for outcome in outcomes {
             let status: CloudBatchStatus
-            switch outcomes[target.id] {
+            switch outcome {
             case .generated(_, let warnings): status = warnings.isEmpty ? .generated : .generatedWithWarnings
             case .refused, .notAttempted: status = .notSent
             case .unknown: status = .unconfirmed
-            case nil: status = batch.isActive ? .waiting : .unconfirmed
+            case nil: status = isActive ? .waiting : .unconfirmed
             }
             counts[status, default: 0] += 1
         }

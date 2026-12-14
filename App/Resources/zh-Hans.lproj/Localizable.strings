@@ -827,6 +827,15 @@
 
 "Dashboard preview" = "仪表盘预览";
 "Preview · %@" = "预览 · %@";
+"Ready" = "已就绪";
+"Submitted" = "已提交";
+"Queued link preview placeholder" = "待发送链接预览占位";
+"Queued photo preview placeholder" = "待发送照片预览占位";
+"Sent composition preview placeholder" = "已发送内容预览占位";
+"Sent composition preview" = "已发送内容预览";
+"Activity preview placeholder" = "活动预览占位";
+"Source composition · %@ was applied per display" = "原始画面 · 各显示屏分别采用%@";
+"Rendered dashboard composition" = "已渲染的仪表盘画面";
 
 "Remove unavailable display" = "移除不可用的显示屏";
 
@@ -1159,7 +1168,7 @@
 "%@ generated with warnings" = "%@ 台已生成，有提示";
 "%@ failed" = "%@ 台失败";
 "%@ not sent" = "%@ 台未发送";
-"%@ unconfirmed" = "%@ 台未确认";
+"%@ unconfirmed" = "%@ 台无法确认";
 "%@ awaiting result" = "%@ 台等待结果";
 "Renders Today" = "今日渲染次数";
 "Charged Renders Today" = "今日计费渲染次数";

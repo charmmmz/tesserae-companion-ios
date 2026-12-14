@@ -6,9 +6,10 @@ import UIKit
 struct ActivityView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var expandedQueuedImageID: String?
-    @State private var expandedJobID: String?
-    @State private var expandedHistoryID: String?
+    @Environment(CompanionPresentation.self) private var presentation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var expandedEntry: ActivityTimeline.Entry?
     @State private var filter: ActivityFilter = .all
     private let previewCanvasSize = ActivityCardMetrics.previewSize
 
@@ -19,65 +20,84 @@ struct ActivityView: View {
     }
 
     var body: some View {
+        let request = isActive ? presentation.sendSubmission.activityRequest : nil
+        let visibleFilter: ActivityFilter = request == nil ? filter : .all
         let timeline = ActivityTimeline(
             jobs: model.jobs,
             history: model.historyItems,
             supportsHistory: model.supportsHistory,
-            filter: filter
+            filter: visibleFilter
         )
         let queuedImages = model.queuedImageRequests.filter {
-            filter.includesQueuedImage(
+            visibleFilter.includesQueuedImage(
                 $0, isActive: model.activeQueuedImageRequestIDs.contains($0.id)
             )
         }
         let queuedLinks = model.queuedLinkRequests.filter {
-            filter.includesQueuedLink(
+            visibleFilter.includesQueuedLink(
                 $0, isActive: model.activeQueuedLinkRequestIDs.contains($0.id)
             )
         }
         let isEmpty = queuedImages.isEmpty && queuedLinks.isEmpty
             && timeline.jobs.isEmpty && timeline.history.isEmpty
 
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                if isEmpty {
-                    ActivityEmptyState(filter: $filter, description: "Dashboard, photo, and link sends will appear here.")
-                }
-                ForEach(queuedImages) { request in
-                    queuedImageCard(request)
-                }
-                ForEach(queuedLinks) { request in
-                    queuedLinkCard(request)
-                }
-                ForEach(timeline.jobs) { job in
-                    activityCard(job)
-                }
-                ForEach(timeline.history) { item in
-                    historyCard(item)
-                }
-                if model.historyNextBeforeID != nil {
-                    Button {
-                        Task { await model.loadMoreHistory() }
-                    } label: {
-                        if model.isLoadingMoreHistory {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            Label(
-                                "Load Older Activity",
-                                systemImage: "clock.badge.plus"
-                            )
-                            .frame(maxWidth: .infinity)
-                        }
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if isEmpty {
+                        ActivityEmptyState(filter: $filter, description: "Dashboard, photo, and link sends will appear here.")
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(model.isLoadingMoreHistory)
-                    .accessibilityIdentifier("activity-load-older")
+                    ForEach(queuedImages) { request in
+                        queuedImageCard(request)
+                    }
+                    ForEach(queuedLinks) { request in
+                        queuedLinkCard(request)
+                    }
+                    ForEach(timeline.jobs) { job in
+                        activityCard(job)
+                    }
+                    ForEach(timeline.history) { item in
+                        historyCard(item)
+                    }
+                    if model.historyNextBeforeID != nil {
+                        Button {
+                            Task { await model.loadMoreHistory() }
+                        } label: {
+                            if model.isLoadingMoreHistory {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                Label(
+                                    "Load Older Activity",
+                                    systemImage: "clock.badge.plus"
+                                )
+                                .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.isLoadingMoreHistory)
+                        .accessibilityIdentifier("activity-load-older")
+                    }
                 }
+                .frame(maxWidth: 820)
+                .padding(16)
+                .frame(maxWidth: .infinity)
+                .id("activity-top")
             }
-            .frame(maxWidth: 820)
-            .padding(16)
-            .frame(maxWidth: .infinity)
+            .task(id: request?.id) {
+                guard let request else { return }
+                filter = .all
+                let entry = timeline.entry(for: request.jobID, in: model.jobs)
+                expandedEntry = entry
+                await Task.yield()
+                guard !Task.isCancelled, presentation.sendSubmission.activityRequest?.id == request.id else { return }
+                if let entry {
+                    scroll.scrollTo(entry, anchor: .top)
+                } else {
+                    scroll.scrollTo("activity-top", anchor: .top)
+                }
+                presentation.sendSubmission.activityRequest = nil
+            }
         }
         .refreshable {
             model.startActivityRefresh()
@@ -109,386 +129,134 @@ struct ActivityView: View {
         .tesseraeScreenBackground()
     }
 
-    private func queuedLinkCard(
-        _ request: SharedLinkRequest
-    ) -> some View {
-        let isActive = model.activeQueuedLinkRequestIDs.contains(request.id)
-
-        return ActivityCard {
-            ActivityCardRow {
-                Text(request.url.host() ?? request.url.absoluteString)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Text(model.displayNames(for: request.deviceIDs))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-
-                HStack(spacing: 6) {
-                    Text(fallbackTitle(request.jobKind))
-                    Text("·")
-                    Text(request.fit.displayName)
-                }
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-
-                Text(isActive ? String(localized: "Retrying…") : queuedLinkStatusLabel(request))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(isActive ? TesseraeTheme.info : queuedLinkStatusColor(request))
-
-                Text(
-                    request.createdAt,
-                    format: .dateTime
-                        .month(.abbreviated)
-                        .day()
-                        .hour()
-                        .minute()
-                )
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.tertiary)
-            } artwork: {
-                queuedLinkArtwork(request)
-            }
+    private func queuedLinkCard(_ request: SharedLinkRequest) -> some View {
+        let busy = model.activeQueuedLinkRequestIDs.contains(request.id)
+        return activityRow(
+            id: request.id,
+            section: .queuedLink,
+            title: request.url.host() ?? request.url.absoluteString,
+            targets: model.displayNames(for: request.deviceIDs),
+            createdAt: request.createdAt,
+            status: ActivityStatusPresentation(queuedLink: request, isActive: busy)
+        ) {
+            cardPreview(
+                image: nil,
+                panel: previewPanel(for: request.deviceIDs),
+                fit: request.fit,
+                placeholderSystemName: artworkSymbol(request.jobKind),
+                accessibilityLabel: "Queued link preview placeholder",
+                accessibilityIdentifier: "queued-link-preview-\(request.id)"
+            )
         } details: {
-            if let lastError = request.lastError,
-               request.status == .failed
-            {
-                Text(lastError)
-                    .font(.caption)
-                    .foregroundStyle(TesseraeTheme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Divider()
-
-            HStack(spacing: 12) {
-                Button {
-                    Task { await model.retryQueuedLink(request) }
-                } label: {
-                    Label(
-                        isActive ? "Retrying…" : "Retry",
-                        systemImage: "arrow.clockwise"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(TesseraeTheme.accentFill)
-                .foregroundStyle(.white)
-                .disabled(isActive || model.connectionMode != .live)
-
-                Button(role: .destructive) {
-                    Task { await model.discardQueuedLink(request) }
-                } label: {
-                    Label("Discard", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(isActive)
-            }
-            .font(.subheadline.weight(.semibold))
-        }
-        .accessibilityIdentifier("queued-link-card-\(request.id)")
-    }
-
-    private func queuedLinkArtwork(
-        _ request: SharedLinkRequest
-    ) -> some View {
-        cardPreview(
-            image: nil,
-            panel: previewPanel(for: request.deviceIDs),
-            fit: request.fit,
-            placeholderSystemName: artworkSymbol(request.jobKind),
-            tint: TesseraeTheme.accent,
-            accessibilityLabel: "Queued link preview placeholder",
-            accessibilityIdentifier: "queued-link-preview-\(request.id)",
-            statusLabel: queuedLinkStatusLabel(request),
-            statusSymbol: queuedLinkStatusSymbol(request),
-            statusColor: queuedLinkStatusColor(request),
-            statusAccessibilityIdentifier:
-                "queued-link-status-\(request.id)"
-        )
-    }
-
-    private func queuedLinkStatusLabel(
-        _ request: SharedLinkRequest
-    ) -> String {
-        switch request.status {
-        case .queued:
-            String(localized: "Waiting")
-        case .submitting:
-            String(localized: "Sending")
-        case .failed:
-            String(localized: "Failed")
+            queueActions(
+                isBusy: busy,
+                retry: { await model.retryQueuedLink(request) },
+                discard: { await model.discardQueuedLink(request) }
+            )
+            sourceDetails(fallbackTitle(request.jobKind), fit: request.fit)
         }
     }
 
-    private func queuedLinkStatusSymbol(
-        _ request: SharedLinkRequest
-    ) -> String {
-        switch request.status {
-        case .queued:
-            "clock"
-        case .submitting:
-            "arrow.triangle.2.circlepath"
-        case .failed:
-            "exclamationmark.triangle.fill"
+    private func queuedImageCard(_ request: SharedImageRequest) -> some View {
+        let thumbnail = model.queuedImagePreviewData[request.id].flatMap {
+            ActivityPhotoCache.shared.image(for: "queued-\(request.id)", data: $0)
         }
-    }
-
-    private func queuedLinkStatusColor(
-        _ request: SharedLinkRequest
-    ) -> Color {
-        switch request.status {
-        case .queued, .submitting:
-            TesseraeTheme.info
-        case .failed:
-            TesseraeTheme.danger
-        }
-    }
-
-    private func queuedImageCard(
-        _ request: SharedImageRequest
-    ) -> some View {
-        let thumbnail = model.queuedImagePreviewData[request.id]
-            .flatMap {
-                ActivityPhotoCache.shared.image(
-                    for: "queued-\(request.id)",
-                    data: $0
-                )
-            }
-        let isExpanded = expandedQueuedImageID == request.id
-        let isActive = model.activeQueuedImageRequestIDs.contains(request.id)
-
-        return ActivityCard {
-            ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand photo preview",
-                                     collapseHint: "Collapse photo preview", onToggle: {
-                guard thumbnail != nil else { return }
-                expandedQueuedImageID = isExpanded ? nil : request.id
-            }) {
-                ActivityCardRow {
-                    Text("Queued photo")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    Text(model.displayNames(for: request.deviceIDs))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-
-                    HStack(spacing: 6) {
-                        Text("File")
-                        Text("·")
-                        Text(request.fit.displayName)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-
-                    Text(isActive ? String(localized: "Retrying…") : queuedImageStatusLabel(request))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(isActive ? TesseraeTheme.info : queuedImageStatusColor(request))
-
-                    Text(
-                        request.createdAt,
-                        format: .dateTime
-                            .month(.abbreviated)
-                            .day()
-                            .hour()
-                            .minute()
-                    )
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.tertiary)
-                } artwork: {
-                    queuedImageArtwork(request, thumbnail: thumbnail)
-                }
-            }
+        let busy = model.activeQueuedImageRequestIDs.contains(request.id)
+        return activityRow(
+            id: request.id,
+            section: .queuedImage,
+            title: String(localized: "Photo"),
+            targets: model.displayNames(for: request.deviceIDs),
+            createdAt: request.createdAt,
+            status: ActivityStatusPresentation(queuedImage: request, isActive: busy)
+        ) {
+            cardPreview(
+                image: thumbnail,
+                panel: previewPanel(for: request.deviceIDs),
+                fit: request.fit,
+                placeholderSystemName: "photo.badge.clock",
+                accessibilityLabel: thumbnail == nil
+                    ? "Queued photo preview placeholder"
+                    : "Queued photo preview",
+                accessibilityIdentifier: "queued-image-preview-\(request.id)"
+            )
         } details: {
-            if let thumbnail, isExpanded {
+            queueActions(
+                isBusy: busy,
+                retry: { await model.retryQueuedImage(request) },
+                discard: { await model.discardQueuedImage(request) }
+            )
+            sourceDetails(String(localized: "File"), fit: request.fit)
+            if let thumbnail {
                 expandedPhoto(thumbnail)
-                    .transition(.opacity)
             }
-
-            if let lastError = request.lastError,
-               request.status == .failed
-            {
-                Text(lastError)
-                    .font(.caption)
-                    .foregroundStyle(TesseraeTheme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Divider()
-
-            HStack(spacing: 12) {
-                Button {
-                    Task { await model.retryQueuedImage(request) }
-                } label: {
-                    Label(
-                        isActive ? "Retrying…" : "Retry",
-                        systemImage: "arrow.clockwise"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(TesseraeTheme.accentFill)
-                .foregroundStyle(.white)
-                .disabled(isActive || model.connectionMode != .live)
-
-                Button(role: .destructive) {
-                    Task { await model.discardQueuedImage(request) }
-                } label: {
-                    Label("Discard", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(isActive)
-            }
-            .font(.subheadline.weight(.semibold))
         }
         .task(id: request.id) {
             await model.loadQueuedImagePreview(request)
         }
-        .accessibilityIdentifier("queued-image-card-\(request.id)")
     }
 
-    private func queuedImageArtwork(
-        _ request: SharedImageRequest,
-        thumbnail: UIImage?
+    private func queueActions(
+        isBusy: Bool,
+        retry: @escaping @MainActor () async -> Void,
+        discard: @escaping @MainActor () async -> Void
     ) -> some View {
-        cardPreview(
-            image: thumbnail,
-            panel: previewPanel(for: request.deviceIDs),
-            fit: request.fit,
-            placeholderSystemName: "photo.badge.clock",
-            tint: TesseraeTheme.accent,
-            accessibilityLabel: thumbnail == nil
-                ? "Queued photo preview placeholder"
-                : "Queued photo preview",
-            accessibilityIdentifier: "queued-image-preview-\(request.id)",
-            statusLabel: queuedImageStatusLabel(request),
-            statusSymbol: queuedImageStatusSymbol(request),
-            statusColor: queuedImageStatusColor(request),
-            statusAccessibilityIdentifier:
-                "queued-image-status-\(request.id)"
-        )
-    }
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            ActivityRepeatButton(
+                title: isBusy ? "Retrying…" : "Retry",
+                accessibilityTitle: isBusy ? Text("Retrying…") : Text("Retry"),
+                isWorking: isBusy
+            ) {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { expandedEntry = nil }
+                Task { await retry() }
+            }
+            .disabled(isBusy || model.connectionMode != .live)
 
-    private func queuedImageStatusLabel(
-        _ request: SharedImageRequest
-    ) -> String {
-        switch request.status {
-        case .queued:
-            String(localized: "Waiting")
-        case .submitting:
-            String(localized: "Sending")
-        case .failed:
-            String(localized: "Failed")
+            Button(role: .destructive) {
+                Task { await discard() }
+            } label: {
+                Label("Discard", systemImage: "trash")
+                    .frame(minHeight: 30)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isBusy)
         }
+        .font(.subheadline.weight(.semibold))
     }
 
-    private func queuedImageStatusSymbol(
-        _ request: SharedImageRequest
-    ) -> String {
-        switch request.status {
-        case .queued:
-            "clock"
-        case .submitting:
-            "arrow.triangle.2.circlepath"
-        case .failed:
-            "exclamationmark.triangle.fill"
-        }
-    }
-
-    private func queuedImageStatusColor(
-        _ request: SharedImageRequest
-    ) -> Color {
-        switch request.status {
-        case .queued, .submitting:
-            TesseraeTheme.info
-        case .failed:
-            TesseraeTheme.danger
-        }
-    }
-
-    @ViewBuilder
     private func activityCard(_ job: PushJob) -> some View {
-        let thumbnail = model.activityThumbnailData[job.id]
-            .flatMap {
-                ActivityPhotoCache.shared.image(
-                    for: "\(model.activeStorageID ?? "unknown")-\(job.id)",
-                    data: $0
-                )
-            }
-
-        if let thumbnail {
-            ActivityDisclosureButton(isExpanded: expandedJobID == job.id, expandHint: "Expand photo preview",
-                                     collapseHint: "Collapse photo preview", onToggle: {
-                expandedJobID = expandedJobID == job.id ? nil : job.id
-            }) {
-                activityCardContent(
-                    job,
-                    thumbnail: thumbnail,
-                    isExpanded: expandedJobID == job.id
-                )
-            }
-            .accessibilityIdentifier("activity-photo-card-\(job.id)")
-        } else {
-            activityCardContent(
-                job,
-                thumbnail: nil,
-                isExpanded: false
+        let thumbnail = model.activityThumbnailData[job.id].flatMap {
+            ActivityPhotoCache.shared.image(
+                for: "\(model.activeStorageID ?? "unknown")-\(job.id)",
+                data: $0
             )
         }
-    }
-
-    private func activityCardContent(
-        _ job: PushJob,
-        thumbnail: UIImage?,
-        isExpanded: Bool
-    ) -> some View {
-        ActivityCard(spacing: isExpanded ? 14 : 0, hasShadow: true) {
-            ActivityCardRow {
-                Text(job.label ?? fallbackTitle(job.kind))
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Text(model.displayNames(for: job.targetDeviceIDs))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-
-                if let sourceLabel = linkSourceLabel(job.kind) {
-                    Label(
-                        sourceLabel,
-                        systemImage: artworkSymbol(job.kind)
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                }
-
-                statusSummary(ActivityStatusPresentation(job: job), isExpanded: isExpanded)
-                    .accessibilityIdentifier("activity-summary-\(job.id)")
-
-                Text(
-                    job.createdAt,
-                    format: .dateTime
-                        .month(.abbreviated)
-                        .day()
-                        .hour()
-                        .minute()
-                )
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.tertiary)
-            } artwork: {
-                jobArtwork(job, thumbnail: thumbnail)
-            }
+        return activityRow(
+            id: job.id,
+            section: .job,
+            title: job.label ?? fallbackTitle(job.kind),
+            targets: model.displayNames(for: job.targetDeviceIDs),
+            createdAt: job.createdAt,
+            status: ActivityStatusPresentation(job: job)
+        ) {
+            cardPreview(
+                image: thumbnail,
+                panel: previewPanel(for: job.targetDeviceIDs),
+                fit: nil,
+                placeholderSystemName: artworkSymbol(job.kind),
+                accessibilityLabel: thumbnail == nil
+                    ? "Activity preview placeholder"
+                    : "Sent photo preview",
+                accessibilityIdentifier: "activity-preview-\(job.id)"
+            )
         } details: {
-            if let thumbnail, isExpanded {
+            if let thumbnail {
                 expandedPhoto(thumbnail)
-                    .transition(.opacity)
+            } else if let label = job.label, label != fallbackTitle(job.kind) {
+                sourceDetails(fallbackTitle(job.kind))
             }
         }
     }
@@ -500,75 +268,44 @@ struct ActivityView: View {
                 data: $0
             )
         }
-        let isExpanded = expandedHistoryID == item.id
-        let isResending = model.activeOperationIDs.contains(
-            "history-\(item.id)"
-        )
-
-        return ActivityCard(spacing: isExpanded ? 14 : 0) {
-            ActivityCardRow {
-                Text(item.label)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(model.displayNames(for: item))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                statusSummary(ActivityStatusPresentation(history: item), isExpanded: isExpanded)
-                    .accessibilityIdentifier("history-summary-\(item.id)")
-                HStack(spacing: 6) {
-                    Text(item.source.replacingOccurrences(
-                        of: "_",
-                        with: " "
-                    ).capitalized)
-                    if let fit = item.fit {
-                        Text("·")
-                        Text(fit.displayName)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                Text(
-                    item.createdAt,
-                    format: .dateTime
-                        .month(.abbreviated)
-                        .day()
-                        .hour()
-                        .minute()
-                )
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.tertiary)
-
-                if item.resendable {
-                    ActivityRepeatButton(
-                        title: "Resend",
-                        accessibilityTitle: Text(isResending ? "Resending…" : "Resend"),
-                        isWorking: isResending
-                    ) {
-                        Task { await model.resend(item) }
-                    }
-                    .accessibilityIdentifier("history-resend-\(item.id)")
-                }
-            } artwork: {
-                ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand composition preview",
-                                         collapseHint: "Collapse composition preview", onToggle: {
-                    guard preview != nil else { return }
-                    expandedHistoryID = isExpanded ? nil : item.id
-                }) {
-                    historyArtwork(item, preview: preview)
-                }
-                .accessibilityIdentifier("history-card-\(item.id)")
-            }
+        let isResending = model.activeOperationIDs.contains("history-\(item.id)")
+        let canResend = model.supportsHistory && item.resendable
+        return activityRow(
+            id: item.id,
+            section: .history,
+            title: item.label,
+            targets: model.displayNames(for: item),
+            createdAt: item.createdAt,
+            status: ActivityStatusPresentation(history: item)
+        ) {
+            cardPreview(
+                image: preview,
+                panel: previewPanel(for: item),
+                fit: nil,
+                placeholderSystemName: item.fit == nil ? "rectangle.grid.2x2" : "photo",
+                accessibilityLabel: preview == nil
+                    ? "Sent composition preview placeholder"
+                    : "Sent composition preview",
+                accessibilityIdentifier: "history-preview-\(item.id)"
+            )
         } details: {
-            if let preview, isExpanded {
-                VStack(alignment: .leading, spacing: 8) {
-                    expandedPhoto(preview)
-                    Text(historyPreviewCaption(item))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            let source = item.source.replacingOccurrences(of: "_", with: " ").capitalized
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    sourceDetails(source, fit: item.fit).fixedSize()
+                    Spacer(minLength: 12)
+                    if canResend { resendButton(item, isBusy: isResending) }
                 }
-                .transition(.opacity)
+                VStack(alignment: .leading, spacing: 8) {
+                    sourceDetails(source, fit: item.fit)
+                    if canResend { resendButton(item, isBusy: isResending) }
+                }
+            }
+            if let preview {
+                expandedPhoto(preview)
+                Text(historyPreviewCaption(item))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .task(id: model.previewGeneration) {
@@ -576,52 +313,74 @@ struct ActivityView: View {
         }
     }
 
-    @ViewBuilder
-    private func historyArtwork(
-        _ item: HistoryItem,
-        preview: UIImage?
-    ) -> some View {
-        let status = ActivityStatusPresentation(history: item)
-
-        cardPreview(
-            image: preview,
-            panel: previewPanel(for: item),
-            fit: nil,
-            placeholderSystemName: item.fit == nil
-                ? "rectangle.grid.2x2"
-                : "photo",
-            tint: TesseraeTheme.accent,
-            accessibilityLabel: preview == nil
-                ? "Sent composition preview placeholder"
-                : "Sent composition preview",
-            accessibilityIdentifier: "history-preview-\(item.id)",
-            statusLabel: status.label,
-            statusSymbol: status.symbol,
-            statusColor: status.color,
-            statusAccessibilityIdentifier: "history-status-\(item.id)"
-        )
+    private func resendButton(_ item: HistoryItem, isBusy: Bool) -> some View {
+        ActivityRepeatButton(
+            title: "Resend",
+            accessibilityTitle: isBusy ? Text("Resending…") : Text("Resend"),
+            isWorking: isBusy
+        ) {
+            Task { await model.resend(item) }
+        }
+        .accessibilityIdentifier("history-resend-\(item.id)")
     }
 
-    private func jobArtwork(
-        _ job: PushJob,
-        thumbnail: UIImage?
+    private func sourceDetails(_ source: String, fit: ImageFitMode? = nil) -> some View {
+        Text([source, fit?.displayName].compactMap { $0 }.joined(separator: " · "))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func activityRow<Artwork: View, Details: View>(
+        id: String,
+        section: ActivityTimeline.Entry.Section,
+        title: String,
+        targets: String,
+        createdAt: Date,
+        status: ActivityStatusPresentation,
+        @ViewBuilder artwork: () -> Artwork,
+        @ViewBuilder details: () -> Details
     ) -> some View {
-        let status = ActivityStatusPresentation(job: job)
-        return cardPreview(
-            image: thumbnail,
-            panel: previewPanel(for: job.targetDeviceIDs),
-            fit: nil,
-            placeholderSystemName: artworkSymbol(job.kind),
-            tint: TesseraeTheme.accent,
-            accessibilityLabel: thumbnail == nil
-                ? "Activity preview placeholder"
-                : "Sent photo preview",
-            accessibilityIdentifier: "activity-preview-\(job.id)",
-            statusLabel: status.label,
-            statusSymbol: status.symbol,
-            statusColor: status.color,
-            statusAccessibilityIdentifier: "activity-status-\(job.id)"
-        )
+        let entry = ActivityTimeline.Entry(section: section, id: id)
+        let identifier = section == .job ? "activity-photo-card-\(id)" : "\(section.rawValue)-card-\(id)"
+        let isExpanded = expandedEntry == entry
+        return ActivityCard(hasShadow: section == .job) {
+            ActivityDisclosureButton(isExpanded: isExpanded, expandHint: "Expand activity details",
+                                     collapseHint: "Collapse activity details", onToggle: {
+                expandedEntry = isExpanded ? nil : entry
+            }) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ActivityCardRow(
+                        title: title, targets: targets, createdAt: createdAt,
+                        status: status.label, compactStatus: status.compactLabel,
+                        symbol: status.symbol, color: status.color,
+                        statusIdentifier: "\(section.rawValue)-status-\(id)",
+                        summaryIdentifier: "\(section.rawValue)-summary-\(id)",
+                        isExpanded: isExpanded
+                    ) {
+                        artwork()
+                    }
+                    if isExpanded {
+                        if let explanation = status.explanation {
+                            Text(explanation)
+                                .font(.footnote)
+                                .foregroundStyle(status.needsAttention ? TesseraeTheme.danger : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        // Jobs have no secondary actions, so their enlarged photo also collapses on tap.
+                        if section == .job { details() }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier(identifier)
+        } details: {
+            if isExpanded && section != .job {
+                Divider()
+                details()
+            }
+        }
+        .id(entry)
     }
 
     private func cardPreview(
@@ -629,103 +388,33 @@ struct ActivityView: View {
         panel: PanelProfile?,
         fit: ImageFitMode?,
         placeholderSystemName: String,
-        tint: Color,
-        accessibilityLabel: String,
-        accessibilityIdentifier: String,
-        statusLabel: String,
-        statusSymbol: String,
-        statusColor: Color,
-        statusAccessibilityIdentifier: String
+        accessibilityLabel: LocalizedStringKey,
+        accessibilityIdentifier: String
     ) -> some View {
-        let fittedSize = previewSize(for: panel)
-
+        let size = previewSize(for: panel)
         return ZStack {
-            Color.clear
-                .accessibilityHidden(true)
-
-            ZStack(alignment: .topTrailing) {
-                ZStack {
-                    RoundedRectangle(
-                        cornerRadius: 12,
-                        style: .continuous
-                    )
-                    .fill(Color.primary.opacity(0.055))
-
-                    if let image {
-                        previewImage(
-                            image,
-                            panel: panel,
-                            fit: fit,
-                            size: fittedSize
-                        )
-                    } else {
-                        ViewThatFits(in: .vertical) {
-                            VStack(spacing: 4) {
-                                Image(systemName: placeholderSystemName)
-                                    .font(.title2)
-                                if let panel { previewResolution(panel) }
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            if let panel { previewResolution(panel) }
-                        }
-                        .padding(5)
-                        .foregroundStyle(tint)
-                    }
-                }
-                .frame(
-                    width: fittedSize.width,
-                    height: fittedSize.height
-                )
-                .clipShape(
-                    RoundedRectangle(
-                        cornerRadius: 12,
-                        style: .continuous
-                    )
-                )
-                .overlay {
-                    RoundedRectangle(
-                        cornerRadius: 12,
-                        style: .continuous
-                    )
-                    .stroke(.white.opacity(0.16), lineWidth: 1)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(accessibilityLabel))
-                .accessibilityValue(
-                    panel.map {
-                        Text("\($0.width) by \($0.height)")
-                    } ?? Text("")
-                )
-                .accessibilityIdentifier(accessibilityIdentifier)
-
-                ActivityStatusBadge(
-                    label: statusLabel,
-                    symbol: statusSymbol,
-                    color: statusColor
-                )
-                .padding(6)
-                .accessibilityIdentifier(
-                    statusAccessibilityIdentifier
-                )
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.055))
+            if let image {
+                previewImage(image, panel: panel, fit: fit, size: size)
+            } else {
+                Image(systemName: placeholderSystemName)
+                    .font(.title3)
+                    .foregroundStyle(TesseraeTheme.accent)
+                    .accessibilityHidden(true)
             }
-            .frame(
-                width: fittedSize.width,
-                height: fittedSize.height
-            )
         }
-        .frame(
-            width: previewCanvasSize.width,
-            height: previewCanvasSize.height
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityLabel))
+        .accessibilityValue(
+            panel.map {
+                Text("\($0.width) by \($0.height)")
+            } ?? Text("")
         )
-    }
-
-    private func previewResolution(_ panel: PanelProfile) -> some View {
-        Text("\(panel.width) × \(panel.height)")
-            .font(.caption2.monospaced())
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .minimumScaleFactor(0.68)
-            .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier(accessibilityIdentifier)
+        .frame(width: previewCanvasSize.width, height: previewCanvasSize.height)
     }
 
     @ViewBuilder
@@ -848,19 +537,6 @@ struct ActivityView: View {
         return String(localized: "Rendered dashboard composition")
     }
 
-    private func statusSummary(
-        _ status: ActivityStatusPresentation,
-        isExpanded: Bool
-    ) -> some View {
-        ActivityResultStatus(
-            label: status.label,
-            color: status.color,
-            explanation: isExpanded || status.needsAttention ? status.explanation : nil,
-            explanationColor: status.needsAttention ? TesseraeTheme.danger : .secondary
-        )
-        .accessibilityHint(status.explanation ?? "")
-    }
-
     private func fallbackTitle(_ kind: PushJobKind) -> String {
         switch kind {
         case .imagePush:
@@ -875,15 +551,6 @@ struct ActivityView: View {
             String(localized: "Resent item")
         case .lineupAction:
             String(localized: "Lineup")
-        }
-    }
-
-    private func linkSourceLabel(_ kind: PushJobKind) -> String? {
-        switch kind {
-        case .imageURLPush, .webpagePush:
-            fallbackTitle(kind)
-        case .dashboardPush, .imagePush, .historyResend, .lineupAction:
-            nil
         }
     }
 
@@ -907,9 +574,9 @@ struct ActivityView: View {
 
 private extension ActivityStatusPresentation {
     var color: Color {
-        if needsAttention { return TesseraeTheme.danger }
+        if needsAttention && kind != .waiting { return TesseraeTheme.danger }
         return switch kind {
-        case .queued, .sending, .busy, .paused: TesseraeTheme.info
+        case .waiting, .retrying, .queued, .sending, .busy, .paused: TesseraeTheme.info
         case .quiet, .adjusted, .fallback: .indigo
         case .ready, .partlyReady, .actionSent, .webhookSent,
              .homeAssistantSent, .refreshRequested, .unchanged, .passed:

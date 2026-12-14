@@ -5,6 +5,19 @@ import Testing
 
 @Suite("Activity status and attention filtering")
 struct ActivityPresentationTests {
+    @Test("A Cloud summary distinguishes pending, unconfirmed and unsent displays")
+    func cloudMixedSummary() throws {
+        let frame = try JSONDecoder().decode(CloudFrameEvidence.self, from: Data(#"{"digest":"test","bytes":128}"#.utf8))
+        let outcomes: [CloudTargetOutcome?] = [
+            .generated(frame, warnings: []), .notAttempted(.stopped),
+            .unknown(.network, message: "Timeout"), nil
+        ]
+        #expect(CloudBatchStatus.labels(for: outcomes, isActive: true)
+                == ["1 ready", "1 not sent", "1 unconfirmed", "1 sending"])
+        #expect(CloudBatchStatus.labels(for: outcomes, isActive: false)
+                == ["1 ready", "1 not sent", "2 unconfirmed"])
+    }
+
     @Test("Server delivery outcomes do not claim a physical screen refresh", arguments: [
         ("sent", ActivityStatusPresentation.Kind.ready),
         ("published", .ready), ("succeeded", .ready),
@@ -18,6 +31,43 @@ struct ActivityPresentationTests {
         let presentation = ActivityStatusPresentation(history: history(status: status))
         #expect(presentation.kind == kind)
         #expect(!presentation.needsAttention)
+    }
+
+    @Test("Compact labels keep the full delivery outcome for details and VoiceOver")
+    func compactLabels() {
+        let accepted = ActivityStatusPresentation(job: job(status: .accepted))
+        #expect(accepted.compactLabel == String(localized: "Submitted"))
+        #expect(accepted.label == String(localized: "Queued"))
+
+        let published = ActivityStatusPresentation(history: history(status: "published"))
+        #expect(published.compactLabel == String(localized: "Ready"))
+        #expect(published.label == String(localized: "Ready for Display"))
+
+        let action = ActivityStatusPresentation(history: history(status: "dispatched"))
+        #expect(action.compactLabel == String(localized: "Sent"))
+        #expect(action.label == String(localized: "Action Sent"))
+
+        let blocked = ActivityStatusPresentation(history: history(status: "blocked"))
+        #expect(blocked.compactLabel == blocked.label)
+    }
+
+    @Test("Local retries clear stale errors without claiming server submission")
+    func localRetry() {
+        let request = SharedImageRequest(
+            instanceID: "server", fileName: "photo.jpg", contentType: "image/jpeg",
+            fit: .fit, deviceIDs: ["desk"], status: .failed, lastError: "  Server unreachable  "
+        )
+        let failed = ActivityStatusPresentation(queuedImage: request, isActive: false)
+        #expect(failed.kind == .failed)
+        #expect(failed.explanation == "Server unreachable")
+        let retry = ActivityStatusPresentation(queuedImage: request, isActive: true)
+        #expect(retry.kind == .retrying)
+        #expect(retry.explanation == nil)
+        let pending = ActivityStatusPresentation(
+            queuedImage: request.updating(status: .queued, error: nil), isActive: false
+        )
+        #expect(pending.kind == .waiting)
+        #expect(pending.compactLabel != ActivityStatusPresentation(job: job(status: .accepted)).compactLabel)
     }
 
     @Test("Normal outcomes remain informational even when the server uses error for a reason", arguments: [
@@ -183,6 +233,27 @@ struct ActivityPresentationTests {
             filter: .needsAttention, now: referenceDate.addingTimeInterval(600)
         )
         #expect(timeline.jobs.map(\.id) == ["job"])
+    }
+
+    @Test("Opening a send result follows its job into canonical history")
+    func sendResultEntry() {
+        let request = job(
+            status: .succeeded,
+            result: PushJobResult(status: .published, deviceIDs: ["desk"], historyEventIDs: ["unloaded", "event"])
+        )
+        let before = ActivityTimeline(
+            jobs: [request], history: [], supportsHistory: true, filter: .all, now: referenceDate
+        )
+        #expect(before.entry(for: request.id, in: [request]) == ActivityTimeline.Entry(section: .job, id: request.id))
+
+        let after = ActivityTimeline(
+            jobs: [request], history: [history(id: "unrelated", status: "sent"), history(id: "event", status: "sent")],
+            supportsHistory: true, filter: .all, now: referenceDate
+        )
+        #expect(after.entry(for: request.id, in: [request]) == ActivityTimeline.Entry(section: .history, id: "event"))
+        #expect(after.entry(for: nil, in: [request]) == nil)
+        #expect(after.entry(for: "other", in: [request]) == nil)
+        #expect(after.entry(for: request.id, in: []) == nil)
     }
 
     private var referenceDate: Date { Date(timeIntervalSince1970: 1_800_000_000) }

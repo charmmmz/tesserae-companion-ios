@@ -1431,7 +1431,7 @@ final class TesseraeCompanionUITests: XCTestCase {
             "Action Sent"
         )
         XCTAssertTrue(historyPreview.exists)
-        XCTAssertTrue(historyResend.exists)
+        XCTAssertFalse(historyResend.exists)
         assertPreview(
             historyPreview,
             hasAspectRatio: 1_200.0 / 1_600.0
@@ -1448,17 +1448,16 @@ final class TesseraeCompanionUITests: XCTestCase {
             historyPreview.frame.minX,
             sharedPhotoTitle.frame.maxX
         )
-        XCTAssertGreaterThan(
-            historyStatus.frame.midX,
-            historyPreview.frame.midX
-        )
-        XCTAssertLessThan(
-            historyStatus.frame.midY,
-            historyPreview.frame.midY
-        )
+        XCTAssertLessThan(historyStatus.frame.midX, historyPreview.frame.minX)
+        XCTAssertGreaterThan(historyStatus.frame.midY, sharedPhotoTitle.frame.midY)
+        let historyCard = app.buttons["history-card-history-demo-photo"]
+        historyCard.tap()
+        XCTAssertTrue(historyResend.waitForExistence(timeout: 2))
         XCTAssertLessThan(historyResend.frame.width, 112)
         XCTAssertEqual(historyResend.label, "Resend")
         XCTAssertFalse(app.buttons["Resend to Original Displays"].exists)
+        historyCard.tap()
+        XCTAssertTrue(historyResend.waitForNonExistence(timeout: 2))
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Activity Compact Cards Dark"
@@ -2004,23 +2003,22 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(historyStatus.exists)
         XCTAssertEqual(historyStatus.label, "Ready for Display")
         XCTAssertTrue(historyPreview.exists)
-        XCTAssertTrue(historyResend.exists)
-        let sharedPhotoTitle = app.staticTexts["Shared Photo"].firstMatch
+        XCTAssertFalse(historyResend.exists)
+        let historyCard = app.buttons["history-card-history-demo-photo"]
+        let sharedPhotoTitle = historyCard.staticTexts["Shared Photo"].firstMatch
         XCTAssertGreaterThan(
             historyPreview.frame.minX,
             sharedPhotoTitle.frame.maxX
         )
-        XCTAssertGreaterThan(
-            historyStatus.frame.midX,
-            historyPreview.frame.midX
-        )
-        XCTAssertLessThan(
-            historyStatus.frame.midY,
-            historyPreview.frame.midY
-        )
+        XCTAssertLessThan(historyStatus.frame.midX, historyPreview.frame.minX)
+        XCTAssertGreaterThan(historyStatus.frame.midY, sharedPhotoTitle.frame.midY)
+        historyCard.tap()
+        XCTAssertTrue(historyResend.waitForExistence(timeout: 2))
         XCTAssertLessThan(historyResend.frame.width, 112)
         XCTAssertEqual(historyResend.label, "Resend")
         XCTAssertFalse(app.buttons["Resend to Original Displays"].exists)
+        historyCard.tap()
+        XCTAssertTrue(historyResend.waitForNonExistence(timeout: 2))
 
         let compactActivityScreenshot = XCTAttachment(
             screenshot: app.screenshot()
@@ -2397,6 +2395,34 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["display-device-details-picpak-kitchen"].waitForExistence(timeout: 3))
     }
 
+    func testUnconfirmedLinkOpensActivityInsteadOfRetrying() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "0"
+        app.launchEnvironment["TESSERAE_UI_TEST_UNCONFIRMED_SEND"] = "1"
+        app.launch()
+        app.onboardingShortcut("onboarding-demo").tap()
+        app.buttons["root-send-action"].tap()
+        app.buttons["Link"].tap()
+        let link = app.textFields["send-link-url"]
+        link.tap()
+        link.typeText("https://example.com/news\n")
+        let send = app.buttons["send-submit"]
+        scrollToButton(send, app: app)
+        send.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["send-review-capsule"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Retry"].exists)
+        app.buttons["View"].tap()
+        XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 5))
+        let jobs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'activity-photo-card-job_'"))
+        XCTAssertTrue(jobs.firstMatch.waitForExistence(timeout: 4))
+        let revealed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Expanded"), object: jobs.firstMatch
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [revealed], timeout: 3), .completed)
+        XCTAssertEqual(jobs.count, 1)
+    }
+
     func testDemoSendSupportsLinkActions() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
@@ -2454,7 +2480,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts["example.com/news"].waitForExistence(timeout: 3)
         )
-        XCTAssertTrue(app.staticTexts["Webpage"].exists)
+        XCTAssertFalse(app.staticTexts["Webpage"].exists)
+        app.staticTexts["example.com/news"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Webpage"].waitForExistence(timeout: 2))
     }
 
     func testSlowActivityRefreshReturnsListToRestingPosition() {

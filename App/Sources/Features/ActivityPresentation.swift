@@ -4,7 +4,7 @@ import TesseraeKit
 /// Server outcomes describe delivery, not an acknowledgement from the physical screen.
 struct ActivityStatusPresentation {
     enum Kind: Equatable, Sendable {
-        case queued, sending, ready, partlyReady, quiet, busy, paused
+        case waiting, retrying, queued, sending, ready, partlyReady, quiet, busy, paused
         case actionSent, webhookSent, homeAssistantSent, refreshRequested
         case unchanged, passed, duplicate, noChangeNeeded, replaced
         case unassigned, noDisplays, notFound, noContent, noAction, outdated
@@ -13,6 +13,8 @@ struct ActivityStatusPresentation {
 
         var label: String {
             switch self {
+            case .waiting: String(localized: "Waiting")
+            case .retrying: String(localized: "Retrying…")
             case .queued: String(localized: "Queued")
             case .sending: String(localized: "Sending")
             case .ready: String(localized: "Ready for Display")
@@ -81,8 +83,8 @@ struct ActivityStatusPresentation {
 
         var symbol: String {
             switch self {
-            case .queued, .busy: "clock"
-            case .sending: "arrow.triangle.2.circlepath"
+            case .waiting, .queued, .busy: "clock"
+            case .sending, .retrying: "arrow.triangle.2.circlepath"
             case .ready, .partlyReady: "paperplane.fill"
             case .actionSent, .webhookSent: "paperplane.fill"
             case .homeAssistantSent: "house.fill"
@@ -111,8 +113,41 @@ struct ActivityStatusPresentation {
     let needsAttention: Bool
 
     var label: String { kind.label }
+    var compactLabel: String {
+        switch kind {
+        case .queued: String(localized: "Submitted")
+        case .ready: String(localized: "Ready")
+        case .actionSent: String(localized: "Sent")
+        default: label
+        }
+    }
+
     var symbol: String { kind.symbol }
     var explanation: String? { detail ?? kind.explanation }
+
+    init(queuedImage request: SharedImageRequest, isActive: Bool) {
+        let state: Kind = switch request.status {
+        case .queued: .waiting
+        case .submitting: .sending
+        case .failed: .failed
+        }
+        self.init(localState: state, isActive: isActive, error: request.lastError)
+    }
+
+    init(queuedLink request: SharedLinkRequest, isActive: Bool) {
+        let state: Kind = switch request.status {
+        case .queued: .waiting
+        case .submitting: .sending
+        case .failed: .failed
+        }
+        self.init(localState: state, isActive: isActive, error: request.lastError)
+    }
+
+    private init(localState: Kind, isActive: Bool, error: String?) {
+        kind = isActive ? .retrying : localState
+        detail = kind == .failed ? Self.nonempty(error) : nil
+        needsAttention = kind == .failed || kind == .waiting
+    }
 
     init(history item: HistoryItem) {
         let raw = item.status.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,18 +236,41 @@ enum ActivityFilter: Hashable, Sendable {
     }
 
     func includesQueuedImage(_ request: SharedImageRequest, isActive: Bool) -> Bool {
-        self == .all || (!isActive && request.status != .submitting)
+        includes(ActivityStatusPresentation(queuedImage: request, isActive: isActive))
     }
 
     func includesQueuedLink(_ request: SharedLinkRequest, isActive: Bool) -> Bool {
-        self == .all || (!isActive && request.status != .submitting)
+        includes(ActivityStatusPresentation(queuedLink: request, isActive: isActive))
     }
 }
 
 /// Reconcile before filtering so switching filters cannot resurrect duplicates.
 struct ActivityTimeline {
+    struct Entry: Hashable {
+        enum Section: String {
+            case queuedLink = "queued-link"
+            case queuedImage = "queued-image"
+            case job = "activity"
+            case history
+        }
+
+        let section: Section
+        let id: String
+    }
+
     let jobs: [PushJob]
     let history: [HistoryItem]
+
+    // A server event can replace a finished job before someone opens the send result.
+    func entry(for jobID: String?, in submittedJobs: [PushJob]) -> Entry? {
+        guard let jobID else { return nil }
+        if jobs.contains(where: { $0.id == jobID }) {
+            return Entry(section: .job, id: jobID)
+        }
+        guard let eventIDs = submittedJobs.first(where: { $0.id == jobID })?.result?.historyEventIDs,
+              let item = history.first(where: { eventIDs.contains($0.id) }) else { return nil }
+        return Entry(section: .history, id: item.id)
+    }
 
     init(
         jobs: [PushJob],
