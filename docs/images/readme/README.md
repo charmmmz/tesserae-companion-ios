@@ -1,8 +1,14 @@
 # README screenshots
 
-Captured on 30 November 2026 from the Cloud Beta working tree based on
+Unless noted below, captured on 30 November 2026 from the Cloud Beta working tree based on
 [`402f9cb`](https://github.com/charmmmz/tesserae-companion-ios/commit/402f9cb),
 with the shared paper grid restored.
+
+The four rows naming an `.xcresult` bundle were refreshed on 13 December
+2026 from the development tree based on
+[`e71430d`](https://github.com/charmmmz/tesserae-companion-ios/commit/e71430d0c4ee5a2c5489a7ce6427ac6401ad0f0c).
+Dashboard settings, component settings and choices use the iPhone 17 Pro
+simulator. Activity uses the iPhone 17 simulator. Both ran iOS 26.5.
 
 - iPhone 18 Pro Simulator, iOS 27.0, in English and light appearance unless
   noted. Rows marked iPhone 17 Pro use iOS 26.5.
@@ -15,17 +21,17 @@ with the shared paper grid restored.
 | --- | --- | --- |
 | `displays-paper-grid.png` | Demo Mode → Displays | `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent` · Displays Root Toolbar |
 | `dashboards-native-title.png` | Demo Mode → Dashboards at the top of the list (iPhone 17 Pro, iOS 26.5) | `TesseraeCompanionUITests.testDashboardLargeTitleCollapsesWhileScrolling` · Dashboards Large Title |
-| `dashboard-settings-paper-grid.png` | Pantry → native Dashboard settings | `DashboardSettingsUITests.testDetailSaveAndPush` · Dashboard native settings |
+| `dashboard-settings-preview.png` | Kitchen → Pantry settings, preview and Push without floating Send | `DashboardSettingsUITests.testDetailSaveAndPush` · Dashboard native settings · migration.xcresult |
 | `lineup-editor-paper-grid.png` | New Manual Lineup → editor | `LineupsUITests.testCreateManualLineupFlow` · Manual Lineup Editor |
 | `gallery-folder-paper-grid.png` | Library → family photo folder | `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent` · Library folder shared toolbar |
 | `send-photo-paper-grid.png` | Send → Use Sample → compact preview and display choices | `AdaptiveLayoutUITests.testPhotoFramingSurvivesDeviceTurn` · Photo composer compact targets |
-| `activity-paper-grid.png` | Demo Mode → Activity | `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent` · Activity Root Toolbar |
+| `activity-compact-summary.png` | Demo Mode → Activity, collapsed summary rows | `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent` · Activity Root Toolbar · app-and-flow.xcresult |
 | `picpak-bluetooth-change-server.png` | Simulated PicPak → authenticated Maintenance → Actions (2 December 2026, iPhone 17e, iOS 27.0, 1170 × 2532, local changes based on `30ac191`) | `TesseraeCompanionUITests.testPicPakChangesToSelfHostedOverSavedWiFiAndCanRetryRejectedCode` · PicPak Bluetooth Maintenance with Change Server |
-| `dashboard-components-paper-grid.png` | Pantry → Demo Reminders settings (iPhone 17 Pro, iOS 26.5) | `DashboardSettingsUITests.testCompactSettingsHierarchyAndFieldDetails` · Dashboard component paper background |
+| `dashboard-components-editor.png` | Pantry → Demo Reminders settings | `DashboardSettingsUITests.testCompactSettingsHierarchyAndFieldDetails` · Dashboard component paper background · more-dash.xcresult |
 | `lineup-selection-paper-grid.png` | New Manual Lineup → Dashboard selection | `LineupsUITests.testCreateManualLineupFlow` · Lineup Dashboard selection paper background |
 | `offline-album-paper-grid.png` | Library → Offline Album → readiness review | `AlbumsAndActivityUITests.testAlbumReviewBackSaveAndCleanReopen` · Album readiness paper background |
 | `gallery-upload-details-paper-grid.png` | Library → simulated upload details | `TesseraeCompanionUITests.testDemoGalleryUploadStartsCollapsedAndOpensDetailsOnTap` · Upload details paper background |
-| `dashboard-choices-paper-grid.png` | Album widget → Media players (iPhone 17 Pro, iOS 26.5) | `DashboardSettingsUITests.testComponentChoicesAndPrioritySurviveNavigationAndSave` · Component media priority saved |
+| `dashboard-choices-editor.png` | Album widget → Media players | `DashboardSettingsUITests.testComponentChoicesAndPrioritySurviveNavigationAndSave` · Component media priority saved · more-dash.xcresult |
 | `lineup-duration-paper-grid.png` | Cycle Lineup → Photo Frame duration (dark) | `LineupsUITests.testCycleSetupRevealsDashboardsAndPreservesTimingWhenChangingDisplay` · Duration sheet — compact, dark |
 
 To refresh, build the app and use its demo journey or the corresponding existing

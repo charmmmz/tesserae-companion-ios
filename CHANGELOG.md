@@ -11,6 +11,33 @@ capabilities.
 
 ## [Unreleased]
 
+### Fixed
+
+- Dashboard settings keep the preview of the display group you opened.
+  Previewing a display leaves the Dashboard's bindings and Push selection intact.
+- The floating Send button no longer covers Dashboard settings. Display
+  details scroll behind Send without a hard cut across the page.
+- Displays with no scheduled updates no longer briefly show an empty
+  Next in Line card when opened or refreshed.
+- Self-hosted sends distinguish ready, partial, quiet and unconfirmed
+  results. An unconfirmed send offers View in Activity to avoid duplicate
+  submissions. A confirmed retryable failure still offers Retry.
+
+### Changed
+
+- When opening or closing a Dashboard, a Library photo or a display on a
+  compact screen, only the preview moves. Lists and controls fade in place.
+  Tap an expanded Dashboard image to collapse it.
+  After paging through Library photos, returning targets the current photo
+  when its thumbnail is visible. Reduce Motion uses system navigation.
+- Cloud and self-hosted Activity now show compact summaries. Tap a row for
+  details, larger previews and available actions. Cloud keeps per-display
+  outcomes and confirmation before a possible duplicate send.
+- Lineups show the reported schedule step in the list and detail. Previous
+  and Next operate on the selected displays when supported.
+- Saved connections show progress or a retry hint on the selected row.
+  Reminders settings show the current selection count alongside sync status.
+
 ## [0.9.0] - 2026-12-02
 
 ### Fixed

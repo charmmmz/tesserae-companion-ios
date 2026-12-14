@@ -34,7 +34,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
   <tr>
     <td align="center"><a href="docs/images/readme/displays-paper-grid.png"><img src="docs/images/readme/displays-paper-grid.png" width="220" alt="Displays overview with hardware, battery, connection type and the server-matched Lineups icon"></a></td>
     <td align="center"><a href="docs/images/readme/dashboards-native-title.png"><img src="docs/images/readme/dashboards-native-title.png" width="220" alt="Saved Dashboards grouped by display with preview and push actions"></a></td>
-    <td align="center"><a href="docs/images/readme/dashboard-settings-paper-grid.png"><img src="docs/images/readme/dashboard-settings-paper-grid.png" width="220" alt="Native Dashboard settings with paper background, shared actions, preview, and configuration controls"></a></td>
+    <td align="center"><a href="docs/images/readme/dashboard-settings-preview.png"><img src="docs/images/readme/dashboard-settings-preview.png" width="220" alt="Native Dashboard settings with paper background, shared actions, preview, and configuration controls"></a></td>
     <td align="center"><a href="docs/images/readme/lineup-editor-paper-grid.png"><img src="docs/images/readme/lineup-editor-paper-grid.png" width="220" alt="Native Lineup editor with consistent icon actions, a target display, and selected Dashboards"></a></td>
   </tr>
   <tr>
@@ -46,7 +46,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
   <tr>
     <td align="center"><a href="docs/images/readme/gallery-folder-paper-grid.png"><img src="docs/images/readme/gallery-folder-paper-grid.png" width="220" alt="Photo Library showing a square grid of sample images, folder actions, and the floating Send button"></a></td>
     <td align="center"><a href="docs/images/readme/send-photo-paper-grid.png"><img src="docs/images/readme/send-photo-paper-grid.png" width="220" alt="Photo composer with a compact one-tap fit button, compact display choices and the upper-right Send action"></a></td>
-    <td align="center"><a href="docs/images/readme/activity-paper-grid.png"><img src="docs/images/readme/activity-paper-grid.png" width="220" alt="Activity showing recent content and send outcomes"></a></td>
+    <td align="center"><a href="docs/images/readme/activity-compact-summary.png"><img src="docs/images/readme/activity-compact-summary.png" width="220" alt="Activity showing recent content and send outcomes"></a></td>
     <td align="center"><a href="docs/images/readme/picpak-bluetooth-change-server.png"><img src="docs/images/readme/picpak-bluetooth-change-server.png" width="220" alt="PicPak Bluetooth Maintenance showing Automatic mode and Change Server"></a></td>
   </tr>
   <tr>
@@ -62,7 +62,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
 
 <table>
   <tr>
-    <td align="center"><a href="docs/images/readme/dashboard-components-paper-grid.png"><img src="docs/images/readme/dashboard-components-paper-grid.png" width="220" alt="Dashboard widget settings grouped into selections, text, and numbers"></a></td>
+    <td align="center"><a href="docs/images/readme/dashboard-components-editor.png"><img src="docs/images/readme/dashboard-components-editor.png" width="220" alt="Dashboard widget settings grouped into selections, text, and numbers"></a></td>
     <td align="center"><a href="docs/images/readme/lineup-selection-paper-grid.png"><img src="docs/images/readme/lineup-selection-paper-grid.png" width="220" alt="Lineup Dashboard selection with shared Done action and two saved Dashboards in playback order"></a></td>
     <td align="center"><a href="docs/images/readme/offline-album-paper-grid.png"><img src="docs/images/readme/offline-album-paper-grid.png" width="220" alt="Offline Album review with a photo summary and display readiness checks"></a></td>
     <td align="center"><a href="docs/images/readme/gallery-upload-details-paper-grid.png"><img src="docs/images/readme/gallery-upload-details-paper-grid.png" width="220" alt="Photo upload details grouped by Gallery folder"></a></td>
@@ -74,7 +74,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
     <td align="center"><sub><strong>Uploads</strong><br>Follow individual photos</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><a href="docs/images/readme/dashboard-choices-paper-grid.png"><img src="docs/images/readme/dashboard-choices-paper-grid.png" width="220" alt="Dashboard choices with ordered selections and a shared Refresh and Done capsule"></a></td>
+    <td colspan="2" align="center"><a href="docs/images/readme/dashboard-choices-editor.png"><img src="docs/images/readme/dashboard-choices-editor.png" width="220" alt="Dashboard choices with ordered selections and a shared Refresh and Done capsule"></a></td>
     <td colspan="2" align="center"><a href="docs/images/readme/lineup-duration-paper-grid.png"><img src="docs/images/readme/lineup-duration-paper-grid.png" width="220" alt="Lineup duration picker with consistent Done action and dark paper background"></a></td>
   </tr>
   <tr>
@@ -97,14 +97,19 @@ controls depend on your server and firmware; the TestFlight build may differ.
 - **Dashboards:** browse and push saved content. On compatible servers, edit
   names, icons, display bindings, appearance, declared inputs and individual
   widget settings, including conditional fields, sliders, locations and colors.
-  Saves preserve other content and keep Push as a separate action.
+  Settings keep the opening display's preview. Save and Push remain separate.
 - **Lineups:** create and edit Daily, Keep Fresh, Cycle and Manual playback on
   servers with Lineup authoring support, or inspect and control existing Lineups.
+  Previous and Next change the schedule step on the selected displays.
 - **Library:** browse Gallery folders in square or original-ratio photo grids,
   adjust the grid density, upload photos and send a saved image. Supported
-  displays can also use server-managed Offline Albums.
+  displays can also use server-managed Offline Albums. Returning from a photo
+  targets its visible thumbnail, even after you swipe to another photo.
 - **Send and Share:** send photos, image URLs and webpage snapshots; frame images
   for each display; share from other iOS apps; or run common actions in Shortcuts.
+- **Activity:** see content, targets, status and time at a glance. Expand a row
+  to check the outcome or retry when available. If a send is unconfirmed,
+  choose View to check Activity before sending again.
 - **Personal Data:** opt in to selected Apple Reminders lists or Apple Health
   summaries, with independent permissions and server retention settings.
 

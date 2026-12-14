@@ -240,9 +240,11 @@ Message hosts belong to page content inside navigation containers,
 including modal stacks. Capsules float 8 points below the window's top safe area,
 directly below the Dynamic Island/status bar. A non-key window presents them above
 navigation and sheets; touches outside an actionable capsule pass through.
-The independent Send button
-keeps a fixed position when messages appear; scrolling content reserves its
-height so the final item remains reachable. Transient confirmations do not move
+The independent Send button keeps a fixed position when messages appear.
+Display details scroll behind Send. Reserve space at the end of the content
+so the last row can scroll clear of the button. Dashboard editing
+and Cloud Dashboard details with Push hide the global Send button until
+returning to the list or switching tabs. Transient confirmations do not move
 content. Persistent/actionable messages reserve only their measured overlap with
 page content. Navigation
 titles and toolbars stay fixed. Gallery density follows the available width without
@@ -254,9 +256,11 @@ Simple toolbar, modal and completion actions use SF Symbols with native button
 chrome: checkmark for Save/Done/confirming a new Lineup, xmark for Cancel/Close,
 and a chevron for Back. New Folder uses plus. Send and Share composers use a
 paper-plane action in the upper-right toolbar, with progress replacing the icon
-during submission. In-app Send closes immediately after submission; its
-presentation-owned session keeps the foreground send alive and the message
-capsule shows progress, confirmation or a failure with Retry. The progress ring
+during submission. In-app Send closes immediately after submission. Its
+presentation-owned session keeps the foreground send alive. The message
+shows progress and the reported outcome. A self-hosted send that cannot
+be confirmed opens Activity through View. Retry is available only for a
+confirmed retryable failure. The progress ring
 uses the theme accent. Display choices use compact rows, smaller trailing selection
 marks and a subtle selected background. The localized action title remains
 the accessibility name when the visible label is icon-only. Connect, Review,
@@ -596,6 +600,40 @@ references and are not bundled in the app.
 - Device status cards use generous spacing and one clear primary action.
 - Motion is limited to navigation, progress, and state transitions and
   respects Reduce Motion.
+
+### 5.5 Preview navigation and feedback
+
+- Animate a single image between its visible source and the detail preview
+  for Dashboards, Library photos and compact display details. Fit it to the
+  actual artwork bounds. Fade the list and its search field out in place.
+  As the preview grows, fade in the detail fields and actions at their final
+  positions and normal size. Keep horizontal page movement out of this
+  transition. Reverse it on Back and follow the user's swipe, restoring
+  the detail page if the gesture is cancelled.
+  Use ordinary navigation for missing or offscreen images, text rows and
+  Reduce Motion. Keep regular split-view selection in wide windows.
+- Expand the existing Dashboard image within the card. Tap the expanded
+  image or the collapse button to return it to the row. Avoid briefly showing
+  a loading indicator for a fast settings response.
+- Self-hosted Dashboard settings inherit the preview device from the opening group.
+  Match cards by group and Dashboard ID, keep thumbnail expansion separate
+  from navigation and leave the actual Push selection independent. Cloud
+  navigation revalidates access and fetches fresh display frames on entry.
+- Library returns to the photo currently being viewed, including changes
+  made in full screen. Use a matching visible thumbnail when available.
+- In display details, show Next in Line when there is an upcoming event
+  or an error to retry. Keep an existing schedule visible during refresh
+  and omit the card while checking an empty schedule.
+- Keep Lineup controls next to the reported schedule step. Respect the
+  selected targets and distinguish incomplete or mixed reports.
+- Activity summaries pair content with targets and status with time.
+  Reveal explanations, previews and available actions on expansion. Allow
+  more lines at accessibility text sizes. A submitted job still needs a
+  display refresh.
+- Settings shows the current Reminders selection alongside sync status so
+  pending selections stay distinct from the last uploaded snapshot.
+- While switching saved connections, keep the previous checkmark and show
+  progress on the requested row. Show failures on that row.
 
 ## 6. Native iOS architecture
 
