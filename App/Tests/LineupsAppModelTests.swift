@@ -335,6 +335,29 @@ final class LineupsAppModelTests: XCTestCase {
         XCTAssertEqual(LineupNavigationState(targetIDs: ["a", "b", "missing"], current: [report, .init(deviceID: "b", pageID: "news")]), .mixedPages(missing: 1))
     }
 
+    func testScheduleSummaryKeepsSelectedStepAndIncompleteReportsDistinct() throws {
+        let dashboards = try scheduleFixture([
+            "dashboards": [["pageId": "weather", "name": "Forecast", "missing": false, "dwellMinutes": 30]]
+        ]).dashboards
+        let reports = [
+            LineupCurrent(deviceID: "a", pageID: "weather"),
+            LineupCurrent(deviceID: "b", pageID: "news")
+        ]
+        let selected = LineupNavigationState(targetIDs: ["a"], current: reports)
+        let partial = LineupNavigationState(targetIDs: ["a", "c"], current: reports)
+        let mixed = LineupNavigationState(targetIDs: ["a", "b"], current: reports)
+
+        for compact in [true, false] {
+            XCTAssertEqual(selected.summary(dashboards: dashboards, compact: compact), "Forecast")
+            XCTAssertEqual(
+                partial.summary(dashboards: dashboards, compact: compact),
+                partial.title(dashboards: dashboards)
+            )
+        }
+        XCTAssertEqual(mixed.summary(dashboards: dashboards, compact: true), String(localized: "Multiple"))
+        XCTAssertEqual(mixed.summary(dashboards: dashboards, compact: false), mixed.title(dashboards: dashboards))
+    }
+
     func testStepNavigationOnlySuppressesSendWhenEverySelectedTargetMatches() {
         let current = [LineupCurrent(deviceID: "a", pageID: "weather"), LineupCurrent(deviceID: "b", pageID: "news")]
         let partial = LineupStepNavigation(pageID: "weather", targetIDs: ["a", "b"], current: current)

@@ -73,8 +73,17 @@ final class LineupsUITests: XCTestCase {
         XCTAssertFalse(
             app.descendants(matching: .any)["lineup-current-preview"].exists
         )
-        XCTAssertFalse(app.buttons["lineup-previous"].exists)
-        XCTAssertFalse(app.buttons["lineup-next"].exists)
+        let step = app.descendants(matching: .any)["lineup-playback-status"].firstMatch
+        XCTAssertTrue(step.label.contains("Pantry"))
+        for (buttonID, name) in [("lineup-next", "Morning"), ("lineup-previous", "Pantry")] {
+            let button = app.buttons[buttonID]
+            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+            XCTAssertGreaterThanOrEqual(button.frame.height, 43.5)
+            button.tap()
+            let marker = app.descendants(matching: .any)["lineup-schedule-step-\(name.lowercased())"]
+            XCTAssertTrue(marker.waitForExistence(timeout: 5))
+            XCTAssertTrue(step.label.contains(name))
+        }
         XCTAssertFalse(app.staticTexts["1 of 2"].exists)
         XCTAssertFalse(app.staticTexts["Current"].exists)
         XCTAssertTrue(

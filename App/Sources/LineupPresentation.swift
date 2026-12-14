@@ -23,6 +23,21 @@ enum LineupNavigationState: Equatable {
         } else { self = .mixedPages(missing: missing) }
     }
 
+    func summary(dashboards: [LineupDashboard], compact: Bool) -> String {
+        switch self {
+        case .noTargets where compact:
+            String(localized: "No targets")
+        case .noReports where compact:
+            String(localized: "Not reported")
+        case let .samePage(id, missing: 0):
+            dashboards.first { $0.pageID == id }?.name ?? id
+        case .mixedPages(missing: 0) where compact:
+            String(localized: "Multiple")
+        default:
+            title(dashboards: dashboards)
+        }
+    }
+
     func title(dashboards: [LineupDashboard]) -> String {
         switch self {
         case .noTargets:

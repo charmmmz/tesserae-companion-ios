@@ -827,6 +827,8 @@
 
 "Dashboard preview" = "仪表盘预览";
 "Preview · %@" = "预览 · %@";
+"Previous Dashboard" = "上一个仪表盘";
+"Next Dashboard" = "下一个仪表盘";
 "Ready" = "已就绪";
 "Submitted" = "已提交";
 "Queued link preview placeholder" = "待发送链接预览占位";

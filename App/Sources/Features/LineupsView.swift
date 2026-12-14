@@ -369,6 +369,13 @@ private struct LineupListRow: View {
     let isLastInCard: Bool
 
     var body: some View {
+        let state = LineupNavigationState(
+            targetIDs: Set(resolvedLineupDeviceIDs(
+                explicitDeviceIDs: lineup.deviceIDs,
+                serverResolvedDeviceIDs: lineup.resolvedDeviceIDs
+            )),
+            current: lineup.current
+        )
         HStack(spacing: 12) {
             lineupIdentityIcon
 
@@ -377,22 +384,7 @@ private struct LineupListRow: View {
                     .font(.headline)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
 
-                HStack(spacing: 5) {
-                    Image(systemName: currentPresentation.symbolName)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(
-                            currentPresentation.isShowing
-                                ? TesseraeTheme.accent
-                                : Color.secondary
-                        )
-                        .frame(width: 14)
-
-                    Text(currentPresentation.title)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                LineupStepLabel(state: state, dashboards: lineup.dashboards, compact: true)
 
                 (dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
@@ -430,7 +422,7 @@ private struct LineupListRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "\(lineup.name), \(lineup.enabled ? "enabled" : "disabled"), \(rowSummary)"
+            "\(lineup.name), \(lineup.enabled ? "enabled" : "disabled"), \(rowSummary(state))"
         )
         .accessibilityHint("Opens Lineup details and controls.")
     }
@@ -485,49 +477,42 @@ private struct LineupListRow: View {
             : String(localized: "\(lineup.dashboards.count) dashboards")
     }
 
-    private var rowSummary: String {
+    private func rowSummary(_ state: LineupNavigationState) -> String {
         let intent = lineup.intent?.displayName ?? String(localized: "Advanced")
-        let dashboardCount = lineup.dashboards.count
-        let dashboards = dashboardCount == 1
-            ? String(localized: "1 dashboard")
-            : String(localized: "\(dashboardCount) dashboards")
-        return "\(intent), \(dashboards), \(currentPresentation.accessibilityTitle)"
-    }
-
-    private var currentPresentation: LineupListCurrentPresentation {
-        let pageIDs = Set(lineup.current.map(\.pageID))
-        if pageIDs.isEmpty {
-            return LineupListCurrentPresentation(
-                symbolName: "circle.dashed",
-                title: String(localized: "Not reported"),
-                accessibilityTitle: String(localized: "Schedule step not reported"),
-                isShowing: false
-            )
-        }
-        if pageIDs.count == 1, let pageID = pageIDs.first {
-            let name = lineup.dashboards.first { $0.pageID == pageID }?.name
-                ?? pageID
-            return LineupListCurrentPresentation(
-                symbolName: "play.fill",
-                title: name,
-                accessibilityTitle: String(localized: "Schedule step: \(name)"),
-                isShowing: true
-            )
-        }
-        return LineupListCurrentPresentation(
-            symbolName: "square.stack.3d.up.fill",
-            title: String(localized: "Multiple"),
-            accessibilityTitle: String(localized: "Different schedule steps"),
-            isShowing: true
-        )
+        return "\(intent), \(dashboardCountTitle), \(state.title(dashboards: lineup.dashboards))"
     }
 }
 
-private struct LineupListCurrentPresentation {
-    let symbolName: String
-    let title: String
-    let accessibilityTitle: String
-    let isShowing: Bool
+private struct LineupStepLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let state: LineupNavigationState
+    let dashboards: [LineupDashboard]
+    var compact = false
+
+    private var symbol: String {
+        switch state {
+        case .noTargets, .noReports: "circle.dashed"
+        case .samePage: "play.fill"
+        case .mixedPages: "square.stack.3d.up.fill"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(TesseraeTheme.accent)
+            Text(state.summary(dashboards: dashboards, compact: compact))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (compact ? 1 : 2))
+                .contentTransition(.opacity)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: state)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state.title(dashboards: dashboards))
+    }
 }
 
 private struct LineupDashboardPlayContext: Identifiable {
@@ -541,6 +526,7 @@ private struct LineupDashboardPlayContext: Identifiable {
 
 struct LineupDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var positionBadgeSize = 24
 
     private var detailLayout: AnyLayout {
@@ -558,6 +544,7 @@ struct LineupDetailView: View {
     @State private var dashboardToPreview: LineupDashboardPlayContext?
     @State private var pendingEnabled: Bool?
     @State private var isUpdatingEnabled = false
+    @State private var pendingPaintAction: LineupPaintAction?
     @State private var editingLineup = false
     @State private var authoringPermissionAlertPresented = false
 
@@ -746,7 +733,7 @@ struct LineupDetailView: View {
         .toggleStyle(.switch)
         .tint(TesseraeTheme.accentFill)
         .frame(minWidth: 51, minHeight: 44)
-        .disabled(isUpdatingEnabled)
+        .disabled(isBusy(lineup))
         .accessibilityIdentifier(
             displayedEnabled ? "lineup-enabled-on" : "lineup-enabled-off"
         )
@@ -775,42 +762,69 @@ struct LineupDetailView: View {
 
     @ViewBuilder
     private func dashboardsHeader(_ lineup: Lineup) -> some View {
-        let state = currentState(lineup)
+        let state = LineupNavigationState(
+            targetIDs: presentationDeviceIDs(for: lineup),
+            current: lineup.current
+        )
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Dashboards")
-                .font(.headline)
+        detailLayout {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Dashboards")
+                    .font(.headline)
 
-            if state.pageID == nil {
-                Text(state.title)
+                LineupStepLabel(state: state, dashboards: lineup.dashboards)
+                    .accessibilityIdentifier("lineup-playback-status")
+
+                if case .samePage(_, missing: 0) = state, let epoch = lineup.nextAdvanceEpoch {
+                    Label {
+                        HStack(spacing: 4) {
+                            Text("Next change")
+                            Text(
+                                Date(timeIntervalSince1970: TimeInterval(epoch)),
+                                format: .dateTime.month(.abbreviated).day().hour().minute()
+                            )
+                        }
+                    } icon: {
+                        Image(systemName: "clock")
+                    }
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("lineup-playback-status")
-            } else if let nextAdvanceEpoch = lineup.nextAdvanceEpoch {
-                Label {
-                    HStack(spacing: 4) {
-                        Text("Next change")
-                        Text(
-                            Date(
-                                timeIntervalSince1970: TimeInterval(
-                                    nextAdvanceEpoch
-                                )
-                            ),
-                            format: .dateTime
-                                .month(.abbreviated)
-                                .day()
-                                .hour()
-                                .minute()
-                        )
-                    }
-                } icon: {
-                    Image(systemName: "clock")
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if model.supportsLineupControl && lineup.dashboards.count > 1 {
+                HStack(spacing: 8) {
+                    stepButton(.previous, lineup: lineup)
+                    stepButton(.next, lineup: lineup)
+                }
+                .disabled(controlTargetIDs(for: lineup).isEmpty || isBusy(lineup))
             }
         }
+    }
+
+    private func stepButton(_ action: LineupPaintAction, lineup: Lineup) -> some View {
+        let previous = action == .previous
+        let title: LocalizedStringKey = previous ? "Previous Dashboard" : "Next Dashboard"
+        return Button {
+            runPaintAction(action, lineup: lineup)
+        } label: {
+            ZStack {
+                Label(title, systemImage: previous ? "backward.end.fill" : "forward.end.fill")
+                    .labelStyle(.iconOnly)
+                    .opacity(pendingPaintAction == action ? 0 : 1)
+                if pendingPaintAction == action {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .tint(TesseraeTheme.accent)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(previous ? "lineup-previous" : "lineup-next")
     }
 
     private func dashboardRow(
@@ -825,7 +839,7 @@ struct LineupDetailView: View {
             current: lineup.current
         )
         let isCurrent = !navigation.matchingTargetIDs.isEmpty
-        let isOperating = model.isOperatingOnLineup(lineup.id)
+        let isOperating = isBusy(lineup)
 
         return HStack(alignment: .center, spacing: 11) {
             Button {
@@ -847,6 +861,7 @@ struct LineupDetailView: View {
                                 : Color.primary.opacity(0.055),
                             in: Circle()
                         )
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isCurrent)
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
@@ -887,14 +902,10 @@ struct LineupDetailView: View {
 
             if model.supportsLineupControl {
                 if navigation.allSelectedTargetsMatch {
-                    Image(systemName: "pause.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title2)
                         .foregroundStyle(TesseraeTheme.accent)
-                        .frame(width: 38, height: 38)
-                        .background(
-                            TesseraeTheme.accent.opacity(0.11),
-                            in: Circle()
-                        )
+                        .frame(width: 44, height: 44)
                         .accessibilityLabel(String(localized: "\(dashboard.name) is a schedule step"))
                         .accessibilityIdentifier(
                             "lineup-schedule-step-\(dashboard.pageID)"
@@ -1203,54 +1214,6 @@ struct LineupDetailView: View {
         .font(.subheadline)
     }
 
-    private func currentState(_ lineup: Lineup) -> LineupCurrentPresentation {
-        let selectedTargets = presentationDeviceIDs(for: lineup)
-        let selectedStates = lineup.current.filter {
-            selectedTargets.contains($0.deviceID)
-        }
-        let pageIDs = Set(selectedStates.map(\.pageID))
-
-        guard !selectedTargets.isEmpty else {
-            return LineupCurrentPresentation(
-                title: String(localized: "Select a target"),
-                pageID: nil
-            )
-        }
-
-        if selectedStates.count != selectedTargets.count {
-            return LineupCurrentPresentation(
-                title: LineupNavigationState(targetIDs: selectedTargets, current: lineup.current)
-                    .title(dashboards: lineup.dashboards),
-                pageID: nil
-            )
-        }
-
-        guard pageIDs.count == 1, let pageID = pageIDs.first else {
-            if pageIDs.isEmpty {
-                return LineupCurrentPresentation(
-                    title: String(localized: "Not reported"),
-                    pageID: nil
-                )
-            }
-            return LineupCurrentPresentation(
-                title: String(localized: "Different dashboards"),
-                pageID: nil
-            )
-        }
-
-        let dashboard = lineup.dashboards.first { $0.pageID == pageID }
-        return LineupCurrentPresentation(
-            title: dashboard?.name ?? pageID,
-            pageID: pageID
-        )
-    }
-
-    private func effectiveSelectedDeviceIDs(for lineup: Lineup) -> Set<String> {
-        didLoadInitialTargets
-            ? selectedDeviceIDs
-            : Set(displayDeviceIDs(for: lineup))
-    }
-
     private func targetSummary(_ lineup: Lineup) -> String {
         let selectedTargets = presentationDeviceIDs(for: lineup)
         let availableTargetCount = displayDeviceIDs(for: lineup).count
@@ -1271,7 +1234,8 @@ struct LineupDetailView: View {
     }
 
     private func presentationDeviceIDs(for lineup: Lineup) -> Set<String> {
-        return effectiveSelectedDeviceIDs(for: lineup)
+        let bound = Set(displayDeviceIDs(for: lineup))
+        return didLoadInitialTargets ? selectedDeviceIDs.intersection(bound) : initialTargets(bound)
     }
 
     private func displayDeviceIDs(for lineup: Lineup) -> [String] {
@@ -1365,30 +1329,42 @@ struct LineupDetailView: View {
             || lineup.mode == .priority
     }
 
+    private func isBusy(_ lineup: Lineup) -> Bool {
+        isUpdatingEnabled || pendingPaintAction != nil || model.isOperatingOnLineup(lineup.id)
+    }
+
     private func runPaintAction(
         _ action: LineupPaintAction,
         lineup: Lineup,
         pageID: String? = nil
     ) {
+        let targets = controlTargetIDs(for: lineup)
+        guard model.supportsLineupControl, !isBusy(lineup), !targets.isEmpty else { return }
+        pendingPaintAction = action
         Task {
+            defer { pendingPaintAction = nil }
             await model.controlLineup(
                 lineup,
                 action: action,
                 pageID: pageID,
-                deviceIDs: Array(controlTargetIDs(for: lineup)).sorted()
+                deviceIDs: targets.sorted()
             )
         }
+    }
+
+    private func initialTargets(_ bound: Set<String>) -> Set<String> {
+        if let originatingDisplayID, bound.contains(originatingDisplayID),
+           model.displays.contains(where: { $0.id == originatingDisplayID }) {
+            return [originatingDisplayID]
+        }
+        return bound
     }
 
     private func reconcileTargets(_ boundDeviceIDs: [String]) {
         let bound = Set(boundDeviceIDs)
         if !didLoadInitialTargets {
             didLoadInitialTargets = true
-            if let originatingDisplayID, bound.contains(originatingDisplayID), model.displays.contains(where: { $0.id == originatingDisplayID }) {
-                selectedDeviceIDs = [originatingDisplayID]
-            } else {
-                selectedDeviceIDs = bound
-            }
+            selectedDeviceIDs = initialTargets(bound)
             return
         }
         selectedDeviceIDs.formIntersection(bound)
@@ -1546,11 +1522,6 @@ func lineupAdvancedSetupMessage(
     }
 
     return String(localized: "This Lineup is edited in Tesserae on the web.")
-}
-
-private struct LineupCurrentPresentation {
-    let title: String
-    let pageID: String?
 }
 
 private struct LineupTargetSelectionSheet: View {
