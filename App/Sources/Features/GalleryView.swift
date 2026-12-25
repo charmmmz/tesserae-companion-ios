@@ -1312,7 +1312,7 @@ private struct GalleryImmersiveView: View {
             let dragProgress = min(dismissOffset / max(proxy.size.height * 0.45, 1), 1)
             let scale = reduceMotion ? 1 : 1 - dragProgress * 0.22
             ZStack {
-                Color.black.opacity(viewing ? 1 - dragProgress * 0.8 : 0)
+                Color.black.opacity(viewing ? 1 - Double(dragProgress) * 0.8 : 0)
 
                 TabView(selection: $selectedImageID) {
                     ForEach(images) { image in

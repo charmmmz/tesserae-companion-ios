@@ -30,6 +30,8 @@ capabilities.
 
 - Avoid a Swift 6.1.2 compiler crash in Xcode 16.4 when building the display
   picker for Cloud Dashboard pushes.
+- Fix an Xcode 16.4 build error in the background fade when dismissing a
+  full-screen Library photo.
 - Displays no longer flashes “No Displays” while a connection is opening.
 - Library photos keep expanding from their thumbnails after switching grid
   layouts or changing the number of columns.
