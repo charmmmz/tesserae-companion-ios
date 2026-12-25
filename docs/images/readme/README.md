@@ -4,9 +4,9 @@ Unless noted below, captured on 30 November 2026 from the Cloud Beta working tre
 [`402f9cb`](https://github.com/charmmmz/tesserae-companion-ios/commit/402f9cb),
 with the shared paper grid restored.
 
-The compact Activity summary was captured on 13 December 2026 on the
-iPhone 17 simulator running iOS 26.5, based on
-[`e71430d`](https://github.com/charmmmz/tesserae-companion-ios/commit/e71430d0c4ee5a2c5489a7ce6427ac6401ad0f0c).
+The three-line Activity summary was captured on 15 December 2026 on the
+iPhone 17 simulator running iOS 26.5, from the development tree based on
+[`91f85b4`](https://github.com/charmmmz/tesserae-companion-ios/commit/91f85b46a08ac42dc8de6dfab4c44ed132c75a96).
 
 The Lineup editor, selection and duration pages, Offline Album display check
 and PicPak maintenance were captured on 16 December 2026 from local changes
@@ -29,7 +29,7 @@ captured on 20 December 2026 after integrating the settings redesign with
 | `lineup-editor-dashboard-thumbnails.png` | New Manual Lineup → editor with two Dashboard previews | `LineupsUITests.testCreateManualLineupFlow` · Manual Lineup Editor |
 | `gallery-folder-paper-grid.png` | Library → family photo folder | `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent` · Library folder shared toolbar |
 | `send-photo-paper-grid.png` | Send → Use Sample → compact preview and display choices | `AdaptiveLayoutUITests.testPhotoFramingSurvivesDeviceTurn` · Photo composer compact targets |
-| `activity-compact-summary.png` | Demo Mode → Activity, collapsed summary rows | `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent` · Activity Root Toolbar · app-and-flow.xcresult |
+| `activity-three-line-summary.png` | Demo Mode → Activity, separate content, display and status rows | `TesseraeCompanionUITests.testRootToolbarsKeepSettingsAndContextActionsConsistent` · Activity Root Toolbar · activityRows.xcresult |
 | `picpak-maintenance-controls.png` | Simulated PicPak → Maintenance → automatic mode and Change Server | `TesseraeCompanionUITests.testPicPakChangesToSelfHostedOverSavedWiFiAndCanRetryRejectedCode` · PicPak Bluetooth Maintenance with Change Server |
 | `dashboard-component-paper-sections.png` | Pantry → Reminders component settings | `DashboardSettingsUITests.testCompactSettingsHierarchyAndFieldDetails` · Dashboard component paper background |
 | `lineup-selection-paper-sections.png` | Manual Lineup → selected Dashboards in playback order | `LineupsUITests.testCreateManualLineupFlow` · Lineup Dashboard selection paper background |

@@ -1722,10 +1722,12 @@ final class TesseraeCompanionUITests: XCTestCase {
             sharedPhotoTitle.frame.maxX
         )
         XCTAssertLessThan(historyStatus.frame.midX, historyPreview.frame.minX)
-        XCTAssertGreaterThan(historyStatus.frame.midY, sharedPhotoTitle.frame.midY)
         let historyCard = app.buttons["history-card-history-demo-photo"]
+        let photoTarget = historyCard.staticTexts["Desk"]
+        XCTAssertLessThanOrEqual(sharedPhotoTitle.frame.maxY, photoTarget.frame.minY)
+        XCTAssertLessThanOrEqual(photoTarget.frame.maxY, historyStatus.frame.minY)
         let time = app.descendants(matching: .any)["history-summary-history-demo-photo"]
-        let summary = [sharedPhotoTitle, historyStatus, time, historyPreview]
+        let summary = [sharedPhotoTitle, photoTarget, historyStatus, time, historyPreview]
         let frames = summary.map(\.frame)
         let shortTime = time.label
         historyCard.tap()
@@ -1739,9 +1741,17 @@ final class TesseraeCompanionUITests: XCTestCase {
 
         let nextCard = app.buttons["history-card-history-demo-dashboard"]
         let nextPreview = app.descendants(matching: .any)["history-preview-history-demo-dashboard"]
+        let dashboard = nextCard.staticTexts["Pantry"]
+        let display = nextCard.staticTexts["Kitchen"]
+        let action = app.descendants(matching: .any)["history-status-history-demo-dashboard"]
+        XCTAssertLessThanOrEqual(dashboard.frame.maxY, display.frame.minY)
+        XCTAssertLessThanOrEqual(display.frame.maxY, action.frame.minY)
+        let dashboardFrame = dashboard.frame
         let nextFrame = nextPreview.frame
         nextCard.tap()
         XCTAssertTrue(app.buttons["history-resend-history-demo-dashboard"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Pantry").count, 1)
+        XCTAssertEqual(dashboard.frame, dashboardFrame)
         XCTAssertTrue(historyResend.exists)
         XCTAssertEqual(nextPreview.frame, nextFrame)
         XCTAssertEqual(summary.map(\.frame), frames)

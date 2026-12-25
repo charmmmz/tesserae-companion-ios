@@ -46,7 +46,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
   <tr>
     <td align="center"><a href="docs/images/readme/gallery-folder-paper-grid.png"><img src="docs/images/readme/gallery-folder-paper-grid.png" width="220" alt="Photo Library showing a square grid of sample images, folder actions, and the floating Send button"></a></td>
     <td align="center"><a href="docs/images/readme/send-photo-paper-grid.png"><img src="docs/images/readme/send-photo-paper-grid.png" width="220" alt="Photo composer with a compact one-tap fit button, compact display choices and the upper-right Send action"></a></td>
-    <td align="center"><a href="docs/images/readme/activity-compact-summary.png"><img src="docs/images/readme/activity-compact-summary.png" width="220" alt="Activity showing recent content and send outcomes"></a></td>
+    <td align="center"><a href="docs/images/readme/activity-three-line-summary.png"><img src="docs/images/readme/activity-three-line-summary.png" width="220" alt="Activity with separate rows for content, displays and send status with time"></a></td>
     <td align="center"><a href="docs/images/readme/picpak-maintenance-controls.png"><img src="docs/images/readme/picpak-maintenance-controls.png" width="220" alt="PicPak Bluetooth Maintenance showing Automatic mode and Change Server"></a></td>
   </tr>
   <tr>

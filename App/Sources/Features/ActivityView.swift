@@ -317,9 +317,11 @@ struct ActivityView: View {
             }
             if let preview {
                 expandedPhoto(preview)
-                Text(historyPreviewCaption(item))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let fit = item.fit {
+                    Text("Source composition · \(fit.displayName) was applied per display")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .task(id: model.previewGeneration) {
@@ -524,15 +526,6 @@ struct ActivityView: View {
         ActivityExpandedPhoto(image: thumbnail)
             .accessibilityIdentifier("activity-photo-expanded")
             .accessibilityLabel("Expanded sent photo preview")
-    }
-
-    private func historyPreviewCaption(_ item: HistoryItem) -> String {
-        if let fit = item.fit {
-            return String(
-                localized: "Source composition · \(fit.displayName) was applied per display"
-            )
-        }
-        return String(localized: "Rendered dashboard composition")
     }
 
     private func fallbackTitle(_ kind: PushJobKind) -> String {

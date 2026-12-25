@@ -667,13 +667,16 @@ omit the battery indicator. Report the RGB bit depth in Device Details.
   and omit the card while checking an empty schedule.
 - Keep Lineup controls next to the reported schedule step. Respect the
   selected targets and distinguish incomplete or mixed reports.
-- Cloud and self-hosted Activity keep the title, targets, status, time
-  and thumbnail in place as the chevron turns. Expand entries independently
-  so opening one never collapses another. Open space below the summary
-  and fade in the details. Fade them out first when collapsing. Show the
-  full date and any truncated text in the details, avoiding repetition of
-  per-display results. Allow more lines at accessibility text sizes and
-  skip motion with Reduce Motion. A submitted job still needs a display refresh.
+- Cloud and self-hosted Activity show the content title, target displays
+  and status with time on three separate rows. Omit the target row when
+  unavailable. Let long titles wrap in place and show them only once.
+  Keep the summary and thumbnail still when expanding each entry independently.
+  Open space below the summary and fade in the details. Fade them out first
+  when collapsing. Include the full date and any clipped device names or
+  status missing from the per-display results. Leave Dashboard previews
+  uncaptioned. Keep the photo fit explanation when applicable. Allow more
+  lines at accessibility text sizes and skip motion with Reduce Motion.
+  A submitted job still needs a display refresh.
 - Settings shows the current Reminders selection alongside sync status so
   pending selections stay distinct from the last uploaded snapshot.
 - While switching saved connections, keep the previous checkmark and show

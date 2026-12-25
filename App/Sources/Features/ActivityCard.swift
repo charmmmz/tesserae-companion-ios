@@ -36,7 +36,6 @@ struct ActivitySummary {
 
 struct ActivityCardRow<Artwork: View>: View {
     struct Truncation {
-        var title = false
         var targets = false
         var status = false
     }
@@ -58,17 +57,17 @@ struct ActivityCardRow<Artwork: View>: View {
 
         HStack(spacing: 10) {
             layout {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(summary.title).font(.headline)
-                            .reportTruncation(to: truncated.title)
-                        if let targets = summary.targets, !targets.isEmpty {
-                            separator
-                            Text(targets).font(.subheadline).foregroundStyle(.secondary)
-                                .reportTruncation(to: truncated.targets)
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(summary.title)
+                        .font(.headline)
+                        .lineLimit(nil)
+                    if let targets = summary.targets, !targets.isEmpty {
+                        Text(targets)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(showFullText ? nil : 1)
+                            .reportTruncation(to: truncated.targets)
                     }
-                    .lineLimit(showFullText ? nil : 1)
 
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Label {
@@ -213,7 +212,6 @@ struct ActivityDisclosureCard<Artwork: View, Details: View>: View {
         if isExpanded {
             VStack(alignment: .leading, spacing: 10) {
                 Divider()
-                if truncated.title { Text(summary.title).font(.subheadline.weight(.semibold)) }
                 if truncated.targets, kind != .perDisplay, let targets = summary.targets {
                     Text(targets).font(.subheadline)
                         .accessibilityIdentifier("\(identifier)-targets")

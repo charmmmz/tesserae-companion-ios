@@ -49,7 +49,9 @@ capabilities.
 - Choosing Manual (Bluetooth) under Connection Mode hides Wi-Fi content and
   connection settings in Maintenance and shows how to send a photo. Switching
   back to Automatic (Wi-Fi) brings the saved settings back into view.
-- Keep multiple Activity entries open at once on Cloud and self-hosted servers.
+- Activity puts the content name, display names and status with time on
+  separate lines on Cloud and self-hosted servers. Expand multiple entries
+  at once without repeating the title or adding a caption to Dashboard previews.
 - Dashboard groups fade their cards in and out as the next group moves.
   Switching saved connections fades in the new workspace.
 - Pinching a Library grid keeps the touched photo at the same height
