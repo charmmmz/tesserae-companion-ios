@@ -108,7 +108,7 @@ final class BluetoothShareSession {
                     rgba: rgba, width: capabilities?.visibleWidth ?? PicPakPhotoEncoder.width,
                     height: capabilities?.visibleHeight ?? PicPakPhotoEncoder.height
                 )
-                try nearby.sendPhoto(data, to: device, capabilityDigest: capabilities?.digest, previewPNG: preview)
+                try await nearby.sendPhoto(data, to: device, capabilityDigest: capabilities?.digest, previewPNG: preview)
             } catch {
                 if !Task.isCancelled { self.errorMessage = error.localizedDescription }
             }

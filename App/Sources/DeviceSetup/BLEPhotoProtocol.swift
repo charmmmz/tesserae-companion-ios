@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 import CryptoKit
 import Security
@@ -69,40 +70,68 @@ struct BLEPhotoDeviceStatus: Equatable {
     }
 }
 
+private extension BluetoothPhotoCapabilities {
+    // Require a matching Photo v2 panel as well as each advertised transport flag.
+    var supportsExtendedTransport: Bool {
+        guard schema == 2, visibleWidth == width, visibleHeight == height, xOffset == 0 else { return false }
+        switch (kind, format, width, height) {
+        case ("seeed_reterminal_e1001", .mono1, 800, 480),
+             ("seeed_reterminal_e1003", .gray4, 1872, 1404),
+             ("seeed_reterminal_e1004", .spectra6, 1200, 1600),
+             ("seeed_reterminal_sticky", .gray2, 480, 800):
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 /// Optional transport fields shared by authenticated Photo v1/v2 replies.
 /// chunk_bytes remains a receiver ceiling, independent of the connection MTU.
 struct BLEPhotoTransportCapabilities: Decodable {
     let chunkBytes: Int
     let maxWindow: Int?
     let writeWithoutResponse: Bool?
+    var deflateRaw: Bool?
+    var wwrWindow: Int?
 
     enum CodingKeys: String, CodingKey {
         case chunkBytes = "chunk_bytes", maxWindow = "max_window"
         case writeWithoutResponse = "write_without_response"
+        case deflateRaw = "deflate_raw", wwrWindow = "wwr_window"
     }
 
     func negotiate(maximumWriteWithoutResponse: Int,
-                   characteristicAllowsWriteWithoutResponse: Bool) throws -> BLEPhotoTransport {
+                   characteristicAllowsWriteWithoutResponse: Bool,
+                   panel: BluetoothPhotoCapabilities? = nil) throws -> BLEPhotoTransport {
         guard (1...384).contains(chunkBytes), (1...4).contains(maxWindow ?? 1) else {
             throw BLESetupProtocolError.invalidFrame
         }
         // 8-byte photo header + 4-byte fragment header + 21-byte AES-GCM envelope.
         // Unlike the with-response limit (which can allow ATT long writes), this
         // limit describes data that fits a single ordinary ATT write.
-        let singleWritePixels = maximumWriteWithoutResponse > 33 ? maximumWriteWithoutResponse - 33 : 0
+        let eligible = panel?.supportsExtendedTransport == true
+        let withoutResponse = writeWithoutResponse == true && characteristicAllowsWriteWithoutResponse
+            && maximumWriteWithoutResponse > 33
+        let extended = eligible && withoutResponse && wwrWindow == BLEPhotoTransport.extendedWindow
+        // A 244-byte ATT value plus ATT/L2CAP headers fits a 251-byte link packet.
+        let maximum = extended ? min(maximumWriteWithoutResponse, 244) : maximumWriteWithoutResponse
+        let singleWritePixels = maximum > 33 ? maximum - 33 : 0
         return BLEPhotoTransport(
             packetBytes: singleWritePixels > 0 ? min(chunkBytes, singleWritePixels) : chunkBytes,
-            windowSize: maxWindow ?? 1,
-            usesWriteWithoutResponse: writeWithoutResponse == true
-                && characteristicAllowsWriteWithoutResponse && singleWritePixels > 0
+            windowSize: extended ? BLEPhotoTransport.extendedWindow : (maxWindow ?? 1),
+            usesWriteWithoutResponse: withoutResponse,
+            deflateRaw: eligible && deflateRaw == true
         )
     }
 }
 
 struct BLEPhotoTransport: Equatable {
+    static let extendedWindow = 16
     let packetBytes: Int
     let windowSize: Int
     let usesWriteWithoutResponse: Bool
+    var deflateRaw = false
 }
 
 /// A single ordered queue preserves encrypted counters across control and photo
@@ -139,6 +168,9 @@ struct BLEPhotoTransfer {
     static let chunkBytes = 192
     static let format = "picpak-bwry2-bottom-up"
     let id: UInt32
+    /// Geometry and checksum describe panel bytes. All cursors count wire bytes.
+    let frameBytes: Int
+    let digest: String
     let data: Data
     let capabilities: BluetoothPhotoCapabilities?
     let transport: BLEPhotoTransport
@@ -155,15 +187,51 @@ struct BLEPhotoTransfer {
         guard data.count == (capabilities?.bytes ?? Self.byteCount), id != 0 else {
             throw BLESetupProtocolError.invalidFrame
         }
+        let extended = transport.windowSize == BLEPhotoTransport.extendedWindow
+            && transport.usesWriteWithoutResponse && capabilities?.supportsExtendedTransport == true
+        let standardWindow = capabilities?.maxWindow ?? (capabilities == nil ? 4 : 1)
         guard (1...(capabilities?.chunkBytes ?? Self.chunkBytes)).contains(transport.packetBytes),
-              (1...(capabilities?.maxWindow ?? (capabilities == nil ? 4 : 1))).contains(transport.windowSize)
+              extended || (1...standardWindow).contains(transport.windowSize),
+              !transport.deflateRaw || capabilities?.supportsExtendedTransport == true
         else { throw BLESetupProtocolError.invalidFrame }
-        self.data = data
+        frameBytes = data.count
+        digest = Data(SHA256.hash(data: data)).hexString
+        self.data = transport.deflateRaw ? (Self.deflate(data) ?? data) : data
         self.id = id
         self.capabilities = capabilities
         self.transport = transport
     }
-    var digest: String { Data(SHA256.hash(data: data)).hexString }
+    /// Apple's COMPRESSION_ZLIB emits a raw RFC 1951 stream. A full or
+    /// insufficient destination falls back to the existing uncompressed frame.
+    private static func deflate(_ frame: Data) -> Data? {
+        var encoded = Data(count: frame.count)
+        let length = encoded.withUnsafeMutableBytes { output in
+            frame.withUnsafeBytes { input in
+                compression_encode_buffer(output.bindMemory(to: UInt8.self).baseAddress!, output.count,
+                                          input.bindMemory(to: UInt8.self).baseAddress!, input.count,
+                                          nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard length > 0, length < frame.count else { return nil }
+        encoded.count = length
+        return encoded
+    }
+
+    var beginCommand: [String: Any] {
+        var command: [String: Any] = ["op": "photo_begin", "id": id, "bytes": frameBytes,
+                                     "format": capabilities?.format.rawValue ?? Self.format, "sha256": digest]
+        if let capabilities {
+            command["schema"] = 2
+            command["capability_digest"] = capabilities.digest
+        }
+        if data.count < frameBytes {
+            command["encoding"] = "deflate-raw"
+            command["wire_bytes"] = data.count
+        }
+        if windowSize == BLEPhotoTransport.extendedWindow { command["wwr_window"] = windowSize }
+        return command
+    }
+
     var windowSize: Int { transport.windowSize }
     var packetBytes: Int { transport.packetBytes }
     var outstandingPacketCount: Int { (expectedOffset - offset + packetBytes - 1) / packetBytes }

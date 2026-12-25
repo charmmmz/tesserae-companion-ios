@@ -1134,7 +1134,7 @@ final class NearbyDeviceManager: NSObject {
             if let startedAt = photoTransferStartedAt {
                 let seconds = ProcessInfo.processInfo.systemUptime - startedAt
                 let bytesPerSecond = Double(transfer.data.count) / max(seconds, 0.001)
-                photoLogger.notice("Photo verified: bytes=\(transfer.data.count) seconds=\(seconds) bytes_per_second=\(bytesPerSecond) retries=\(self.photoRetryCount)")
+                photoLogger.notice("Photo verified: bytes=\(transfer.data.count) seconds=\(seconds) bytes_per_second=\(bytesPerSecond) retries=\(self.photoRetryCount) frame_bytes=\(transfer.frameBytes)")
             }
             photoTransfer = nil
             isResynchronizingPhoto = false
@@ -1262,7 +1262,7 @@ final class NearbyDeviceManager: NSObject {
                                firmwareRecordedAt: deviceInfoReadAt)
     }
 
-    func sendPhoto(_ data: Data, to device: NearbyTesseraeDevice, capabilityDigest: String?, previewPNG: Data? = nil) throws {
+    func sendPhoto(_ data: Data, to device: NearbyTesseraeDevice, capabilityDigest: String?, previewPNG: Data? = nil) async throws {
         guard connectionState == .ready, activeDevice?.mode == .photo,
               hasPhotoDataChannel,
               photoState != .sending,
@@ -1285,25 +1285,34 @@ final class NearbyDeviceManager: NSObject {
 #endif
         let transport = try transportCapabilities.negotiate(
             maximumWriteWithoutResponse: maximumWriteWithoutResponse,
-            characteristicAllowsWriteWithoutResponse: allowsWriteWithoutResponse)
-        let transfer = try BLEPhotoTransfer(data: data, id: .random(in: 1...UInt32.max),
-                                           capabilities: photoCapabilities, transport: transport)
+            characteristicAllowsWriteWithoutResponse: allowsWriteWithoutResponse, panel: photoCapabilities)
+        let panel = photoCapabilities
+        let transfer: BLEPhotoTransfer
+        if transport.deflateRaw {
+            let info = deviceInfo
+            transfer = try await Task.detached(priority: .userInitiated) {
+                try BLEPhotoTransfer(data: data, id: .random(in: 1...UInt32.max), capabilities: panel, transport: transport)
+            }.value
+            try Task.checkCancellation()
+            // The authenticated connection may have ended while compressing the frame.
+            guard connectionState == .ready, hasPhotoDataChannel, photoState != .sending,
+                  deviceInfo == info, photoCapabilities == panel,
+                  activeDevice?.suggestionSessionKey == device.suggestionSessionKey else {
+                throw BLESetupProtocolError.unexpectedDevice
+            }
+        } else {
+            transfer = try BLEPhotoTransfer(data: data, id: .random(in: 1...UInt32.max),
+                                            capabilities: panel, transport: transport)
+        }
         photoTransfer = transfer
         pendingPhotoPreview = previewPNG
         isResynchronizingPhoto = false
         photoTransferStartedAt = ProcessInfo.processInfo.systemUptime
         photoRetryCount = 0
-        photoLogger.notice("Photo transport: max_write=\(maximumWriteWithoutResponse) pixels_per_packet=\(transport.packetBytes) window=\(transport.windowSize) without_response=\(transport.usesWriteWithoutResponse)")
+        photoLogger.notice("Photo transport: max_write=\(maximumWriteWithoutResponse) pixels_per_packet=\(transport.packetBytes) window=\(transport.windowSize) without_response=\(transport.usesWriteWithoutResponse) frame_bytes=\(transfer.frameBytes) wire_bytes=\(transfer.data.count)")
         photoState = .sending
         photoProgress = 0
-        var command: [String: Any] = ["op": "photo_begin", "id": transfer.id,
-            "bytes": data.count, "format": photoCapabilities?.format.rawValue ?? BLEPhotoTransfer.format,
-            "sha256": transfer.digest]
-        if let photoCapabilities {
-            command["schema"] = 2
-            command["capability_digest"] = photoCapabilities.digest
-        }
-        sendPhotoControl(command)
+        sendPhotoControl(transfer.beginCommand)
     }
 
     private func sendPhotoControl(_ object: [String: Any]) {

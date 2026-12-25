@@ -22,9 +22,13 @@ geometry, packing, byte count and lifecycle. A hardware name or Bluetooth
 chip alone does not enable photo sending. Existing PicPak Photo v1 retains
 its separate protocol and format.
 
-Only opt-in E1004, E1001, E1003 and Sticky firmware profiles are implemented
-in the current experiment; physical BLE and panel acceptance is pending. OpenDisplay
-is a later adapter. See the [implementation and test handoff](docs/plans/2026-10-21-ble-photo-v2-implementation.md).
+For E1001, E1003, E1004 and Sticky, `deflate_raw:true` allows a smaller raw
+DEFLATE stream while the checksum still covers the original packed frame.
+An independent `wwr_window:16` offer enables grouped acknowledgements only
+when Write Without Response is available. Both options come from the
+authenticated reply. Missing options keep the original framing or window.
+Physical acceptance is pending for this test branch. OpenDisplay is a later
+adapter. See the [implementation and test handoff](docs/plans/2026-10-21-ble-photo-v2-implementation.md).
 
 ## First known upstream implementation
 

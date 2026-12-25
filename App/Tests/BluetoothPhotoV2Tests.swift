@@ -1,4 +1,6 @@
+import Compression
 import CoreBluetooth
+import CryptoKit
 import Foundation
 import Testing
 import UIKit
@@ -313,7 +315,7 @@ struct BluetoothPhotoV2Tests {
         #expect(try BluetoothPhotoEncoder.encode(rgba: rgba, capabilities: caps, dither: false) == Data([0xaa, 0xff]))
     }
 
-    @Test func e1003GrayFrameEndsWithANinetySixByteChunk() throws {
+    private static func e1003Profile() throws -> BluetoothPhotoCapabilities {
         let json = """
         {"schema":2,"kind":"seeed_reterminal_e1003","width":1872,"height":1404,
         "visible_width":1872,"visible_height":1404,"x_offset":0,"format":"gray4-msb",
@@ -321,7 +323,146 @@ struct BluetoothPhotoV2Tests {
         "digest":"324dcf85431b812a6c469bd3649552b41533155ddfb2bb5f7561d5d12f7d82f6",
         "row_order":"top_down","lifecycle":"manual"}
         """
-        let caps = try JSONDecoder().decode(BluetoothPhotoCapabilities.self, from: Data(json.utf8))
+        return try JSONDecoder().decode(BluetoothPhotoCapabilities.self, from: Data(json.utf8))
+    }
+
+    private static func extendedTransport() throws -> BLEPhotoTransportCapabilities {
+        let json = """
+        {"chunk_bytes":384,"max_window":4,"write_without_response":true,"wwr_window":16,"deflate_raw":true}
+        """
+        return try JSONDecoder().decode(BLEPhotoTransportCapabilities.self, from: Data(json.utf8))
+    }
+
+    @Test(arguments: [
+        ("seeed_reterminal_e1001", "mono1-msb", 800, 480, 100),
+        ("seeed_reterminal_e1003", "gray4-msb", 1872, 1404, 936),
+        ("seeed_reterminal_e1004", "spectra6-msb", 1200, 1600, 600),
+        ("seeed_reterminal_sticky", "gray2-msb", 480, 800, 120)
+    ])
+    func reTerminalTransfersUseAdvertisedOptions(kind: String, format: String, width: Int,
+                                                 height: Int, stride: Int) throws {
+        let descriptor: [String: Any] = [
+            "schema": 2, "kind": kind, "width": width, "height": height, "visible_width": width,
+            "visible_height": height, "x_offset": 0, "format": format, "stride": stride,
+            "bytes": stride * height, "chunk_bytes": 384, "max_window": 4, "write_without_response": true,
+            "wwr_window": 16, "deflate_raw": true, "digest": String(repeating: "d", count: 64),
+            "row_order": "top_down", "lifecycle": "manual"
+        ]
+        let data = try JSONSerialization.data(withJSONObject: descriptor)
+        let caps = try JSONDecoder().decode(BluetoothPhotoCapabilities.self, from: data)
+        let offered = try JSONDecoder().decode(BLEPhotoTransportCapabilities.self, from: data)
+        let transport = try offered.negotiate(maximumWriteWithoutResponse: 253,
+            characteristicAllowsWriteWithoutResponse: true, panel: caps)
+        let frame = Data(repeating: 0, count: caps.bytes)
+        var transfer = try BLEPhotoTransfer(data: frame, id: 14, capabilities: caps, transport: transport)
+        #expect(transfer.beginCommand["encoding"] as? String == "deflate-raw")
+        #expect(transfer.beginCommand["wwr_window"] as? Int == 16)
+        #expect(transfer.beginCommand["bytes"] as? Int == caps.bytes)
+        #expect(transfer.beginCommand["format"] as? String == format)
+        #expect(try transfer.acknowledge(0))
+        while !transfer.waitingForReceipt {
+            let packets = transfer.nextPackets()
+            #expect(packets.count <= 16)
+            let next = min(transfer.expectedOffset, transfer.offset + 4 * transport.packetBytes)
+            try #require(next > transfer.offset)
+            let advanced = try transfer.acknowledge(next)
+            #expect(advanced)
+        }
+        #expect(transfer.offset == transfer.data.count)
+    }
+
+    @Test func e1003LosslessWindowRetainsFrameDigestAndRecoversWireOffsets() throws {
+        let caps = try Self.e1003Profile()
+        let transport = try Self.extendedTransport().negotiate(maximumWriteWithoutResponse: 253,
+            characteristicAllowsWriteWithoutResponse: true, panel: caps)
+        #expect(transport.packetBytes == 211 && transport.windowSize == 16)
+        var frame = Data()
+        let pattern = Data(0...255)
+        while frame.count < caps.bytes { frame.append(pattern) }
+        frame.count = caps.bytes
+        var transfer = try BLEPhotoTransfer(data: frame, id: 23, capabilities: caps, transport: transport)
+        let command = transfer.beginCommand
+        #expect(command["bytes"] as? Int == frame.count)
+        #expect(command["sha256"] as? String == Data(SHA256.hash(data: frame)).hexString)
+        #expect(command["capability_digest"] as? String == caps.digest)
+        #expect(command["encoding"] as? String == "deflate-raw")
+        #expect(command["wwr_window"] as? Int == 16)
+        #expect(command["wire_bytes"] as? Int == transfer.data.count)
+        #expect(transfer.data.count < frame.count)
+        #expect(try transfer.acknowledge(0))
+        let first = transfer.nextPackets()
+        #expect(first.count == 16)
+        #expect(try transfer.acknowledge(4 * 211))
+        let refill = transfer.nextPackets()
+        #expect(refill.count == 4)
+        // The receiver reports a gap after the fourth packet via photo_status.
+        try transfer.resynchronize(4 * 211)
+        var wire = Data(first.prefix(4).flatMap { $0.dropFirst(8) })
+        while !transfer.waitingForReceipt {
+            let packets = transfer.nextPackets()
+            try #require(!packets.isEmpty)
+            for packet in packets { wire.append(packet.dropFirst(8)) }
+            #expect(try transfer.acknowledge(wire.count))
+        }
+        #expect(wire == transfer.data)
+        #expect(transfer.offset == wire.count)
+        var decoded = Data(count: frame.count + 1)
+        let size = decoded.withUnsafeMutableBytes { output in
+            wire.withUnsafeBytes { input in
+                compression_decode_buffer(output.bindMemory(to: UInt8.self).baseAddress!, output.count,
+                                          input.bindMemory(to: UInt8.self).baseAddress!, input.count,
+                                          nil, COMPRESSION_ZLIB)
+            }
+        }
+        #expect(size == frame.count)
+        #expect(decoded.prefix(size) == frame)
+    }
+
+    @Test func e1003CompressionAndWriteWindowNegotiateIndependently() throws {
+        let caps = try Self.e1003Profile()
+        let offered = try Self.extendedTransport()
+        let reliable = try offered.negotiate(maximumWriteWithoutResponse: 253,
+            characteristicAllowsWriteWithoutResponse: false, panel: caps)
+        #expect(reliable.deflateRaw && !reliable.usesWriteWithoutResponse)
+        #expect(reliable.windowSize == 4 && reliable.packetBytes == 220)
+        let old = BLEPhotoTransportCapabilities(chunkBytes: 384, maxWindow: 4, writeWithoutResponse: true)
+        let original = try old.negotiate(maximumWriteWithoutResponse: 253,
+            characteristicAllowsWriteWithoutResponse: true, panel: caps)
+        #expect(original.windowSize == 4 && original.packetBytes == 220 && !original.deflateRaw)
+        let otherPanel = try Self.capabilities()
+        for panel in [otherPanel, nil] {
+            let fallback = try offered.negotiate(maximumWriteWithoutResponse: 253,
+                characteristicAllowsWriteWithoutResponse: true, panel: panel)
+            #expect(fallback == original)
+        }
+        let compact = try offered.negotiate(maximumWriteWithoutResponse: 182,
+            characteristicAllowsWriteWithoutResponse: true, panel: caps)
+        #expect(compact.windowSize == 16 && compact.packetBytes == 149)
+    }
+
+    @Test func e1003UncompressibleFrameRetainsRawBytesAndExtendedWindow() throws {
+        let caps = try Self.e1003Profile()
+        let transport = try Self.extendedTransport().negotiate(maximumWriteWithoutResponse: 253,
+            characteristicAllowsWriteWithoutResponse: true, panel: caps)
+        var state: UInt32 = 0x12345678
+        var frame = Data(count: caps.bytes)
+        frame.withUnsafeMutableBytes { bytes in
+            for i in bytes.indices {
+                state ^= state << 13
+                state ^= state >> 17
+                state ^= state << 5
+                bytes[i] = UInt8(truncatingIfNeeded: state)
+            }
+        }
+        let transfer = try BLEPhotoTransfer(data: frame, id: 1, capabilities: caps, transport: transport)
+        #expect(transfer.data == frame)
+        #expect(transfer.beginCommand["encoding"] == nil)
+        #expect(transfer.beginCommand["wire_bytes"] == nil)
+        #expect(transfer.beginCommand["wwr_window"] as? Int == 16)
+    }
+
+    @Test func e1003GrayFrameEndsWithANinetySixByteChunk() throws {
+        let caps = try Self.e1003Profile()
         var transfer = try BLEPhotoTransfer(data: Data(repeating: 0xab, count: 1_314_144),
                                           id: 0x01020304, capabilities: caps)
         #expect(try transfer.acknowledge(0))

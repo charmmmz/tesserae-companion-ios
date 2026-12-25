@@ -28,6 +28,10 @@ capabilities.
 
 ### Changed
 
+- Bluetooth photo transfers to reTerminal E1001, E1003, E1004 and Sticky can
+  use lossless compression and a larger send window when the experimental
+  firmware advertises support. Older firmware keeps the original transfer path.
+
 - Keep multiple Activity entries open at once on Cloud and self-hosted servers.
 - Dashboard groups fade their cards in and out as the next group moves.
   Switching saved connections fades in the new workspace.
