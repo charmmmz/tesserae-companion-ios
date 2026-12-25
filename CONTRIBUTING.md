@@ -107,8 +107,12 @@ Use the iOS 27.0 runtime for the first two and iOS 27.1 for Duo when validating
 foldable support. The app retains its iOS 18 deployment minimum; older SDKs
 compile the two-column layout without referencing the new ArrangementView API.
 
-CI runs app unit and adaptive UI tests on iPhone and iPad using the existing
-macOS 15 runner. The separate Duo job runs only when repository variable
+Pushes to main and pull requests run TesseraeKit and both simulator jobs on
+`macos-15` (ARM). If those runners are busy, open **Actions → ci → Run workflow**,
+choose the same branch and select `macos-15-intel`. The manual run uses the
+same tests and Xcode settings. Check its commit SHA before comparing results.
+
+The separate Duo job runs only when repository variable
 `IOS_DUO_RUNNER` identifies a runner with Xcode 27.1 and its Duo runtime. Without
 that configuration it is explicitly skipped, so a green standard CI run does
 not establish Duo coverage. A configured Duo runner missing its SDK or simulator
