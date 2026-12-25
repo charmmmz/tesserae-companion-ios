@@ -66,6 +66,7 @@
 		5596E1C8503BD33C89F3ED03 /* SendSubmissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E57290EA4C5631004E3156 /* SendSubmissionTests.swift */; };
 		56C7CF9DC0CBA6DC2FE131BD /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B285D6042818DD9ECF798800 /* AppModel.swift */; };
 		56E8E95D324E6354ACAC62B8 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3B64DA50FECFA7A4514489 /* ShareViewController.swift */; };
+		59489BA76B5D0A3864447DB1 /* MaintenanceDisplayMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A97C6781D03F39780C95142 /* MaintenanceDisplayMode.swift */; };
 		59A4C59F6ADE317BF4F66B1A /* DraftEditingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA6516AC76BFF5C21FAAE27 /* DraftEditingSession.swift */; };
 		5A01B168EA0272D1154E06BA /* PhotoFramingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90C9F22206234BD938D1E5B1 /* PhotoFramingSession.swift */; };
 		5A369EE1C0A1B4C46F414077 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E10BE2603FB01EFAAE4419 /* SettingsView.swift */; };
@@ -73,6 +74,7 @@
 		5CC2CC564A1BE6925C43F4D5 /* DashboardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05849C6115D35450BA3707F /* DashboardSettingsView.swift */; };
 		5EB4D303FD2F67C98154415C /* DisplayHardwareBadgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 834AF00906D63D9F2A468C94 /* DisplayHardwareBadgeTests.swift */; };
 		5EC9A7DAA43DC020D3D5DE6D /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68D757E72A99A23D9A75B361 /* OnboardingView.swift */; };
+		604DE32971DEF285B5BC46F3 /* MaintenanceDisplayModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F905164437A316FAC9959E /* MaintenanceDisplayModeTests.swift */; };
 		64934B7F5B6214C6F3A23438 /* TesseraeMessageOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C7978DD383BE1BBCCCDC4BC /* TesseraeMessageOverlay.swift */; };
 		64D3E04F40AB9CBE6306FBC0 /* RemindersBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CBD8BCA89698A1281940F5D /* RemindersBridge.swift */; };
 		65250F43371291617815D0A0 /* ReminderSnapshotFactoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49B49CB5FE65FF3DC08A0081 /* ReminderSnapshotFactoryTests.swift */; };
@@ -228,6 +230,7 @@
 		259C8594008E905790574F3A /* HealthSnapshotFactoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSnapshotFactoryTests.swift; sourceTree = "<group>"; };
 		271B9F3DFFE13D8E98289FA3 /* HealthBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthBridge.swift; sourceTree = "<group>"; };
 		2A788C388472DC02CC74EDEB /* OfflineAlbumView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineAlbumView.swift; sourceTree = "<group>"; };
+		2A97C6781D03F39780C95142 /* MaintenanceDisplayMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaintenanceDisplayMode.swift; sourceTree = "<group>"; };
 		2EA333FF9332F6E7F0A3AAEA /* PhotoFramingGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoFramingGesture.swift; sourceTree = "<group>"; };
 		2F71FB166C88F622C1873E39 /* SendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendView.swift; sourceTree = "<group>"; };
 		30A1D1A7941726635A72F675 /* CloudPhotoPreparationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudPhotoPreparationTests.swift; sourceTree = "<group>"; };
@@ -277,6 +280,7 @@
 		82133CF83B163B7E5D046A3B /* BluetoothShareTestHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothShareTestHost.swift; sourceTree = "<group>"; };
 		82947940CD945EF439E22E9F /* TesseraeLivePhotoItemProvider.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TesseraeLivePhotoItemProvider.h; sourceTree = "<group>"; };
 		834AF00906D63D9F2A468C94 /* DisplayHardwareBadgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayHardwareBadgeTests.swift; sourceTree = "<group>"; };
+		85F905164437A316FAC9959E /* MaintenanceDisplayModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaintenanceDisplayModeTests.swift; sourceTree = "<group>"; };
 		878F2E4D47D31218D70ED033 /* MessageCenterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCenterTests.swift; sourceTree = "<group>"; };
 		895ED3887D8E6C731D22A34C /* MediaFrameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaFrameTests.swift; sourceTree = "<group>"; };
 		8B1A88193CB426789297DE51 /* ShareDisplayTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareDisplayTarget.swift; sourceTree = "<group>"; };
@@ -455,6 +459,7 @@
 				259C8594008E905790574F3A /* HealthSnapshotFactoryTests.swift */,
 				58AAE4A00D19C74A3DD7E7FC /* LineupEditingStateTests.swift */,
 				80F13F36D4E7990EF0B890C3 /* LineupsAppModelTests.swift */,
+				85F905164437A316FAC9959E /* MaintenanceDisplayModeTests.swift */,
 				895ED3887D8E6C731D22A34C /* MediaFrameTests.swift */,
 				878F2E4D47D31218D70ED033 /* MessageCenterTests.swift */,
 				AAFCA560C45DA2EA689FF7D5 /* OfflineAlbumEditingTests.swift */,
@@ -621,6 +626,7 @@
 				4330E9660E867A371A28E93F /* BluetoothModeLabel.swift */,
 				426B2AE06E8492AEE89F8943 /* DeviceSetupQRScanner.swift */,
 				F99101E3410A2CB4183DCF85 /* LocalBluetoothPhotoRenderer.swift */,
+				2A97C6781D03F39780C95142 /* MaintenanceDisplayMode.swift */,
 				431BEA456C9FDD3620503327 /* NearbyDeviceManager.swift */,
 				5BEB87772E7D7FCDD812DDC7 /* NearbyDeviceSetupError.swift */,
 				914B26F3EA9F8A2DE58A81B8 /* NearbyDeviceSetupView.swift */,
@@ -921,6 +927,7 @@
 				0C0D109EF327D44C0755AC62 /* LineupsView.swift in Sources */,
 				46A5F3DD86C95C5254635D25 /* LocalBluetoothPhotoRenderer.swift in Sources */,
 				6934735274B0175C7C2D2AF8 /* MainTabView.swift in Sources */,
+				59489BA76B5D0A3864447DB1 /* MaintenanceDisplayMode.swift in Sources */,
 				808C497AB18FB6FAC1ED23F9 /* MediaFrameControls.swift in Sources */,
 				1DB64B0843105823C25C7E1D /* MediaFrameFixtures.swift in Sources */,
 				EEC2E5BFD4520294884FAA73 /* MediaFrameSession.swift in Sources */,
@@ -983,6 +990,7 @@
 				69E964DA91CB8FFDFC343170 /* HealthSnapshotFactoryTests.swift in Sources */,
 				4965F159C43AD0172327ED86 /* LineupEditingStateTests.swift in Sources */,
 				1E5FF7A01F07A246FF6E813F /* LineupsAppModelTests.swift in Sources */,
+				604DE32971DEF285B5BC46F3 /* MaintenanceDisplayModeTests.swift in Sources */,
 				2CAD41B5926767175B4C39E5 /* MediaFrameTests.swift in Sources */,
 				989E27DFBE6C6AC369525233 /* MessageCenterTests.swift in Sources */,
 				F962394A38E0D5CACF8D6536 /* OfflineAlbumEditingTests.swift in Sources */,

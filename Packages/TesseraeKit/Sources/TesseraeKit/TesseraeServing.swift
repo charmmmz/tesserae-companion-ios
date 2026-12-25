@@ -12,6 +12,9 @@ public protocol TesseraeServing: Sendable {
     ) async throws -> FirmwareDevicePairing
     func fetchDisplays(instance: TesseraeInstance) async throws -> [DisplaySummary]
     func lookupDisplay(mac: String, instance: TesseraeInstance) async throws -> String?
+    func fetchDisplayMode(deviceID: String, instance: TesseraeInstance) async throws -> DeviceDisplayMode
+    func setDisplayMode(_ mode: DeviceDisplayMode.Mode, deviceID: String,
+                        instance: TesseraeInstance) async throws -> DeviceDisplayMode
     func reportDeviceMode(_ observation: DeviceModeObservation, deviceID: String,
                           instance: TesseraeInstance) async throws
     func fetchDeviceUpcoming(
@@ -185,6 +188,15 @@ public protocol TesseraeServing: Sendable {
 public extension TesseraeServing {
     /// Older implementations cannot establish a MAC association.
     func lookupDisplay(mac: String, instance: TesseraeInstance) async throws -> String? { nil }
+
+    func fetchDisplayMode(deviceID: String, instance: TesseraeInstance) async throws -> DeviceDisplayMode {
+        throw TesseraeClientError.unavailable
+    }
+
+    func setDisplayMode(_ mode: DeviceDisplayMode.Mode, deviceID: String,
+                        instance: TesseraeInstance) async throws -> DeviceDisplayMode {
+        throw TesseraeClientError.unavailable
+    }
 
     func reportDeviceMode(_ observation: DeviceModeObservation, deviceID: String,
                           instance: TesseraeInstance) async throws {

@@ -684,6 +684,70 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertFalse(submit.isEnabled)
     }
 
+    func testE1003ChangesWiFiContentAgainstFixtureServer() throws {
+        let app = try makeFixtureApp()
+        app.launchEnvironment["TESSERAE_UI_TEST_E1003_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_UNIFIED_BLE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        connectUsingPrefilledFixtureAddress(in: app)
+        let settings = app.buttons["root-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        app.buttons["Nearby Setup & Maintenance"].tap()
+        app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch.tap()
+        app.buttons["Continue"].tap()
+        app.buttons["Enter 6-Digit Code"].tap()
+
+        let connection = app.buttons["nearby-screen-mode"]
+        let content = app.buttons["nearby-display-mode"]
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        let panel = app.descendants(matching: .any)["nearby-native-panel"].firstMatch
+        XCTAssertEqual(panel.value as? String, "Bedroom Controls")
+        XCTAssertEqual(connection.value as? String, "Automatic (Wi-Fi)")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "E1003 Connection and Wi-Fi Content"
+        shot.lifetime = .keepAlways
+        add(shot)
+        func select(_ option: String, in picker: XCUIElement) {
+            // Target the visible value. XCTest can lose the row's default hit point after a menu closes.
+            picker.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+            let item = app.buttons[option]
+            XCTAssertTrue(item.waitForExistence(timeout: 3))
+            item.tap()
+        }
+        let original = try XCTUnwrap(content.value as? String)
+        for choice in [original == "Native Screen" ? "Photo Frame" : "Native Screen", original] {
+            select(choice, in: content)
+            let saved = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@ AND isEnabled == true", choice), object: content)
+            XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+            XCTAssertEqual(connection.value as? String, "Automatic (Wi-Fi)")
+        }
+        select("Manual (Bluetooth)", in: connection)
+        let photoHelp = app.staticTexts["nearby-bluetooth-photo-help"]
+        XCTAssertTrue(photoHelp.waitForExistence(timeout: 4))
+        XCTAssertEqual(connection.value as? String, "Manual (Bluetooth)")
+        XCTAssertFalse(content.exists)
+        XCTAssertFalse(panel.exists)
+        XCTAssertFalse(app.buttons["Repair or Change Wi-Fi"].exists)
+        XCTAssertFalse(app.buttons["nearby-change-server"].exists)
+        XCTAssertTrue(app.buttons["nearby-technical-details"].exists)
+        XCTAssertTrue(app.buttons["nearby-reset-options"].exists)
+        let manual = XCTAttachment(screenshot: app.screenshot())
+        manual.name = "E1003 Manual Bluetooth Maintenance"
+        manual.lifetime = .keepAlways
+        add(manual)
+
+        select("Automatic (Wi-Fi)", in: connection)
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        XCTAssertFalse(photoHelp.exists)
+        XCTAssertEqual(content.value as? String, original)
+        XCTAssertEqual(panel.value as? String, "Bedroom Controls")
+        XCTAssertTrue(app.buttons["Repair or Change Wi-Fi"].exists)
+        XCTAssertTrue(app.buttons["nearby-change-server"].exists)
+    }
+
     func testE1003MaintenanceCanChangeServerAndCancelWithoutLosingWiFiRepair() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
@@ -699,6 +763,10 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.buttons["Enter 6-Digit Code"].tap()
         XCTAssertTrue(app.navigationBars["Maintenance"].waitForExistence(timeout: 4))
 
+        XCTAssertTrue(app.staticTexts["nearby-photo-firmware-required"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["nearby-screen-mode"].exists)
+        XCTAssertFalse(app.buttons["nearby-display-mode"].exists)
+        XCTAssertTrue(app.staticTexts["Native Screen requires E1003 firmware 1.69.0 or later."].exists)
         let changeServer = app.buttons["nearby-change-server"]
         for _ in 0..<3 where !changeServer.isHittable { app.swipeUp() }
         changeServer.tap()
@@ -1123,6 +1191,10 @@ final class TesseraeCompanionUITests: XCTestCase {
             predicate: NSPredicate(format: "value == %@ AND isEnabled == true", "Manual (Bluetooth)"), object: mode)
         XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 4), .completed)
         XCTAssertFalse(app.buttons["Allow This Device"].exists)
+        XCTAssertTrue(app.staticTexts["nearby-bluetooth-photo-help"].exists)
+        XCTAssertFalse(app.buttons["Repair or Change Wi-Fi"].exists)
+        XCTAssertFalse(app.buttons["nearby-change-server"].exists)
+        XCTAssertFalse(app.staticTexts["Connect to this display’s self-hosted server to choose its Wi-Fi content."].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = e1003 ? "E1003 Bluetooth Mode Authorization" : "Unified Bluetooth Mode Authorization"
         shot.lifetime = .keepAlways; add(shot)

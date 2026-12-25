@@ -35,6 +35,7 @@ struct NearbyDeviceSetupView: View {
     @State private var selectedSSID = ""
     @State private var customSSID = ""
     @State private var password = ""
+    @State private var isSavingDisplayMode = false
     @State private var isSubmitting = false
     @State private var savePassword = false
     @State private var localError: String?
@@ -118,7 +119,7 @@ struct NearbyDeviceSetupView: View {
                                 }
                             }
                         }
-                        .disabled(isSubmitting || nearby.isSavingScreenMode)
+                        .disabled(isSubmitting || nearby.isSavingScreenMode || isSavingDisplayMode)
                     }
                 }
             }
@@ -129,7 +130,7 @@ struct NearbyDeviceSetupView: View {
         )
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
-        .interactiveDismissDisabled(isSubmitting || nearby.isSavingScreenMode)
+        .interactiveDismissDisabled(isSubmitting || nearby.isSavingScreenMode || isSavingDisplayMode)
         .fullScreenCover(isPresented: $scannerPresented) {
             NavigationStack {
                 DeviceSetupQRScanner { value in
@@ -667,7 +668,7 @@ struct NearbyDeviceSetupView: View {
     }
 
     private var maintenanceActionsDisabled: Bool {
-        nearby.isSavingScreenMode || nearby.screenModeNeedsReadback
+        isSavingDisplayMode || nearby.isSavingScreenMode || nearby.screenModeNeedsReadback
             || nearby.refreshSpeedSetting.isSaving || nearby.refreshSpeedSetting.needsReadback
     }
 
@@ -703,7 +704,9 @@ struct NearbyDeviceSetupView: View {
     }
 
     private var maintenance: some View {
-        Form {
+        // PicPak uses its own Screen Mode and server pairing flow.
+        let manualConnection = !isPicPakMaintenance && nearby.supportsScreenMode && nearby.screenMode == .bluetooth
+        return Form {
             if let error = nearby.displayRecords.storageError {
                 TesseraeSettingsSection {
                     Text(error).font(.footnote).foregroundStyle(TesseraeTheme.warning)
@@ -715,7 +718,8 @@ struct NearbyDeviceSetupView: View {
                     || (isPicPakMaintenance && nearby.refreshSpeedSetting.confirmedValue != nil) {
                     TesseraeSettingsSection {
                         if nearby.supportsScreenMode, let mode = nearby.screenMode {
-                            Picker("Screen Mode", selection: Binding(
+                            let title: LocalizedStringKey = isPicPakMaintenance ? "Screen Mode" : "Connection Mode"
+                            Picker(title, selection: Binding(
                                 get: { nearby.screenMode ?? mode },
                                 set: { nearby.setScreenMode($0) }
                             )) {
@@ -725,14 +729,12 @@ struct NearbyDeviceSetupView: View {
                             }
                             .accessibilityIdentifier("nearby-screen-mode")
                             .accessibilityValue((nearby.screenMode ?? mode).title)
-                            .disabled(nearby.isSavingScreenMode || nearby.screenModeNeedsReadback
-                                      || nearby.refreshSpeedSetting.isSaving || nearby.refreshSpeedSetting.needsReadback
-                                      || nearby.connectionState != .ready)
+                            .disabled(maintenanceActionsDisabled || nearby.connectionState != .ready)
                             if nearby.isSavingScreenMode {
                                 HStack { ProgressView(); Text("Saving screen mode…") }
                             } else if mode == .bluetooth, !nearby.photoAuthorized {
                                 Button("Allow This Device") { nearby.setScreenMode(.bluetooth) }
-                                    .disabled(nearby.screenModeNeedsReadback || nearby.connectionState != .ready)
+                                    .disabled(maintenanceActionsDisabled || nearby.connectionState != .ready)
                             }
                             if let message = nearby.screenModeError {
                                 Text(message).font(.footnote).foregroundStyle(.secondary)
@@ -781,7 +783,10 @@ struct NearbyDeviceSetupView: View {
                         Text("Display")
                     } footer: {
                         VStack(alignment: .leading, spacing: 4) {
-                            if nearby.supportsScreenMode && nearby.screenMode == .bluetooth {
+                            if manualConnection && nearby.photoAuthorized {
+                                Text("Automatic updates are paused. To send a photo, close Maintenance, open Send, then press Refresh once.")
+                                    .accessibilityIdentifier("nearby-bluetooth-photo-help")
+                            } else if nearby.supportsScreenMode && nearby.screenMode == .bluetooth {
                                 Text("Automatic updates and Wi-Fi heartbeats are paused.")
                             }
                             if isPicPakMaintenance, let speed = nearby.refreshSpeedSetting.confirmedValue,
@@ -791,15 +796,25 @@ struct NearbyDeviceSetupView: View {
                         }
                     }
                 }
+                if !manualConnection, let info = nearby.deviceInfo, info.supportsWiFiDisplaySettings {
+                    if !nearby.supportsScreenMode {
+                        TesseraeSettingsSection("Connection Mode") {
+                            Text("Bluetooth maintenance is available. Switching between Bluetooth and Wi-Fi requires firmware with Bluetooth photo transfer.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("nearby-photo-firmware-required")
+                        }
+                    }
+                    let session = host.cloud == nil && model.connectionMode == .live ? model.connectionSession : nil
+                    MaintenanceDisplayModeSection(info: info, session: session, isSaving: $isSavingDisplayMode)
+                        .id(session?.revision)
+                }
                 if nearby.screenModeUnavailable {
                     TesseraeSettingsSection {
                         Text("The display's screen mode settings could not be read. Restore Automatic to use its saved Wi-Fi and server settings.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Button("Restore Automatic (Wi-Fi)") { nearby.setScreenMode(.wifi) }
                             .accessibilityIdentifier("nearby-restore-automatic")
-                            .disabled(nearby.isSavingScreenMode || nearby.screenModeNeedsReadback
-                                      || nearby.refreshSpeedSetting.isSaving || nearby.refreshSpeedSetting.needsReadback
-                                      || nearby.connectionState != .ready)
+                            .disabled(maintenanceActionsDisabled || nearby.connectionState != .ready)
                         if nearby.isSavingScreenMode { ProgressView("Saving screen mode…") }
                         if let message = nearby.screenModeError {
                             Text(message).font(.footnote).foregroundStyle(.secondary)
@@ -848,35 +863,35 @@ struct NearbyDeviceSetupView: View {
                 }
             }
 
-            TesseraeSettingsSection("Connection") {
-                Button {
-                    changingServer = false
-                    useDisplayWiFi = false
-                    screen = .wifi
-                    nearby.scanWiFi()
-                } label: {
-                    maintenanceLink("Repair or Change Wi-Fi", symbol: "wifi", value: nearby.diagnostics?.ssid)
-                }
-                .accessibilityLabel("Repair or Change Wi-Fi")
-                .accessibilityValue(nearby.diagnostics?.ssid ?? "")
-                if !isPicPakMaintenance || supportsPicPakServerChange {
-                    Button { startServerChange() } label: {
-                        maintenanceLink("Change Server", symbol: "server.rack")
+            if !manualConnection {
+                TesseraeSettingsSection("Connection") {
+                    Button {
+                        changingServer = false
+                        useDisplayWiFi = false
+                        screen = .wifi
+                        nearby.scanWiFi()
+                    } label: {
+                        maintenanceLink("Repair or Change Wi-Fi", symbol: "wifi", value: nearby.diagnostics?.ssid)
                     }
-                    .accessibilityIdentifier("nearby-change-server")
+                    .accessibilityLabel("Repair or Change Wi-Fi")
+                    .accessibilityValue(nearby.diagnostics?.ssid ?? "")
+                    if !isPicPakMaintenance || supportsPicPakServerChange {
+                        Button { startServerChange() } label: {
+                            maintenanceLink("Change Server", symbol: "server.rack")
+                        }
+                        .accessibilityIdentifier("nearby-change-server")
+                    }
                 }
+                .disabled(maintenanceActionsDisabled)
             }
-            .disabled(maintenanceActionsDisabled)
 
             if let diagnostics = nearby.diagnostics {
                 TesseraeSettingsSection("Device Information") {
                     LabeledContent("Battery", value: diagnostics.batteryPercent.map { "\($0)%" } ?? "—")
                     DisclosureGroup {
                         displayIdentityRows
-                        if nearby.supportsScreenMode && nearby.screenMode == .bluetooth {
-                            Text(isPicPakMaintenance
-                                 ? "After leaving Maintenance, open the app and press PicPak’s button once to send a photo."
-                                 : "After the display restarts, open the app and press the display button to send a photo.")
+                        if isPicPakMaintenance && nearby.screenMode == .bluetooth {
+                            Text("After leaving Maintenance, open the app and press PicPak’s button once to send a photo.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }

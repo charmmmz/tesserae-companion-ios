@@ -206,6 +206,52 @@ final class AppModel {
 
     var activeInstance: TesseraeInstance?
 
+    /// Use the current authenticated Bluetooth identity for every read and write.
+    /// A saved manual link or advertised name is not enough to change a server setting.
+    func maintenanceDisplayMode(
+        for info: BLESetupDeviceInfo, session: CompanionConnectionSession,
+        change: (id: String, mode: DeviceDisplayMode.Mode)? = nil
+    ) async throws -> MaintenanceDisplayMode {
+        try checkConnectionSession(session)
+        guard connectionMode == .live, let instance = activeInstance,
+              info.mode == "maintenance", info.supportsWiFiDisplaySettings,
+              let mac = info.hardwareMAC else { return .unmatched }
+        let client = activeClient
+        let id = try await client.lookupDisplay(mac: mac, instance: instance)
+        try checkConnectionSession(session)
+        guard let id, MaintenanceDisplayMode.matches(info, id: id, displays: displays),
+              change == nil || change?.id == id else { return .unmatched }
+        guard capabilities?.features.contains("device_display_mode") == true else {
+            let base = try ConnectionIdentity.canonicalService(instance.baseURL)
+            return .legacy(base.appending(path: "devices/native").appending(component: id))
+        }
+        let authorization = try await client.fetchSessionAuthorization(instance: instance)
+        try checkConnectionSession(session)
+        let canWrite = authorization?.scopes.contains("device_setup:write") == true
+        let setting: DeviceDisplayMode
+        if let change {
+            guard canWrite, change.mode == .frames || !info.predatesNativeScreen,
+                  MaintenanceDisplayMode.matches(info, id: id, displays: displays) else {
+                throw TesseraeClientError.unavailable
+            }
+            do {
+                setting = try await client.setDisplayMode(change.mode, deviceID: id, instance: instance)
+            } catch TesseraeClientError.server(code: "native_unavailable", message: _, requestID: _) {
+                try checkConnectionSession(session)
+                setting = try await client.fetchDisplayMode(deviceID: id, instance: instance)
+            }
+            try checkConnectionSession(session)
+            await refreshDisplays(showErrors: false)
+        } else {
+            setting = try await client.fetchDisplayMode(deviceID: id, instance: instance)
+        }
+        try checkConnectionSession(session)
+        guard setting.deviceID == id, MaintenanceDisplayMode.matches(info, id: id, displays: displays) else {
+            return .unmatched
+        }
+        return .connected(setting, canWrite: canWrite)
+    }
+
     func synchronizeBluetoothModes(_ reports: [BluetoothModeReport], store: BluetoothDisplayStore) async {
         guard connectionMode == .live,
               capabilities?.features.contains("device_mode_observations") == true,

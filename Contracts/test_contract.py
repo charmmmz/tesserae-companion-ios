@@ -133,6 +133,7 @@ def test_openapi_shape_and_operation_ids_are_stable() -> None:
         "/api/app/v1/devices",
         "/api/app/v1/devices/lookup",
         "/api/app/v1/devices/{device_id}/mode-observation",
+        "/api/app/v1/devices/{device_id}/display-mode",
         "/api/app/v1/devices/{device_id}/upcoming",
         "/api/app/v1/devices/{device_id}/preview",
         "/api/app/v1/devices/{device_id}/native-preview",
@@ -176,6 +177,20 @@ def test_native_dashboard_capabilities_match_public_schema() -> None:
     ]
     schema = _json_schema(SPEC["components"]["schemas"]["Capabilities"])
     jsonschema.validate(capability, schema)
+
+
+def test_display_mode_and_transport_have_distinct_contracts() -> None:
+    schemas = SPEC["components"]["schemas"]
+    request = _json_schema(schemas["DeviceDisplayModeRequest"])
+    response = _json_schema(schemas["DeviceDisplayMode"])
+    for mode in ["frames", "native"]:
+        jsonschema.validate({"mode": mode}, request)
+        jsonschema.validate({
+            "device_id": "e1003-bedroom", "mode": mode, "panel_name": None,
+            "can_enable_native": False, "unavailable_reason": "unsupported_firmware",
+        }, response)
+    for invalid in [{"mode": "wifi"}, {"mode": "bluetooth"}, {"mode": "native", "enabled": True}]:
+        assert not jsonschema.Draft7Validator(request).is_valid(invalid)
 
 
 def test_device_timeline_is_capability_and_limit_gated() -> None:

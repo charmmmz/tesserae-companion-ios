@@ -1443,6 +1443,33 @@
 "Edit Name" = "编辑名称";
 "Saved on This Device" = "保存在这台设备上";
 "Forget This Network?" = "忘记此网络？";
+/* Bluetooth maintenance and Wi-Fi content */
+"Connection Mode" = "连接模式";
+"Bluetooth maintenance is available. Switching between Bluetooth and Wi-Fi requires firmware with Bluetooth photo transfer." = "可以通过蓝牙维护设备。要切换蓝牙和 Wi-Fi 模式，请安装支持蓝牙传图的固件。";
+"Wi-Fi Content" = "Wi-Fi 显示内容";
+"Display Mode" = "显示模式";
+"Saved Panel" = "已存面板";
+"Photo Frame" = "普通相框";
+"Server: %@" = "服务器：%@";
+"Connect to this display’s self-hosted server to choose its Wi-Fi content." = "请先连接这台显示屏所用的自建服务器，再选择 Wi-Fi 显示内容。";
+"No unique match for this display on the connected server." = "无法在当前服务器上唯一匹配这台显示屏。";
+"Manage Native Screen in Browser" = "在浏览器中设置原生屏幕";
+"This server requires an administrator sign-in in the browser. Update the server to switch here." = "请在浏览器中以管理员身份登录。更新服务器后即可在这里切换。";
+"Checking display mode…" = "正在读取显示模式…";
+"Saving display mode…" = "正在保存显示模式…";
+"Native Screen requires E1003 firmware 1.69.0 or later." = "E1003 需要 1.69.0 或更高版本的固件才能使用原生屏幕。";
+"Changes take effect when the display next checks in over Wi-Fi." = "显示屏下次通过 Wi-Fi 同步时生效。";
+"Allow device setup in the server’s Companion settings to change modes." = "当前配对只有读取权限。请在服务器的 Companion 设置中允许配置设备。";
+"Set up a Native Screen panel on the server first." = "请先在服务器上配置原生屏幕面板。";
+"This firmware does not support Native Screen." = "当前固件不支持原生屏幕。";
+"Wait for the display to report its firmware over Wi-Fi." = "请等待显示屏通过 Wi-Fi 上报固件版本。";
+"Native Screen is disabled on this server." = "当前服务器未启用原生屏幕。";
+"Native Screen is unavailable for this display." = "这台显示屏无法使用原生屏幕。";
+"This pairing does not have permission. Check access on the server." = "当前配对权限不足，请检查服务器上的权限设置。";
+"Pair with the server again to manage display settings." = "请重新配对服务器后再管理显示设置。";
+"Couldn’t read the display mode. Check the server connection." = "无法读取显示模式，请检查服务器连接。";
+"The change wasn’t confirmed. Check the display mode before trying again." = "未能确认更改结果，请重新读取显示模式后再试。";
+
 "Screen Mode" = "屏幕模式";
 "Automatic (Wi-Fi)" = "自动（Wi-Fi）";
 "Manual (Bluetooth)" = "手动（蓝牙）";
@@ -1547,7 +1574,7 @@
 "Automatic updates and Wi-Fi heartbeats are paused." = "自动更新和 Wi-Fi 心跳已暂停。";
 "Fast refresh may cause ghosting." = "快速刷新可能留下残影。";
 "After leaving Maintenance, open the app and press PicPak’s button once to send a photo." = "退出维护后，打开 App，按一下 PicPak 按键即可发送照片。";
-"After the display restarts, open the app and press the display button to send a photo." = "显示屏重启后，打开 App，按一下屏幕按键即可发送照片。";
+"Automatic updates are paused. To send a photo, close Maintenance, open Send, then press Refresh once." = "自动更新已暂停。要发送照片，请退出维护，打开「发送」，然后短按一次 Refresh 键。";
 "Forgetting %@ won’t disconnect displays." = "忘记 %@ 不会断开显示屏的连接。";
 "Only selected summaries are sent to this server." = "仅向当前服务器发送所选摘要。";
 "Checks on app open. Background updates depend on iOS." = "打开 App 时检查更新，后台更新由 iOS 调度。";

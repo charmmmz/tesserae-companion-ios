@@ -477,10 +477,12 @@ final class NearbyDeviceManager: NSObject {
                 hardware: device.hardware.rawValue,
                 model: isE1003UIFixture ? "seeed_reterminal_e1003"
                     : isUnifiedUIFixture ? "seeed_reterminal_e1004" : "picpak_4_2",
-                firmware: isUnifiedUIFixture ? "1.52.0" : isE1003UIFixture ? "1.47.0" : "0.9.3",
+                firmware: isE1003UIFixture ? (isUnifiedUIFixture ? "1.74.0-blefix" : "1.68.0")
+                    : isUnifiedUIFixture ? "1.52.0" : "0.9.3",
                 mode: device.mode.rawValue, photo: isUnifiedUIFixture ? 2 : nil,
                 family: isUnifiedUIFixture ? "tesserae" : nil,
                 kind: isUnifiedUIFixture ? device.hardware.catalogKind : nil,
+                wifiMAC: isE1003UIFixture ? "f8:5b:1b:a1:b2:c4" : nil,
                 localPairing: isPicPakUIFixture && supportsLocalPairingInFixture ? true : nil
             )
             deviceInfoReadAt = Date()

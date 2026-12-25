@@ -28,6 +28,17 @@ extension. The standard device-preview route in Tesserae 0.519.0 and
 continues to use that route and shows a placeholder when no image exists.
 Cloud keeps its own saved previews. Bluetooth support is negotiated separately.
 
+## Wi-Fi content in Bluetooth Maintenance
+
+For reTerminal E1003 and Sticky, Settings → Nearby Setup & Maintenance offers
+Photo Frame and Native Screen on self-hosted servers advertising
+`device_display_mode`. Companion checks the authenticated Wi-Fi MAC against
+the active server and requires a matching device in its inventory. Older
+servers with device lookup offer a browser link for administrator sign-in.
+Changing Wi-Fi content leaves Bluetooth photo transfer settings untouched.
+E1003 firmware before 1.69.0 can return to Photo Frame but cannot enable
+Native Screen. The display reads its selection at the next Wi-Fi check-in.
+
 ## Experimental local Bluetooth Photo v2
 
 Local photo sending negotiates with firmware independently of the server

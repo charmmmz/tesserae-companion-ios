@@ -13,6 +13,10 @@ capabilities.
 
 ### Added
 
+- Bluetooth Maintenance on reTerminal E1003 and Sticky now separates the
+  Bluetooth/Wi-Fi connection from Wi-Fi content. Choose Photo Frame or Native
+  Screen on compatible self-hosted servers. Maintenance also explains when
+  Bluetooth photo transfer requires different firmware.
 - Display cards and details align the Guition wordmark with the model name
   and identify Seeed Studio, Waveshare and Elecrow LCDs, Samsung The Frame
   and NETGEAR Meural.
@@ -42,7 +46,9 @@ capabilities.
 - Bluetooth photo transfers to reTerminal E1001, E1003, E1004 and Sticky can
   use lossless compression and a larger send window when the experimental
   firmware advertises support. Older firmware keeps the original transfer path.
-
+- Choosing Manual (Bluetooth) under Connection Mode hides Wi-Fi content and
+  connection settings in Maintenance and shows how to send a photo. Switching
+  back to Automatic (Wi-Fi) brings the saved settings back into view.
 - Keep multiple Activity entries open at once on Cloud and self-hosted servers.
 - Dashboard groups fade their cards in and out as the next group moves.
   Switching saved connections fades in the new workspace.

@@ -57,6 +57,9 @@ class FixtureState:
         self.jobs: dict[str, FixtureJob] = {}
         self.jobs_by_key: dict[str, str] = {}
         self.sequence = 0
+        self.display_mode = "frames"
+        self.pairing = load_fixture("pair-response-gallery.json")
+        self.pairing["scopes"].append("device_setup:write")
         self.lineups = {
             lineup["id"]: lineup
             for lineup in load_fixture("lineups-response.json")["lineups"]
@@ -152,9 +155,18 @@ class FixtureRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/")
         if path == "/api/app/v1":
-            self.send_fixture("capabilities-timeline.json")
+            capabilities = load_fixture("capabilities-timeline.json")
+            capabilities["features"].append("device_display_mode")
+            self.send_json(HTTPStatus.OK, capabilities)
             return
         if not self.authorized():
+            return
+        if path == "/api/app/v1/session":
+            pairing = self.server.state.pairing
+            self.send_json(HTTPStatus.OK, {key: pairing[key] for key in ("token_id", "scopes")})
+            return
+        if path == "/api/app/v1/devices/e1003-bedroom/display-mode":
+            self.display_mode()
             return
         if path == "/api/app/v1/devices":
             devices = load_fixture("devices-gallery-response.json")
@@ -345,7 +357,7 @@ class FixtureRequestHandler(BaseHTTPRequestHandler):
                     "Enter a valid six-digit fixture pairing code.",
                 )
                 return
-            self.send_fixture("pair-response-gallery.json", status=HTTPStatus.CREATED)
+            self.send_json(HTTPStatus.CREATED, self.server.state.pairing)
             return
 
         if not self.authorized():
@@ -356,6 +368,9 @@ class FixtureRequestHandler(BaseHTTPRequestHandler):
                 self.send_error_response(HTTPStatus.BAD_REQUEST, "invalid_request", "Supply a known MAC.")
                 return
             mac = payload["mac"].lower().replace(":", "").replace("-", "")
+            if mac == "f85b1ba1b2c4":
+                self.send_json(HTTPStatus.OK, {"device_id": "e1003-bedroom"})
+                return
             self.send_fixture(
                 "device-lookup-response.json" if mac == "f85b1b4fe844"
                 else "device-lookup-unmatched-response.json"
@@ -646,6 +661,30 @@ class FixtureRequestHandler(BaseHTTPRequestHandler):
             "not_found",
             "The requested Companion resource does not exist.",
         )
+
+    def display_mode(self, mode: str | None = None) -> None:
+        with self.server.state.lock:
+            if mode:
+                self.server.state.display_mode = mode
+            selected = self.server.state.display_mode
+        self.send_json(HTTPStatus.OK, {
+            "device_id": "e1003-bedroom", "mode": selected, "can_enable_native": True,
+            "unavailable_reason": None, "panel_name": "Bedroom Controls",
+        })
+
+    def do_PUT(self) -> None:  # noqa: N802
+        if not self.authorized():
+            return
+        if urlparse(self.path).path.rstrip("/") != "/api/app/v1/devices/e1003-bedroom/display-mode":
+            self.send_error_response(HTTPStatus.NOT_FOUND, "not_found", "Unknown display.")
+            return
+        payload = self.read_json()
+        if payload is None:
+            return
+        if not isinstance(payload, dict) or set(payload) != {"mode"} or payload["mode"] not in ("frames", "native"):
+            self.send_error_response(HTTPStatus.BAD_REQUEST, "invalid_request", "Invalid display mode.")
+            return
+        self.display_mode(payload["mode"])
 
     def do_DELETE(self) -> None:  # noqa: N802
         path = urlparse(self.path).path.rstrip("/")

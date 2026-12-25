@@ -902,6 +902,21 @@ inventory IDs returned by this lookup. An older server's 404/405 means no
 automatic MAC match; canonical device IDs and previously saved explicit
 associations remain available. Query cancellation or a server switch discards the result.
 
+## Server display mode
+
+Self-hosted servers advertising `device_display_mode` support GET and PUT
+`/api/app/v1/devices/{device_id}/display-mode`. Both need `devices:read` and
+`dashboards:read`. PUT also needs `device_setup:write` and accepts only
+`{"mode":"frames"}` or `{"mode":"native"}`. Both return HTTP 200 with
+`device_id`, `mode`, `can_enable_native`, nullable `unavailable_reason` and
+nullable `panel_name`. A 409 `native_unavailable` prompts a fresh read.
+Switching to frames preserves the panel, including when native is unavailable.
+
+Companion confirms the current session, device lookup, inventory and hardware
+before writing. The server selection applies at the next Wi-Fi heartbeat.
+In Bluetooth mode, the device waits until Automatic (Wi-Fi) resumes. Neither
+operation changes the Bluetooth connection mode or sends a frame.
+
 ## Confirmed device modes
 
 Servers advertising `device_mode_observations` accept

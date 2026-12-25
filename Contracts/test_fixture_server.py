@@ -177,6 +177,20 @@ def test_fixture_server_exercises_companion_vertical_slice():
         assert "lineups:control" in pair["scopes"]
         assert "gallery:read" in pair["scopes"]
         assert "gallery:write" in pair["scopes"]
+        assert "device_display_mode" in capabilities["features"]
+        assert "device_setup:write" in pair["scopes"]
+        status, session = request(base_url, "/api/app/v1/session", token=FIXTURE_TOKEN)
+        assert status == 200 and session["scopes"] == pair["scopes"]
+        assert "token" not in session
+        path = "/api/app/v1/devices/e1003-bedroom/display-mode"
+        assert request(base_url, path)[0] == 401
+        for mode, expected in [("native", 200), ("bluetooth", 400), ("frames", 200)]:
+            status, result = request(base_url, path, method="PUT", token=FIXTURE_TOKEN, payload={"mode": mode})
+            assert status == expected
+            if status == 200:
+                assert result["mode"] == mode
+                assert result["panel_name"] == "Bedroom Controls"
+                assert request(base_url, path, token=FIXTURE_TOKEN) == (200, result)
 
         status, upcoming = request(
             base_url,

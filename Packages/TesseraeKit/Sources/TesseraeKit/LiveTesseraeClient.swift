@@ -177,6 +177,33 @@ public actor LiveTesseraeClient: TesseraeServing {
         }
     }
 
+    public func fetchDisplayMode(deviceID: String, instance: TesseraeInstance) async throws -> DeviceDisplayMode {
+        try await displayMode(deviceID: deviceID, instance: instance, selection: nil)
+    }
+
+    public func setDisplayMode(_ mode: DeviceDisplayMode.Mode, deviceID: String,
+                               instance: TesseraeInstance) async throws -> DeviceDisplayMode {
+        try await displayMode(deviceID: deviceID, instance: instance, selection: mode)
+    }
+
+    private func displayMode(deviceID: String, instance: TesseraeInstance,
+                             selection: DeviceDisplayMode.Mode?) async throws -> DeviceDisplayMode {
+        guard !deviceID.isEmpty, deviceID != ".", deviceID != "..", !deviceID.contains("/") else {
+            throw TesseraeClientError.invalidResponse
+        }
+        var request = try await authenticatedRequest(
+            instance: instance, path: ["devices", deviceID, "display-mode"],
+            method: selection == nil ? "GET" : "PUT",
+            body: try selection.map { try TesseraeJSON.encoder().encode(["mode": $0]) }
+        )
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let response: DeviceDisplayMode = try await perform(request, expectedStatusCodes: [200])
+        guard response.deviceID == deviceID, selection == nil || selection == response.mode else {
+            throw TesseraeClientError.invalidResponse
+        }
+        return response
+    }
+
     public func reportDeviceMode(_ observation: DeviceModeObservation, deviceID: String,
                                  instance: TesseraeInstance) async throws {
         let request = try await authenticatedRequest(instance: instance,
