@@ -11,6 +11,12 @@ capabilities.
 
 ## [Unreleased]
 
+### Added
+
+- Display cards and details align the Guition wordmark with the model name
+  and identify Seeed Studio, Waveshare and Elecrow LCDs, Samsung The Frame
+  and NETGEAR Meural.
+
 ### Fixed
 
 - Displays no longer flashes “No Displays” while a connection is opening.

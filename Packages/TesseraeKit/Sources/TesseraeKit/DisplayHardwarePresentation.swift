@@ -17,6 +17,9 @@ public enum DisplayHardwareBrand: String, CaseIterable, Hashable, Sendable {
     case goodDisplay
     case zectrix
     case bloomin8
+    case guition
+    case samsung
+    case netgear
 
     public var displayName: String {
         switch self {
@@ -52,6 +55,12 @@ public enum DisplayHardwareBrand: String, CaseIterable, Hashable, Sendable {
             "ZecTrix"
         case .bloomin8:
             "Bloomin8"
+        case .guition:
+            "Guition"
+        case .samsung:
+            "Samsung"
+        case .netgear:
+            "NETGEAR"
         }
     }
 }
@@ -71,6 +80,8 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             .lowercased()
 
         switch normalizedKind {
+        case "seeed_reterminal_d1001", "reterminal_d1001":
+            self.init(brand: .seeedStudio, modelName: "reTerminal D1001")
         case "seeed_reterminal_e1001", "reterminal_e1001":
             self.init(brand: .seeedStudio, modelName: "reTerminal E1001")
         case "seeed_reterminal_e1001_gray":
@@ -113,6 +124,10 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: .trmnl, modelName: "TRMNL X")
         case "waveshare_photopainter_73", "photopainter_73":
             self.init(brand: .waveshare, modelName: "PhotoPainter 7.3″")
+        case "waveshare_esp32s3_touch_lcd_4":
+            self.init(brand: .waveshare, modelName: "ESP32-S3-Touch-LCD-4")
+        case "waveshare_rlcd_42":
+            self.init(brand: .waveshare, modelName: "ESP32-S3-RLCD-4.2")
         case "waveshare_4_2_bw", "wave42_bw":
             self.init(brand: .waveshare, modelName: "4.2″ B/W e-Paper")
         case "waveshare_133e6":
@@ -183,6 +198,22 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: .remarkable, modelName: "reMarkable 2")
         case "remarkable_paper_pro":
             self.init(brand: .remarkable, modelName: "Paper Pro")
+        case "guition_jc8012p4a1_v1":
+            self.init(brand: .guition, modelName: "JC8012P4A1 V1")
+        case "guition_jc8012p4a1":
+            self.init(brand: .guition, modelName: "JC8012P4A1")
+        case "guition_esp32s3_4848s040":
+            self.init(brand: .guition, modelName: "ESP32-S3-4848S040")
+        case "samsung_frame":
+            self.init(brand: .samsung, modelName: "The Frame")
+        case "samsung_em32dx":
+            self.init(brand: .samsung, modelName: "EM32DX")
+        case "meural":
+            self.init(brand: .netgear, modelName: "Meural")
+        case "esp32_32e_cyd":
+            self.init(brand: nil, modelName: "ESP32-32E · Cheap Yellow Display")
+        case "elecrow_crowpanel_advance_70":
+            self.init(brand: .elecrow, modelName: "CrowPanel Advance 7.0")
         case "elecrow_crowpanel_579":
             self.init(brand: .elecrow, modelName: "CrowPanel 5.79″")
         case "gooddisplay_esp32_133c02":
@@ -255,6 +286,15 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
         }
         if kind.hasPrefix("remarkable_") {
             return .remarkable
+        }
+        if kind.hasPrefix("guition_") {
+            return .guition
+        }
+        if kind.hasPrefix("samsung_") {
+            return .samsung
+        }
+        if kind.hasPrefix("netgear_") {
+            return .netgear
         }
         if kind.hasPrefix("elecrow_") {
             return .elecrow

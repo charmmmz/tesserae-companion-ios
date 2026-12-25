@@ -2,7 +2,7 @@ import Testing
 @testable import TesseraeKit
 
 struct DisplayHardwarePresentationTests {
-    // Branded hardware and device IDs from Tesserae main c944fc370a2b (2026-10-27).
+    // LCD hardware and frame adapters checked against Tesserae 944eca28.
     // The epdiy hardware ID is covered by the platform/protocol cases below.
     @Test("Catalog hardware has a recognizable brand and model", arguments: [
         ("kindle_basic_4", DisplayHardwareBrand.amazon, "Kindle · 11th gen / Basic 4"),
@@ -63,6 +63,16 @@ struct DisplayHardwarePresentationTests {
         ("xteink_x4_pro", .xteink, "X4 Pro"),
         ("xteink_x4_pro_gray", .xteink, "X4 Pro · 4-level grayscale"),
         ("elecrow_crowpanel_579", .elecrow, "CrowPanel 5.79″"),
+        ("elecrow_crowpanel_advance_70", .elecrow, "CrowPanel Advance 7.0"),
+        ("guition_jc8012p4a1_v1", .guition, "JC8012P4A1 V1"),
+        ("guition_jc8012p4a1", .guition, "JC8012P4A1"),
+        ("guition_esp32s3_4848s040", .guition, "ESP32-S3-4848S040"),
+        ("seeed_reterminal_d1001", .seeedStudio, "reTerminal D1001"),
+        ("waveshare_esp32s3_touch_lcd_4", .waveshare, "ESP32-S3-Touch-LCD-4"),
+        ("waveshare_rlcd_42", .waveshare, "ESP32-S3-RLCD-4.2"),
+        ("samsung_frame", .samsung, "The Frame"),
+        ("samsung_em32dx", .samsung, "EM32DX"),
+        ("meural", .netgear, "Meural"),
         ("gooddisplay_esp32_133c02", .goodDisplay, "ESP32-133C02 · 13.3″"),
         ("note4c_client", .zectrix, "NOTE4C Devkit"),
         ("bloomin8_canvas", .bloomin8, "Canvas"),
@@ -81,6 +91,7 @@ struct DisplayHardwarePresentationTests {
     @Test("Previously supported aliases retain their presentation", arguments: [
         ("reterminal_e1001", DisplayHardwareBrand.seeedStudio, "reTerminal E1001"),
         ("reterminal_e1002", .seeedStudio, "reTerminal E1002"),
+        ("reterminal_d1001", .seeedStudio, "reTerminal D1001"),
         ("reterminal_e1003", .seeedStudio, "reTerminal E1003"),
         ("reterminal_e1004", .seeedStudio, "reTerminal E1004"),
         ("seeed_xiao_ee02", .seeedStudio, "XIAO ePaper EE02"),
@@ -103,6 +114,7 @@ struct DisplayHardwarePresentationTests {
         ("crosspoint_gray", "CrossPoint e-reader"),
         ("circuitpython_generic", "CircuitPython"),
         ("esp32_client", "ESP32"),
+        ("esp32_32e_cyd", "ESP32-32E · Cheap Yellow Display"),
         ("esp32_bw_client", "ESP32"),
         ("opendisplay", "OpenDisplay"),
         ("opendisplay_ha", "OpenDisplay"),
@@ -139,6 +151,9 @@ struct DisplayHardwarePresentationTests {
         ("gooddisplay_future_panel", .goodDisplay),
         ("zectrix_future_panel", .zectrix),
         ("bloomin8_future_panel", .bloomin8),
+        ("guition_future_panel", .guition),
+        ("samsung_future_panel", .samsung),
+        ("netgear_future_panel", .netgear),
     ])
     func futureVendorSKUShowsOnlyTheVendor(kind: String, brand: DisplayHardwareBrand) {
         let presentation = DisplayHardwarePresentation(kind: kind)
@@ -180,6 +195,9 @@ struct DisplayHardwarePresentationTests {
         (.goodDisplay, "Good Display"),
         (.zectrix, "ZecTrix"),
         (.bloomin8, "Bloomin8"),
+        (.guition, "Guition"),
+        (.samsung, "Samsung"),
+        (.netgear, "NETGEAR"),
     ])
     func newBrandDisplayNames(brand: DisplayHardwareBrand, name: String) {
         #expect(brand.displayName == name)

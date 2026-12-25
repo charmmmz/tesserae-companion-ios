@@ -172,6 +172,11 @@ date:
   [official site](https://bloomin8.com/):
   [original transparent PNG](https://bloomin8.com/cdn/shop/files/black_4c61cfe3-b387-405e-a453-567277be6612.png?v=1765963165).
   The bundled PNG is unchanged and renders as an adaptive monochrome template.
+- Guition blue wordmark, retrieved 2026-12-15 from the
+  [official website](https://www.guition.com/).
+  The [transparent header image](<https://www.guition.com/icms/upload/fb081940d6fc11f09850077a33e1404f/pic/web_imgs/20f2ca80defd11f0929d4d3ed4019c33/Directory4/%E7%BD%91%E7%AB%99logo(1)_1766386851976.webp>) is stored as a
+  136 × 43 PNG for the Xcode asset catalog. Light appearance preserves
+  the original colours. Dark appearance uses the same shape in white.
 
 These source links document provenance and rendering adaptations. Availability
 on an official site does not itself grant a general trademark licence or imply

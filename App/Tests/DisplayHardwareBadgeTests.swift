@@ -10,8 +10,14 @@ import XCTest
 struct DisplayHardwareLogoTests {
     @Test(arguments: DisplayHardwareBrand.allCases, [UIUserInterfaceStyle.light, .dark])
     func brandAssetLoads(brand: DisplayHardwareBrand, style: UIUserInterfaceStyle) throws {
+        if [.samsung, .netgear].contains(brand) {
+            #expect(brand.assetName == nil)
+            #expect(!brand.displayName.isEmpty)
+            return
+        }
+        let asset = try #require(brand.assetName)
         let image = try #require(UIImage(
-            named: brand.assetName,
+            named: asset,
             in: .main,
             compatibleWith: UITraitCollection(userInterfaceStyle: style)
         ))
@@ -21,7 +27,8 @@ struct DisplayHardwareLogoTests {
 
     @Test("Good Display wordmark has transparent surroundings")
     func goodDisplayWordmarkHasTransparentSurroundings() throws {
-        let image = try #require(UIImage(named: DisplayHardwareBrand.goodDisplay.assetName)?.cgImage)
+        let asset = try #require(DisplayHardwareBrand.goodDisplay.assetName)
+        let image = try #require(UIImage(named: asset)?.cgImage)
         let context = try #require(CGContext(
             data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
             bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -61,6 +68,9 @@ final class DisplayHardwareBadgeSnapshotTests: XCTestCase {
             "bloomin8_canvas", "epdiy_v7_ed133ut2", "soldered_inkplate_13spectra",
             "soldered_inkplate_6color", "waveshare_epaper_73f", "crosspoint_gray",
             "custom_lab_panel",
+            "guition_jc8012p4a1_v1", "guition_esp32s3_4848s040", "elecrow_crowpanel_advance_70",
+            "seeed_reterminal_d1001", "waveshare_esp32s3_touch_lcd_4", "waveshare_rlcd_42",
+            "samsung_frame", "meural",
         ]
         // Keep captures readable at the largest Dynamic Type sizes.
         for start in stride(from: 0, to: kinds.count, by: 5) {

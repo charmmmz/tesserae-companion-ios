@@ -587,6 +587,8 @@ references and are not bundled in the app.
   Measure horizontal spacing from the visible artwork: discard transparent
   canvas padding before applying the shared 4-point logo-to-model gap. Preserve
   the original asset rendering and scale the mark down when its column narrows.
+- Show a manufacturer’s name in semibold caption text when a bundled mark
+  is unavailable. Keep the model readable below the name at large text sizes.
 - Hardware labels cover the upstream hardware catalog and named device adapters.
   epdiy and CrossPoint retain platform/firmware names without claiming a manufacturer;
   NOTE4C identifies ZecTrix independently of its shared PicPak transport protocol.

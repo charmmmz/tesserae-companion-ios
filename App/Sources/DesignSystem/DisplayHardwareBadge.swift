@@ -14,6 +14,8 @@ struct DisplayHardwareBadge: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
                 logo
+                    // Align Guition's letters with the model, excluding the arcs above them.
+                    .offset(y: presentation.brand == .guition ? -2 * logoScale : 0)
                 modelLabel.fixedSize()
             }
 
@@ -32,7 +34,13 @@ struct DisplayHardwareBadge: View {
     @ViewBuilder
     private var logo: some View {
         if let brand = presentation.brand {
-            brandLogo(brand)
+            if let asset = brand.assetName {
+                brandLogo(brand, asset: asset)
+            } else {
+                Text(brand.displayName)
+                    .font(.caption.weight(.semibold))
+                    .accessibilityIdentifier("display-brand-\(brand.rawValue)")
+            }
         } else {
             genericLogo
         }
@@ -44,12 +52,12 @@ struct DisplayHardwareBadge: View {
             .foregroundStyle(.secondary)
     }
 
-    private func brandLogo(_ brand: DisplayHardwareBrand) -> some View {
+    private func brandLogo(_ brand: DisplayHardwareBrand, asset: String) -> some View {
         let width = brand.logoWidth * logoScale
         let insets = DisplayHardwareLogoInsets.resolve(brand: brand, scheme: colorScheme)
         return DisplayHardwareLogoLayout(canvas: CGSize(width: width, height: logoHeight),
             leading: insets.leading * logoScale, trailing: insets.trailing * logoScale) {
-                Image(brand.assetName)
+                Image(asset)
                     .resizable()
                     .renderingMode(brand.renderingMode(for: colorScheme))
                     .foregroundStyle(brand.foregroundColor(for: colorScheme))
@@ -123,7 +131,8 @@ private struct DisplayHardwareLogoLayout: Layout {
 
     private static func measure(brand: DisplayHardwareBrand, style: UIUserInterfaceStyle) -> Self {
         let empty = Self(leading: 0, trailing: 0)
-        guard let image = UIImage(named: brand.assetName, in: .main,
+        guard let asset = brand.assetName,
+              let image = UIImage(named: asset, in: .main,
                                   compatibleWith: UITraitCollection(userInterfaceStyle: style)),
               image.size.width > 0, image.size.height > 0
         else { return empty }
@@ -163,8 +172,12 @@ private struct DisplayHardwareLogoLayout: Layout {
 }
 
 extension DisplayHardwareBrand {
-    var assetName: String {
+    var assetName: String? {
         switch self {
+        case .guition:
+            "BrandGuition"
+        case .samsung, .netgear:
+            nil
         case .seeedStudio:
             "BrandSeeedStudio"
         case .pimoroni:
@@ -204,11 +217,11 @@ extension DisplayHardwareBrand {
         switch (self, colorScheme) {
         case (.seeedStudio, .dark), (.pimoroni, _), (.trmnl, _),
             (.xteink, .dark), (.paperlesspaper, _), (.remarkable, _),
-            (.zectrix, _), (.bloomin8, _), (.goodDisplay, .dark):
+            (.zectrix, _), (.bloomin8, _), (.goodDisplay, .dark), (.guition, .dark):
             .template
         case (.seeedStudio, _), (.waveshare, _), (.picPak, _), (.xteink, _),
             (.m5stack, _), (.soldered, _), (.kobo, _), (.amazon, _),
-            (.elecrow, _), (.goodDisplay, _):
+            (.elecrow, _), (.goodDisplay, _), (.guition, _), (.samsung, _), (.netgear, _):
             .original
         }
     }
@@ -252,6 +265,10 @@ extension DisplayHardwareBrand {
             94
         case .zectrix, .bloomin8:
             20
+        case .guition:
+            40
+        case .samsung, .netgear:
+            0
         }
     }
 
