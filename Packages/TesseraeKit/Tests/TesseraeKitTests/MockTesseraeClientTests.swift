@@ -220,6 +220,20 @@ final class MockTesseraeClientTests: XCTestCase {
             fixture: "devices-response.json",
             decoder: decoder
         )
+        let lcd = try decode(DevicesResponse.self, fixture: "devices-lcd-response.json", decoder: decoder)
+        let study = try XCTUnwrap(lcd.devices.first)
+        XCTAssertEqual(study.hardwarePresentation.brand, .guition)
+        XCTAssertEqual(study.nativePreview?.revision, "rotated-home")
+        XCTAssertEqual(study.previewPanel, PanelProfile(width: 800, height: 1280, gamut: "rgb16", orientation: "portrait"))
+        XCTAssertEqual(study.panel.width, 1280)
+        XCTAssertFalse(study.isWaitingForFrame)
+        XCTAssertNil(study.pendingScreen)
+        let hall = try XCTUnwrap(lcd.devices.last)
+        XCTAssertNil(hall.nativePreview)
+        XCTAssertEqual(hall.panel, hall.previewPanel)
+        XCTAssertTrue(hall.isWaitingForFrame)
+        XCTAssertEqual(hall.pendingScreen?.revision, "next")
+
         let dashboards = try decode(
             DashboardsResponse.self,
             fixture: "dashboards-response.json",

@@ -16,6 +16,11 @@ capabilities.
 - Display cards and details align the Guition wordmark with the model name
   and identify Seeed Studio, Waveshare and Elecrow LCDs, Samsung The Frame
   and NETGEAR Meural.
+- Square screens keep their shape. Full-colour displays show their RGB
+  depth and omit missing battery readings.
+- **Native Screen** identifies previews of panels drawn on the display.
+  Compatible self-hosted servers provide the active panel’s first page
+  with recent values for both LCD and e-paper displays.
 
 ### Fixed
 

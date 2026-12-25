@@ -351,6 +351,20 @@ struct BluetoothDisplayStoreTests {
         #expect(result.voltageText != nil)
     }
 
+    @Test func nativeValuesDoNotCountAsAFrameDelivery() {
+        let store = BluetoothDisplayStore(fileURL: nil)
+        store.activeServerID = "home"
+        let native = DisplaySummary(id: "panel", name: "Desk", kind: "seeed_reterminal_e1003",
+            iconName: "display", panel: display().panel, freshness: .fresh,
+            nativePreview: .init(width: 4, height: 2, revision: "home"))
+        for tag in ["first", "second"] {
+            let preview = PreviewImageState(data: Data([1]), eTag: tag, phase: .ready)
+            store.observeServer(displays: [native], previews: ["panel": preview], serverID: "home")
+        }
+        #expect(store.serverRecord(displayID: "panel", serverID: "home")?.previewToken == nil)
+        #expect(store.serverRecord(displayID: "panel", serverID: "home")?.previewChangedAt == nil)
+    }
+
     @Test func confirmedWiFiImmediatelyRestoresServerPreviewEvenWhenUnchanged() {
         let store = BluetoothDisplayStore(fileURL: nil)
         store.activeServerID = "home"

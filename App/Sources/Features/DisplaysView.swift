@@ -6,6 +6,7 @@ import Observation
 private struct DisplayPreviewRefreshID: Hashable {
     let generation: Int
     let hasPendingRender: Bool?
+    let nativePreview: NativePanelPreview?
     let lastSeenAt: Date?
 }
 
@@ -311,12 +312,16 @@ struct DisplaysView: View {
                 Text([display.hardwarePresentation.brand?.displayName,
                       display.hardwarePresentation.modelName].compactMap { $0 }.joined(separator: ", "))
             )
-            .accessibilityCustomContent("Battery", Text(localState(display).batteryText))
+            .accessibilityCustomContent(
+                AccessibilityCustomContentKey("Battery"),
+                display.panel.isFullColour && !localState(display).hasBatteryReading
+                    ? nil : Text(localState(display).batteryText)
+            )
             .accessibilityCustomContent("Connection", Text(localState(display).isBluetooth
                 ? String(localized: "Bluetooth") : "Wi-Fi"))
             .accessibilityCustomContent(
                 "Status",
-                Text(localState(display).isBluetooth ? String(localized: "Bluetooth Mode") : display.hasPendingRender == true
+                Text(localState(display).isBluetooth ? String(localized: "Bluetooth Mode") : display.isWaitingForFrame
                      ? String(localized: "Waiting for display refresh")
                      : display.freshnessLabel)
             )
@@ -647,6 +652,7 @@ struct DisplayDetailRow<Value: View>: View {
 struct DisplayCardDetails: View {
     let name: String
     let hardware: DisplayHardwarePresentation
+    let panel: PanelProfile
     let local: DisplayBluetoothPresentation
     let metricsIdentifier: String
     let fallbackIcon: String
@@ -672,8 +678,10 @@ struct DisplayCardDetails: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 12))
             metrics {
-                Label(local.batteryText, systemImage: local.batterySymbolName)
-                    .labelStyle(.titleAndIcon)
+                if !panel.isFullColour || local.hasBatteryReading {
+                    Label(local.batteryText, systemImage: local.batterySymbolName)
+                        .labelStyle(.titleAndIcon)
+                }
                 if local.isBluetooth {
                     BluetoothModeLabel(compact: true)
                 } else if freshness != nil {
@@ -756,21 +764,22 @@ private struct DisplayCard: View {
 
     var body: some View {
         let local = nearby.displayRecords.presentation(for: display, serverID: model.activeStorageID)
-        let isWaiting = display.hasPendingRender == true && !local.isBluetooth && !local.usesLocalPreview
+        let panel = local.usesLocalPreview ? display.panel : display.previewPanel
+        let isWaiting = display.isWaitingForFrame && !local.isBluetooth && !local.usesLocalPreview
         DisplayCardLayout {
-            DisplayCardDetails(name: display.name, hardware: display.hardwarePresentation, local: local,
-                metricsIdentifier: "display-metrics-\(display.id)", fallbackIcon: display.previewSymbol,
+            DisplayCardDetails(name: display.name, hardware: display.hardwarePresentation, panel: panel, local: local,
+                metricsIdentifier: "display-metrics-\(display.id)", fallbackIcon: panel.cardPreviewSymbol,
                 canonicalIcon: display.canonicalIconName, freshness: display.freshness)
         } preview: { canvasSize in
-            DisplayCardPreview(displayID: display.id, panel: display.panel, canvasSize: canvasSize,
+            DisplayCardPreview(displayID: display.id, panel: panel, canvasSize: canvasSize,
                                previewTransition: previewTransition, previewData: (local.preview ?? preview)?.data, isPending: isWaiting) {
                 PreviewArtwork(
                     state: local.preview ?? preview,
-                    placeholderSystemName: display.previewSymbol,
-                    placeholderLabel: "Display preview placeholder, \(display.panel.width) by \(display.panel.height), \(display.panel.orientation)",
+                    placeholderSystemName: panel.cardPreviewSymbol,
+                    placeholderLabel: panel.displayPlaceholderLabel,
                     imageLabel: local.usesLocalPreview ? String(localized: "Last Bluetooth Send") : String(localized: "Server preview for \(display.name)"),
                     accessibilityIdentifier: "display-preview-\(display.id)",
-                    placeholderDetail: "\(display.panel.width) × \(display.panel.height)"
+                    placeholderDetail: panel.resolutionLabel
                 )
             }
         }
@@ -850,8 +859,24 @@ struct DisplayDetailView: View {
         model.displays.first(where: { $0.id == display.id }) ?? display
     }
 
+    private var showsNativePanel: Bool {
+        currentDisplay.nativePreview != nil && !local.usesLocalPreview
+    }
+
+    private var previewPanel: PanelProfile {
+        local.usesLocalPreview ? currentDisplay.panel : currentDisplay.previewPanel
+    }
+
     private var currentScreenTitle: String {
-        local.isBluetooth && !local.usesLocalPreview ? String(localized: "Last Server Preview") : String(localized: "Current Screen")
+        if showsNativePanel { return String(localized: "Native Screen") }
+        return local.isBluetooth && !local.usesLocalPreview
+            ? String(localized: "Last Server Preview") : String(localized: "Current Screen")
+    }
+
+    private var currentImageLabel: String {
+        if local.usesLocalPreview { return String(localized: "Last Bluetooth Send") }
+        if showsNativePanel { return currentScreenTitle }
+        return String(localized: "Last-served device preview for \(currentDisplay.name)")
     }
 
     var body: some View {
@@ -864,7 +889,7 @@ struct DisplayDetailView: View {
                 }
 
                 DisplayConnectionPowerCard(
-                    deviceID: currentDisplay.id, bluetooth: local, freshness: currentDisplay.freshness,
+                    deviceID: currentDisplay.id, panel: currentDisplay.panel, bluetooth: local, freshness: currentDisplay.freshness,
                     lastSeenAt: currentDisplay.lastSeenAt, signal: currentDisplay.rssiDBM.map { "\($0) dBm" }
                 )
                 DisplayDeviceDetails(deviceID: currentDisplay.id, kind: currentDisplay.kind,
@@ -888,7 +913,7 @@ struct DisplayDetailView: View {
         ) {
             await model.loadDisplayPreview(currentDisplay)
         }
-        .task(id: currentDisplay.pendingRender?.revision) {
+        .task(id: currentDisplay.pendingScreen?.revision) {
             await model.loadPendingDisplayPreview(currentDisplay)
         }
         .task(id: "\(currentDisplay.id)|\(model.supportsDeviceTimeline)|\(model.connectionRevision)") {
@@ -1092,9 +1117,9 @@ struct DisplayDetailView: View {
             DisplayScreenCarousel(
                 displayID: currentDisplay.id,
                 currentTitle: currentScreenTitle,
-                panelAspectRatio: currentDisplay.panelAspectRatio,
-                hasNext: currentDisplay.pendingRender != nil && !local.isBluetooth && !local.usesLocalPreview,
-                nextRenderedAt: currentDisplay.pendingRender?.renderedAt
+                panelAspectRatio: previewPanel.displayAspectRatio,
+                hasNext: currentDisplay.pendingScreen != nil && !local.isBluetooth && !local.usesLocalPreview,
+                nextRenderedAt: currentDisplay.pendingScreen?.renderedAt
             ) {
                 Label(currentScreenTitle, systemImage: "display").font(.headline)
             } current: {
@@ -1103,8 +1128,20 @@ struct DisplayDetailView: View {
                 nextScreenPreview
             }
 
-            if currentDisplay.hasPendingRender == true, !local.isBluetooth, !local.usesLocalPreview,
-               currentDisplay.pendingRender == nil
+            if !local.usesLocalPreview, model.displayPreviews[currentDisplay.id]?.phase == .unavailable {
+                if showsNativePanel {
+                    Text("Panel preview unavailable. Pull to refresh.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if previewPanel.isFullColour {
+                    Text("No saved frame. On-device panels need a server that supports panel previews.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if currentDisplay.isWaitingForFrame, !local.isBluetooth, !local.usesLocalPreview,
+               currentDisplay.pendingScreen == nil
             {
                 pendingRefreshExplanation
                     .transition(
@@ -1118,22 +1155,22 @@ struct DisplayDetailView: View {
     private var currentScreenPreview: some View {
         PreviewArtwork(
             state: local.preview ?? model.displayPreviews[currentDisplay.id],
-            placeholderSystemName: currentDisplay.previewSymbol,
-            placeholderLabel: "Display preview placeholder, \(currentDisplay.panel.width) by \(currentDisplay.panel.height), \(currentDisplay.panel.orientation)",
-            imageLabel: local.usesLocalPreview ? String(localized: "Last Bluetooth Send") : String(localized: "Last-served device preview for \(currentDisplay.name)"),
+            placeholderSystemName: previewPanel.cardPreviewSymbol,
+            placeholderLabel: previewPanel.displayPlaceholderLabel,
+            imageLabel: currentImageLabel,
             accessibilityIdentifier: "display-detail-preview-\(currentDisplay.id)",
-            placeholderDetail: "\(currentDisplay.panel.width) × \(currentDisplay.panel.height)"
+            placeholderDetail: previewPanel.resolutionLabel
         )
     }
 
     private var nextScreenPreview: some View {
         PreviewArtwork(
             state: model.pendingDisplayPreview(for: currentDisplay),
-            placeholderSystemName: currentDisplay.previewSymbol,
+            placeholderSystemName: previewPanel.cardPreviewSymbol,
             placeholderLabel: "Pending display preview, \(currentDisplay.panel.width) by \(currentDisplay.panel.height), \(currentDisplay.panel.orientation)",
             imageLabel: String(localized: "Next device preview for \(currentDisplay.name)"),
             accessibilityIdentifier: "display-detail-pending-preview-\(currentDisplay.id)",
-            placeholderDetail: "\(currentDisplay.panel.width) × \(currentDisplay.panel.height)"
+            placeholderDetail: previewPanel.resolutionLabel
         )
     }
 
@@ -1147,9 +1184,9 @@ struct DisplayDetailView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(TesseraeTheme.warning)
 
-                Text(
-                    "The new frame will appear the next time this display wakes."
-                )
+                Text(currentDisplay.panel.isFullColour
+                    ? "The display hasn’t fetched the new frame yet."
+                    : "The new frame will appear the next time this display wakes.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
@@ -1170,6 +1207,7 @@ struct DisplayDetailView: View {
 
 struct DisplayConnectionPowerCard: View {
     let deviceID: String
+    let panel: PanelProfile
     let bluetooth: DisplayBluetoothPresentation
     let freshness: DisplayFreshness
     let lastSeenAt: Date?
@@ -1197,16 +1235,18 @@ struct DisplayConnectionPowerCard: View {
                     Text("Not reported")
                 }
             }
-            DisplayDetailRow(title: "Battery") {
-                VStack(alignment: .trailing, spacing: 3) {
-                    Label(bluetooth.batteryText, systemImage: bluetooth.batterySymbolName)
-                    if let voltage = bluetooth.voltageText, voltage != bluetooth.batteryText {
-                        Text(voltage).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let date = bluetooth.batteryDate {
-                        Text(date, format: .dateTime.month().day().hour().minute())
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+            if !panel.isFullColour || bluetooth.hasBatteryReading || bluetooth.voltageText != nil {
+                DisplayDetailRow(title: "Battery") {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Label(bluetooth.batteryText, systemImage: bluetooth.batterySymbolName)
+                        if let voltage = bluetooth.voltageText, voltage != bluetooth.batteryText {
+                            Text(voltage).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let date = bluetooth.batteryDate {
+                            Text(date, format: .dateTime.month().day().hour().minute())
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -1270,7 +1310,7 @@ struct DisplayDeviceDetails: View {
                 Divider()
 
                 detailRow("Resolution") {
-                    Text("\(panel.width) × \(panel.height)")
+                    Text(panel.resolutionLabel)
                         .monospacedDigit()
                 }
 
@@ -1339,6 +1379,7 @@ private extension DisplaySummary {
         DisplayPreviewRefreshID(
             generation: generation,
             hasPendingRender: hasPendingRender,
+            nativePreview: nativePreview,
             lastSeenAt: lastSeenAt
         )
     }
@@ -1346,13 +1387,6 @@ private extension DisplaySummary {
     var freshnessLabel: String { freshness.label }
     var freshnessSymbol: String { freshness.symbol }
     var freshnessColor: Color { freshness.color }
-
-    var previewSymbol: String { panel.cardPreviewSymbol }
-
-    var panelAspectRatio: CGFloat {
-        guard panel.height > 0 else { return 1 }
-        return CGFloat(panel.width) / CGFloat(panel.height)
-    }
 
 }
 
@@ -1390,14 +1424,27 @@ extension CloudDevice.Panel {
 }
 
 extension PanelProfile {
-    var cardPreviewSymbol: String {
-        height > width ? "rectangle.portrait.inset.filled" : "rectangle.inset.filled"
+    var isFullColour: Bool {
+        switch gamut.lowercased() {
+        case "rgb16", "rgb24": true
+        default: false
+        }
     }
-}
 
-private extension PanelProfile {
+    var cardPreviewSymbol: String {
+        if height == width { return "square.inset.filled" }
+        return height > width ? "rectangle.portrait.inset.filled" : "rectangle.inset.filled"
+    }
+
+    var displayAspectRatio: CGFloat { CGFloat(max(1, width)) / CGFloat(max(1, height)) }
+    var resolutionLabel: String { "\(width) × \(height)" }
+    var displayPlaceholderLabel: String {
+        String(localized: "Preview unavailable · \(resolutionLabel) · \(detailsOrientationLabel)")
+    }
+
     var detailsOrientationLabel: String {
-        switch orientation.lowercased() {
+        if width == height, width > 0 { return String(localized: "Square") }
+        return switch orientation.lowercased() {
         case "portrait":
             String(localized: "Portrait")
         case "landscape":
@@ -1411,6 +1458,12 @@ private extension PanelProfile {
 
     var detailsGamutLabel: String {
         switch gamut.lowercased() {
+        case "rgb16":
+            String(localized: "Full colour · 16-bit RGB")
+        case "rgb24":
+            String(localized: "Full colour · 24-bit RGB")
+        case "mono":
+            String(localized: "Black and white")
         case "spectra_6", "waveshare_e6", "e6":
             String(localized: "Spectra 6 · 6-color")
         case "":

@@ -598,6 +598,18 @@ references and are not bundled in the app.
 - Keep native control behaviour, hit targets, focus, and accessibility
   semantics even when the surface styling follows Tesserae.
 
+### Display preview sources
+
+Use **Native Screen** as the preview title when the server reports an
+active native panel. Show the same image on its card and in detail. Preserve
+the logical aspect ratio for square and rotated screens. Keep the preview
+free of explanatory captions and show a recovery hint only on failure.
+A locally drawn panel may change without a delivered frame. Never let its
+preview replace a confirmed Bluetooth photo or appear as a pending frame.
+Displays without native metadata retain **Current Screen** and the separate
+**Next Screen** where available. Full-colour panels with no battery reading
+omit the battery indicator. Report the RGB bit depth in Device Details.
+
 ### 5.4 Component language
 
 - Displays home cards show battery and connection type, using a Wi-Fi or

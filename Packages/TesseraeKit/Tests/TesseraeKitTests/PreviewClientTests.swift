@@ -109,6 +109,22 @@ final class PreviewClientTests: XCTestCase {
         )
     }
 
+    func testNativePreviewUsesItsOwnScopedRouteAndRevalidatesTheImage() async throws {
+        let transport = RecordingPreviewTransport(response: .init(data: Data(), statusCode: 304))
+        let client = try await makeClient(transport: transport)
+        let result = try await client.fetchNativePanelPreview(
+            id: "study", revision: "rotated-home", ifNoneMatch: "cached", instance: instance
+        )
+        XCTAssertEqual(result, .notModified)
+        let captured = await transport.lastRequest()
+        let request = try XCTUnwrap(captured)
+        XCTAssertEqual(request.url?.path, "/api/app/v1/devices/study/native-preview")
+        XCTAssertEqual(request.url?.query, "revision=rotated-home")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer tc_preview_test")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), "cached")
+        XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+    }
+
     func testDashboardPreviewCarriesTargetAndPreparingDelay() async throws {
         let transport = RecordingPreviewTransport(
             response: TesseraeHTTPResponse(

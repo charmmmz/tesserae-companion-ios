@@ -314,6 +314,48 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/app/v1/devices/{device_id}/native-preview:
+    parameters:
+      - $ref: "#/components/parameters/DeviceID"
+    get:
+      tags: [Displays]
+      operationId: getCompanionNativePanelPreview
+      summary: Preview the first page of an active device-rendered panel
+      description: >-
+        Requires devices:read and dashboards:read. Request only when previews
+        and device.native_preview are present. The PNG shows the panel's
+        first page with recent values. It does not report local navigation.
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+        - in: query
+          name: revision
+          required: true
+          description: Configuration revision from the device's native_preview.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Panel preview in logical display orientation
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The cached panel preview is still current
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No active panel, mismatched revision or unavailable preview
   /api/app/v1/devices/{device_id}/preview:
     parameters:
       - $ref: "#/components/parameters/DeviceID"
@@ -2728,6 +2770,24 @@ components:
             must not infer support from an SD-card model list.
           allOf:
             - $ref: "#/components/schemas/DeviceCapabilitySupportMap"
+        native_preview:
+          description: >-
+            Optional preview of a device-rendered panel. Takes precedence over
+            served and pending frames for the screen preview only. Live values
+            may change while the configuration revision stays the same.
+          type: object
+          additionalProperties: false
+          required: [width, height, revision]
+          properties:
+            width:
+              type: integer
+              minimum: 1
+            height:
+              type: integer
+              minimum: 1
+            revision:
+              type: string
+              minLength: 1
         has_pending_render:
           type: boolean
           description: >-
@@ -2816,6 +2876,11 @@ components:
         orientation:
           type: string
           enum: [portrait, landscape]
+        refresh_floor_s:
+          description: Optional advisory minimum refresh interval in seconds.
+          type: integer
+          minimum: 1
+          nullable: true
     DashboardsResponse:
       type: object
       additionalProperties: false

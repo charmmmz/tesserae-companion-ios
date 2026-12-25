@@ -421,7 +421,9 @@ final class BluetoothDisplayStore {
             if let seenAt = display.lastSeenAt, entry.lastSeenAt.map({ seenAt > $0 }) ?? true {
                 entry.lastSeenAt = seenAt
             }
-            if let preview = previews[display.id], preview.phase == .ready, let data = preview.data {
+            // Live values in a native scene can change without a new frame being delivered.
+            if display.nativePreview == nil, let preview = previews[display.id],
+               preview.phase == .ready, let data = preview.data {
                 let token = preview.eTag ?? SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 if entry.previewToken != token {
                     // The first known server image is a baseline, not proof of a new frame.

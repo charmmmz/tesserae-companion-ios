@@ -13,6 +13,21 @@ backport can be compatible when it advertises the same stable API, while a
 build carrying a newer product version is not assumed compatible if its
 feature set is incomplete.
 
+## LCD and native panel previews
+
+The hardware labels cover Guition JC8012P4A1 V1 and ESP32-S3-4848S040,
+Seeed Studio reTerminal D1001, Waveshare ESP32-S3-Touch-LCD-4 and
+ESP32-S3-RLCD-4.2, Elecrow CrowPanel Advance 7.0, Samsung The Frame and
+NETGEAR Meural. The hardware identifier determines the label. The device
+list supplies the dimensions and colour information for each target.
+
+Self-hosted servers that advertise `previews` can supply an optional
+`native_preview` on any device, including e-paper. This requires a server
+extension. The standard device-preview route in Tesserae 0.519.0 and
+0.574.0 only serves rendered frames. Without the extension, Companion
+continues to use that route and shows a placeholder when no image exists.
+Cloud keeps its own saved previews. Bluetooth support is negotiated separately.
+
 ## Experimental local Bluetooth Photo v2
 
 Local photo sending negotiates with firmware independently of the server
@@ -27,8 +42,8 @@ DEFLATE stream while the checksum still covers the original packed frame.
 An independent `wwr_window:16` offer enables grouped acknowledgements only
 when Write Without Response is available. Both options come from the
 authenticated reply. Missing options keep the original framing or window.
-Physical acceptance is pending for this test branch. OpenDisplay is a later
-adapter. See the [implementation and test handoff](docs/plans/2026-10-21-ble-photo-v2-implementation.md).
+Only the E1003 has been tested on hardware with these options. E1001, E1004
+and Sticky still need physical validation. OpenDisplay is a later adapter. See the [implementation and test handoff](docs/plans/2026-10-21-ble-photo-v2-implementation.md).
 
 ## First known upstream implementation
 

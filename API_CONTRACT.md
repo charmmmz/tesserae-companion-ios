@@ -76,6 +76,7 @@ outside this contract.
 | `DELETE` | `/api/app/v1/session` | Revoke the presented client token |
 | `GET` | `/api/app/v1/devices` | List stable display targets and lightweight status |
 | `GET` | `/api/app/v1/devices/{device_id}/preview` | Read the last-served device-specific logical preview |
+| `GET` | `/api/app/v1/devices/{device_id}/native-preview` | Preview the first page of an advertised native panel |
 | `GET` | `/api/app/v1/dashboards` | List saved dashboards without forcing renders |
 | `GET` | `/api/app/v1/dashboards/{dashboard_id}/settings` | Read basic settings, declared inputs, and capability-gated component fields |
 | `PATCH` | `/api/app/v1/dashboards/{dashboard_id}/settings` | Atomically save changed settings using the fetched revision |
@@ -616,6 +617,25 @@ must already be applied. Renderer-specific palette and quantisation should be
 represented when the renderer can expose a reusable PNG from that stage. It is
 still not a guarantee that a newer on-glass patch or overlay is included. It
 returns `404` when no retained served preview is available.
+
+### Native panel preview extension
+
+Under `previews`, a device may advertise `native_preview` with logical
+`width`, `height` and an opaque `revision`. Only this field selects the
+native preview. The hardware name, colour gamut and firmware never select
+a route. Clients build the authenticated path from the device ID and pass
+`?revision=...` to `native-preview` with `devices:read` and `dashboards:read`.
+The server returns a PNG of page one of the active panel with recent values.
+The device may have navigated elsewhere or be showing a temporary picture.
+
+A configuration revision identifies the panel and layout. An ETag identifies
+the actual image, which may change under the same revision. Revalidate with
+`If-None-Match`. A `304` keeps the image. A `404` clears it until another
+refresh. A change of source or revision invalidates the preview immediately.
+Keep the panel dimensions used for sending separate from preview dimensions.
+An optional `panel.refresh_floor_s` is advisory and does not control polling.
+
+### Dashboard previews
 
 The Dashboard endpoint returns a cached composition PNG, or `202` with
 `Retry-After` while the server prepares one in the background. An optional

@@ -2376,6 +2376,57 @@ final class TesseraeCompanionUITests: XCTestCase {
         )
     }
 
+    func testLCDNativePreviewAndSquareFallback() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "0"
+        app.launchEnvironment["TESSERAE_UI_TEST_LCD"] = "1"
+        app.launchArguments += ["-AppleLocale", "zh_CN", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        let demo = app.onboardingShortcut("onboarding-demo")
+        XCTAssertTrue(demo.waitForExistence(timeout: 6))
+        demo.tap()
+        let card = app.buttons["display-card-qa-lcd"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let all = app.descendants(matching: .any)
+        let badge = all["display-hardware-guition"].firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
+        XCTAssertTrue(badge.label.contains("Guition"))
+        XCTAssertTrue(badge.label.contains("JC8012P4A1 V1"))
+        attachLCDScreen(app, "LCD display cards")
+        card.tap()
+        let native = all["display-detail-preview-qa-lcd"].firstMatch
+        assertPreview(native, hasAspectRatio: 1.6)
+        XCTAssertTrue(native.wait(for: \.label, toEqual: "原生屏幕", timeout: 4))
+        XCTAssertTrue(app.staticTexts["原生屏幕"].exists)
+        XCTAssertFalse(app.staticTexts["电量"].exists)
+        XCTAssertFalse(app.buttons["待显示画面"].exists)
+        attachLCDScreen(app, "Native panel")
+        let details = app.buttons["display-device-details-qa-lcd"]
+        for _ in 0..<4 where !details.isHittable { app.swipeUp() }
+        details.tap()
+        for _ in 0..<4 where !app.staticTexts["全彩 · 16 位 RGB"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Guition"].exists)
+        XCTAssertTrue(app.staticTexts["JC8012P4A1 V1"].exists)
+        XCTAssertTrue(app.staticTexts["全彩 · 16 位 RGB"].exists)
+        attachLCDScreen(app, "LCD specifications")
+        let back = app.navigationBars["Study"].buttons["显示屏"]
+        if back.exists { back.tap() }
+        let square = app.buttons["display-card-qa-square"]
+        XCTAssertTrue(square.waitForExistence(timeout: 3))
+        square.tap()
+        assertPreview(all["display-detail-preview-qa-square"].firstMatch, hasAspectRatio: 1)
+        XCTAssertTrue(app.staticTexts["当前画面"].exists)
+        attachLCDScreen(app, "Square display without a frame")
+    }
+
+    private func attachLCDScreen(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testDisplayPreviewPagingAndPortraitPanelEnglish() {
         exerciseDisplayPreviewPaging(language: "en")
     }
@@ -3737,6 +3788,29 @@ final class TesseraeCompanionUITests: XCTestCase {
         fit.tap()
         XCTAssertTrue(auto.exists)
         XCTAssertEqual(zoom.label, "2.0×")
+    }
+
+    func testNativePanelPreviewAgainstFixtureServer() throws {
+        let app = try makeFixtureApp()
+        app.launchArguments += ["-AppleLocale", "en_GB", "-AppleLanguages", "(en)"]
+        app.launch()
+        connectUsingPrefilledFixtureAddress(in: app)
+        let card = app.buttons["display-card-study"]
+        for _ in 0..<4 where !card.waitForExistence(timeout: 2) || !card.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(card.isHittable)
+        let all = app.descendants(matching: .any)
+        let thumbnail = all["display-preview-study"].firstMatch
+        XCTAssertTrue(thumbnail.wait(for: \.label, toEqual: "Server preview for Study", timeout: 10))
+        attachLCDScreen(app, "Paired LCD display")
+        card.tap()
+        let preview = all["display-detail-preview-study"].firstMatch
+        XCTAssertTrue(preview.wait(for: \.label, toEqual: "Native Screen", timeout: 10))
+        XCTAssertTrue(app.staticTexts["Native Screen"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'First page of'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["Next Screen"].exists)
+        attachLCDScreen(app, "Paired LCD panel preview")
     }
 
     func testManualConnectionAgainstFixtureServer() throws {

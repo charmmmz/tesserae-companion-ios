@@ -600,6 +600,23 @@ public actor LiveTesseraeClient: TesseraeServing {
         )
     }
 
+    public func fetchNativePanelPreview(
+        id: String,
+        revision: String,
+        ifNoneMatch: String?,
+        instance: TesseraeInstance
+    ) async throws -> PreviewFetchResult {
+        var request = try await authenticatedRequest(
+            instance: instance,
+            path: ["devices", id, "native-preview"],
+            method: "GET",
+            queryItems: [URLQueryItem(name: "revision", value: revision)],
+            accept: "image/png"
+        )
+        configurePreviewRequest(&request, ifNoneMatch: ifNoneMatch)
+        return try await previewResponse(for: request, allowsPreparing: false)
+    }
+
     public func fetchDashboardPreview(
         id: String,
         deviceID: String?,

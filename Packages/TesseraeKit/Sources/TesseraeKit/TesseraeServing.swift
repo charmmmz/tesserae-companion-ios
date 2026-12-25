@@ -101,6 +101,12 @@ public protocol TesseraeServing: Sendable {
         ifNoneMatch: String?,
         instance: TesseraeInstance
     ) async throws -> PreviewFetchResult
+    func fetchNativePanelPreview(
+        id: String,
+        revision: String,
+        ifNoneMatch: String?,
+        instance: TesseraeInstance
+    ) async throws -> PreviewFetchResult
     func fetchDashboardPreview(
         id: String,
         deviceID: String?,

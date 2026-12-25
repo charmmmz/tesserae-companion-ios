@@ -1,0 +1,54 @@
+{
+  "devices": [
+    {
+      "id": "study",
+      "name": "Study",
+      "kind": "guition_jc8012p4a1_v1",
+      "icon": "device-tablet",
+      "panel": {
+        "width": 1280,
+        "height": 800,
+        "gamut": "rgb16",
+        "orientation": "landscape",
+        "refresh_floor_s": 60
+      },
+      "native_preview": {
+        "width": 800,
+        "height": 1280,
+        "revision": "rotated-home"
+      },
+      "freshness": "fresh",
+      "last_seen_at": "2026-12-14T13:00:00Z",
+      "battery_percent": null,
+      "rssi_dbm": -55,
+      "firmware_version": null,
+      "has_pending_render": true,
+      "pending_render": {
+        "revision": "held-frame",
+        "preview_url": "/api/app/v1/devices/study/preview?revision=held-frame"
+      }
+    },
+    {
+      "id": "hall",
+      "name": "Hall",
+      "kind": "guition_esp32s3_4848s040",
+      "icon": "device-tablet",
+      "panel": {
+        "width": 480,
+        "height": 480,
+        "gamut": "rgb16",
+        "orientation": "landscape"
+      },
+      "freshness": "unknown",
+      "last_seen_at": null,
+      "battery_percent": null,
+      "rssi_dbm": null,
+      "firmware_version": null,
+      "has_pending_render": true,
+      "pending_render": {
+        "revision": "next",
+        "preview_url": "/api/app/v1/devices/hall/preview?revision=next"
+      }
+    }
+  ]
+}

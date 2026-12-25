@@ -147,6 +147,21 @@ final class LiveTesseraeClientTests: XCTestCase {
         let displays = try await client.fetchDisplays(instance: session.instance)
         let dashboards = try await client.fetchDashboards(instance: session.instance)
         XCTAssertEqual(displays.first?.id, "picpak-kitchen")
+        let lcd = try XCTUnwrap(displays.first { $0.id == "study" })
+        let native = try XCTUnwrap(lcd.nativePreview)
+        let result = try await client.fetchNativePanelPreview(
+            id: lcd.id, revision: native.revision, ifNoneMatch: nil, instance: session.instance
+        )
+        guard case let .image(data, tag) = result else { return XCTFail("Missing native preview") }
+        XCTAssertFalse(data.isEmpty)
+        let cached = try await client.fetchNativePanelPreview(
+            id: lcd.id, revision: native.revision, ifNoneMatch: tag, instance: session.instance
+        )
+        XCTAssertEqual(cached, .notModified)
+        let superseded = try await client.fetchNativePanelPreview(
+            id: lcd.id, revision: "previous", ifNoneMatch: tag, instance: session.instance
+        )
+        XCTAssertEqual(superseded, .notFound)
         XCTAssertEqual(dashboards.first?.id, "pantry")
 
         let upcoming = try await client.fetchDeviceUpcoming(

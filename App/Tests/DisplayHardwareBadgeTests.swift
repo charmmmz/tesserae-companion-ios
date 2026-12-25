@@ -108,6 +108,67 @@ final class DisplayHardwareBadgeSnapshotTests: XCTestCase {
     }
 }
 
+@Suite("LCD screen previews")
+@MainActor
+struct DisplayPanelPreviewTests {
+    @Test("Native preview replaces an older frame and keeps its own orientation")
+    func nativePreviewLifecycle() async throws {
+        let client = MockTesseraeClient(latency: .zero)
+        let model = AppModel(
+            liveClient: client, demoClient: client, credentials: InMemoryCredentialStore(),
+            stateStore: InMemoryCompanionStateStore(), sendPreferences: InMemoryCompanionSendPreferencesStore(),
+            shareQueue: InMemoryShareQueueStore(), linkShareQueue: InMemoryLinkShareQueueStore(),
+            activityThumbnails: InMemoryActivityThumbnailStore(), discovery: StaticDiscoveryService(results: [])
+        )
+        await model.connectDemo()
+        let panel = PanelProfile(width: 1280, height: 800, gamut: "rgb16", orientation: "landscape")
+        func display(_ native: NativePanelPreview?) -> DisplaySummary {
+            DisplaySummary(id: "qa-lcd", name: "Study", kind: "guition_jc8012p4a1_v1",
+                           iconName: "device-tablet", panel: panel, freshness: .fresh,
+                           hasPendingRender: true,
+                           pendingRender: .init(revision: "queued", previewURL: "/preview?revision=queued"),
+                           nativePreview: native)
+        }
+        let frame = display(nil)
+        let native = display(.init(width: 800, height: 1280, revision: "native-home"))
+        model.displays = [frame]
+        model.displayPreviews[frame.id] = .init(data: Data([1]), eTag: "frame", phase: .ready)
+        model.displays = [native]
+        #expect(model.displayPreviews[frame.id] == nil)
+        await model.loadDisplayPreview(native)
+        let first = try #require(model.displayPreviews[native.id])
+        #expect(first.eTag == "native-panel")
+        #expect(first.data.flatMap(UIImage.init(data:)) != nil)
+        #expect(native.previewPanel.displayAspectRatio == 0.625)
+        await model.loadDisplayPreview(native)
+        #expect(model.displayPreviews[native.id] == first)
+        await model.loadPendingDisplayPreview(native)
+        #expect(model.pendingDisplayPreview(for: native) == nil)
+        let changed = display(.init(width: 800, height: 1280, revision: "missing"))
+        model.displays = [changed]
+        #expect(model.displayPreviews[frame.id] == nil)
+        await model.loadDisplayPreview(changed)
+        #expect(model.displayPreviews[frame.id]?.phase == .unavailable)
+        model.displays = [frame]
+        await model.loadDisplayPreview(native)
+        #expect(model.displayPreviews[frame.id] == nil)
+        #expect(frame.pendingScreen?.revision == "queued")
+    }
+
+    @Test("Square LCDs retain square geometry across transports")
+    func squarePanel() throws {
+        let cloud = try JSONDecoder().decode(CloudDevice.Panel.self, from: Data(
+            #"{"w":480,"h":480,"gamut":"rgb16"}"#.utf8
+        ))
+        let rest = PanelProfile(width: 480, height: 480, gamut: "rgb16", orientation: "landscape")
+        #expect(cloud.displayProfile.detailsOrientationLabel == rest.detailsOrientationLabel)
+        #expect(rest.detailsOrientationLabel == String(localized: "Square"))
+        #expect(rest.isFullColour)
+        #expect(rest.displayAspectRatio == 1)
+        #expect(UIImage(systemName: rest.cardPreviewSymbol) != nil)
+    }
+}
+
 @Suite("Paper palette readability")
 @MainActor
 struct TesseraeThemeContrastTests {

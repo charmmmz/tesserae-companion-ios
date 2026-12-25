@@ -469,6 +469,20 @@ public struct PendingRender: Codable, Hashable, Sendable {
     }
 }
 
+/// Geometry and configuration identity of the panel drawn by the device.
+/// Live values can change without changing this revision.
+public struct NativePanelPreview: Codable, Hashable, Sendable {
+    public let width: Int
+    public let height: Int
+    public let revision: String
+
+    public init(width: Int, height: Int, revision: String) {
+        self.width = width
+        self.height = height
+        self.revision = revision
+    }
+}
+
 public struct DisplaySummary: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -483,6 +497,23 @@ public struct DisplaySummary: Codable, Identifiable, Hashable, Sendable {
     public let capabilitySupport: [String: DeviceCapabilitySupport]?
     public let hasPendingRender: Bool?
     public let pendingRender: PendingRender?
+    public let nativePreview: NativePanelPreview?
+
+    /// Only the screen preview follows the active native panel. Sending and
+    /// dashboard composition continue to use the server's target geometry.
+    public var previewPanel: PanelProfile {
+        guard let nativePreview, nativePreview.width > 0, nativePreview.height > 0 else { return panel }
+        return PanelProfile(width: nativePreview.width, height: nativePreview.height, gamut: panel.gamut,
+                            orientation: nativePreview.height > nativePreview.width ? "portrait" : "landscape")
+    }
+
+    public var pendingScreen: PendingRender? {
+        nativePreview == nil ? pendingRender : nil
+    }
+
+    public var isWaitingForFrame: Bool {
+        nativePreview == nil && hasPendingRender == true
+    }
 
     public init(
         id: String,
@@ -497,7 +528,8 @@ public struct DisplaySummary: Codable, Identifiable, Hashable, Sendable {
         firmwareVersion: String? = nil,
         capabilitySupport: [String: DeviceCapabilitySupport]? = nil,
         hasPendingRender: Bool? = nil,
-        pendingRender: PendingRender? = nil
+        pendingRender: PendingRender? = nil,
+        nativePreview: NativePanelPreview? = nil
     ) {
         self.id = id
         self.name = name
@@ -512,6 +544,7 @@ public struct DisplaySummary: Codable, Identifiable, Hashable, Sendable {
         self.capabilitySupport = capabilitySupport
         self.hasPendingRender = hasPendingRender
         self.pendingRender = pendingRender
+        self.nativePreview = nativePreview
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -528,6 +561,7 @@ public struct DisplaySummary: Codable, Identifiable, Hashable, Sendable {
         case capabilitySupport
         case hasPendingRender
         case pendingRender
+        case nativePreview
     }
 
     public var frameCacheSupport: DeviceCapabilitySupport? {

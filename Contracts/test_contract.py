@@ -44,6 +44,7 @@ CASES = {
     "session-authorization.json": "CompanionSessionAuthorization",
     "session-authorization-offline-albums.json": "CompanionSessionAuthorization",
     "devices-response.json": "DevicesResponse",
+    "devices-lcd-response.json": "DevicesResponse",
     "devices-gallery-response.json": "DevicesResponse",
     "devices-offline-albums-response.json": "DevicesResponse",
     "device-upcoming-response.json": "DeviceUpcomingResponse",
@@ -134,6 +135,7 @@ def test_openapi_shape_and_operation_ids_are_stable() -> None:
         "/api/app/v1/devices/{device_id}/mode-observation",
         "/api/app/v1/devices/{device_id}/upcoming",
         "/api/app/v1/devices/{device_id}/preview",
+        "/api/app/v1/devices/{device_id}/native-preview",
         "/api/app/v1/dashboards",
         "/api/app/v1/dashboards/{dashboard_id}/settings",
         "/api/app/v1/dashboards/{dashboard_id}/settings/fields/{field_id}/choices",
@@ -299,6 +301,10 @@ def test_preview_endpoints_are_read_only_and_conditional() -> None:
     dashboard = paths["/api/app/v1/dashboards/{dashboard_id}/preview"]
     history = paths["/api/app/v1/history/{history_id}/preview"]
 
+    native = paths["/api/app/v1/devices/{device_id}/native-preview"]
+    assert set(native) == {"parameters", "get"}
+    assert set(native["get"]["responses"]) == {"200", "304", "401", "403", "404"}
+    assert any(p.get("name") == "revision" and p["required"] for p in native["get"]["parameters"])
     assert set(device) == {"parameters", "get"}
     assert set(dashboard) == {"parameters", "get"}
     assert set(history) == {"parameters", "get"}

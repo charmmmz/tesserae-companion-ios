@@ -229,7 +229,17 @@ final class AppModel {
     var discoveredInstances: [DiscoveredInstance] = []
     var discoveryError: String?
     var capabilities: ServerCapabilities?
-    var displays: [DisplaySummary] = []
+    var displays: [DisplaySummary] = [] {
+        didSet {
+            // Never reuse a frame (or its validator) as a native panel, even
+            // for the same display ID. Discard in-flight replies as well.
+            let current = Dictionary(displays.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for old in oldValue where current[old.id] == nil || current[old.id]?.nativePreview != old.nativePreview {
+                displayPreviews[old.id] = nil
+                displayPreviewRequestIDs[old.id] = nil
+            }
+        }
+    }
     var dashboards: [DashboardSummary] = []
     var lineups: [Lineup] = []
     var lineupAuthoringPermission: LineupAuthoringPermission = .unknown
@@ -2999,9 +3009,10 @@ final class AppModel {
     }
 
     func loadDisplayPreview(_ display: DisplaySummary) async {
-        guard supportsPreviews, let instance = activeInstance else {
-            return
-        }
+        guard supportsPreviews, let instance = activeInstance,
+              let current = displays.first(where: { $0.id == display.id }),
+              current.nativePreview == display.nativePreview
+        else { return }
         let stored = displayPreviews[display.id] ?? .idle
         let previous = stored.phase == .loading
             ? PreviewImageState(
@@ -3019,12 +3030,17 @@ final class AppModel {
         )
 
         do {
-            let result = try await activeClient.fetchDevicePreview(
-                id: display.id,
-                revision: nil,
-                ifNoneMatch: previous.data == nil ? nil : previous.eTag,
-                instance: instance
-            )
+            let validator = previous.data == nil ? nil : previous.eTag
+            let result: PreviewFetchResult
+            if let native = display.nativePreview {
+                result = try await activeClient.fetchNativePanelPreview(
+                    id: display.id, revision: native.revision, ifNoneMatch: validator, instance: instance
+                )
+            } else {
+                result = try await activeClient.fetchDevicePreview(
+                    id: display.id, revision: nil, ifNoneMatch: validator, instance: instance
+                )
+            }
             guard displayPreviewRequestIDs[display.id] == requestID else {
                 return
             }
@@ -3054,11 +3070,13 @@ final class AppModel {
             guard displayPreviewRequestIDs[display.id] == requestID else {
                 return
             }
-            finishFailedPreview(
-                previous: previous,
-                in: &displayPreviews,
-                key: display.id
-            )
+            // A revoked read grant must also remove previously cached pixels.
+            switch error as? TesseraeClientError {
+            case .forbidden, .unauthorized, .missingCredential:
+                displayPreviews[display.id] = nil
+            default:
+                finishFailedPreview(previous: previous, in: &displayPreviews, key: display.id)
+            }
             displayPreviewRequestIDs[display.id] = nil
         }
     }
@@ -3076,7 +3094,7 @@ final class AppModel {
         guard
             supportsPreviews,
             let instance = activeInstance,
-            let pendingRender = display.pendingRender,
+            let pendingRender = display.pendingScreen,
             let key = pendingDisplayPreviewKey(display)
         else {
             return
@@ -3111,7 +3129,7 @@ final class AppModel {
             guard
                 activeInstance?.connectionIdentity == instance.connectionIdentity,
                 displays.first(where: { $0.id == display.id })?
-                    .pendingRender?.revision == pendingRender.revision,
+                    .pendingScreen?.revision == pendingRender.revision,
                 !Task.isCancelled
             else {
                 pendingDisplayPreviews[key] = previous
@@ -3151,7 +3169,7 @@ final class AppModel {
     private func pendingDisplayPreviewKey(
         _ display: DisplaySummary
     ) -> String? {
-        guard let revision = display.pendingRender?.revision else {
+        guard let revision = display.pendingScreen?.revision else {
             return nil
         }
         return "\(display.id)|\(revision)"

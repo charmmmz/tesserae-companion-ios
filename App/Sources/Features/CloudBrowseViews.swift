@@ -268,7 +268,7 @@ private struct CloudDisplayCard: View {
         let panel = device.panel.displayProfile
         let local = nearby.displayRecords.presentation(for: device, connectionID: model.fence.connectionID)
         DisplayCardLayout {
-            DisplayCardDetails(name: device.name, hardware: DisplayHardwarePresentation(kind: device.kind), local: local,
+            DisplayCardDetails(name: device.name, hardware: DisplayHardwarePresentation(kind: device.kind), panel: panel, local: local,
                 metricsIdentifier: "display-metrics-\(device.id)", fallbackIcon: panel.cardPreviewSymbol,
                 lastSeenAt: local.lastSeenAt(fallback: device.lastSeenAt))
         } preview: { canvasSize in
@@ -498,7 +498,8 @@ private struct CloudResourceDetail: View {
                 if let device, let bluetooth, model.verifiedDetails.contains(key) {
                     displayPreviewCard(device)
                     if !bluetooth.isBluetooth { nextInLine }
-                    DisplayConnectionPowerCard(deviceID: device.id, bluetooth: bluetooth, freshness: .unknown,
+                    DisplayConnectionPowerCard(deviceID: device.id, panel: device.panel.displayProfile,
+                        bluetooth: bluetooth, freshness: .unknown,
                         lastSeenAt: device.lastSeenAt,
                         signal: device.rssi.map { "\($0.formatted(.number.precision(.fractionLength(0)))) dBm" })
                     DisplayDeviceDetails(deviceID: device.id, kind: device.kind,

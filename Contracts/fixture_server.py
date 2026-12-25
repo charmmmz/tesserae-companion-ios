@@ -157,7 +157,26 @@ class FixtureRequestHandler(BaseHTTPRequestHandler):
         if not self.authorized():
             return
         if path == "/api/app/v1/devices":
-            self.send_fixture("devices-gallery-response.json")
+            devices = load_fixture("devices-gallery-response.json")
+            devices["devices"].extend(load_fixture("devices-lcd-response.json")["devices"])
+            self.send_json(HTTPStatus.OK, devices)
+            return
+        if path == "/api/app/v1/devices/study/native-preview":
+            if parse_qs(parsed.query).get("revision") != ["rotated-home"]:
+                self.send_error_response(HTTPStatus.NOT_FOUND, "not_found", "Panel changed.")
+                return
+            etag = '"panel-image"'
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(HTTPStatus.NOT_MODIFIED)
+                self.send_header("ETag", etag)
+                self.end_headers()
+                return
+            self.send_bytes(
+                HTTPStatus.OK,
+                FIXTURE_PREVIEW_PNG,
+                content_type="image/png",
+                headers={"ETag": etag, "Cache-Control": "private, no-cache"},
+            )
             return
         upcoming_match = re.fullmatch(
             r"/api/app/v1/devices/([^/]+)/upcoming",

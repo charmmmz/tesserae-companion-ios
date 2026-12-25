@@ -78,6 +78,15 @@
 "Orientation" = "方向";
 "Portrait" = "竖向";
 "Landscape" = "横向";
+"Square" = "正方形";
+"Full colour · 16-bit RGB" = "全彩 · 16 位 RGB";
+"Full colour · 24-bit RGB" = "全彩 · 24 位 RGB";
+"Black and white" = "黑白";
+"Native Screen" = "原生屏幕";
+"Panel preview unavailable. Pull to refresh." = "面板预览暂不可用，请下拉刷新。";
+"No saved frame. On-device panels need a server that supports panel previews." = "暂无保存的画面。设备自行绘制的面板需要服务器支持面板预览。";
+"Preview unavailable · %@ · %@" = "预览不可用 · %@ · %@";
+"The display hasn’t fetched the new frame yet." = "显示屏尚未获取新画面。";
 "Colour Gamut" = "色域";
 "Display preview placeholder, %lld by %lld" = "显示屏预览占位，%lld × %lld";
 "Loading dashboards…" = "正在载入仪表盘…";

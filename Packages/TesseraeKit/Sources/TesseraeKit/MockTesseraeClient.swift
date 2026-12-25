@@ -288,6 +288,23 @@ public actor MockTesseraeClient: TesseraeServing {
 
     public func fetchDisplays(instance: TesseraeInstance) async throws -> [DisplaySummary] {
         try await pause()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_LCD"] == "1" {
+            return [
+                DisplaySummary(
+                    id: "qa-lcd", name: "Study", kind: "guition_jc8012p4a1_v1", iconName: "device-tablet",
+                    panel: .init(width: 1280, height: 800, gamut: "rgb16", orientation: "landscape"),
+                    freshness: .fresh, lastSeenAt: .now, rssiDBM: -56,
+                    nativePreview: .init(width: 1280, height: 800, revision: "native-home")
+                ),
+                DisplaySummary(
+                    id: "qa-square", name: "Hall", kind: "waveshare_esp32s3_touch_lcd_4", iconName: "device-tablet",
+                    panel: .init(width: 480, height: 480, gamut: "rgb16", orientation: "landscape"),
+                    freshness: .unknown
+                ),
+            ]
+        }
+        #endif
         return [
             DisplaySummary(
                 id: "picpak-kitchen",
@@ -1255,6 +1272,18 @@ public actor MockTesseraeClient: TesseraeServing {
         }
         #endif
         return .notFound
+    }
+
+    public func fetchNativePanelPreview(
+        id: String,
+        revision: String,
+        ifNoneMatch: String?,
+        instance: TesseraeInstance
+    ) async throws -> PreviewFetchResult {
+        try await pause()
+        guard id == "qa-lcd", revision == "native-home" else { return .notFound }
+        if ifNoneMatch == "native-panel" { return .notModified }
+        return .image(data: Self.dashboardPreviewData, eTag: "native-panel")
     }
 
     public func fetchDashboardPreview(
