@@ -78,8 +78,15 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let identifier = element.identifier.isEmpty ? element.label : element.identifier
         let region = app.scrollViews.containing(.button, identifier: identifier).firstMatch
         for _ in 0..<6 where !element.isHittable {
-            if region.exists,
-               !region.descendants(matching: .any)
+            if region.exists, region.identifier == "dashboard-list" {
+                // A full swipe can skip the target at accessibility sizes. Move a
+                // fraction of the viewport and recheck the direction on each pass.
+                let above = element.frame.midY < region.frame.midY
+                let start = region.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.35 : 0.70))
+                let end = region.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.70 : 0.35))
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.2)
+            } else if region.exists,
+                      !region.descendants(matching: .any)
                     .matching(identifier: "send-panel-preview").firstMatch.exists {
                 region.swipeUp()
             } else if region.exists {
@@ -119,11 +126,13 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
     func testAccessibilityComposerKeepsSendReachable() {
         let app = demo(accessibilityText: true)
+        // XCUI can report a 44-point toolbar button as 43.99999999999999 on iPad.
+        let minimumSide = CGFloat(44).nextDown
         let rootSend = app.buttons["root-send-action"].firstMatch
         XCTAssertTrue(rootSend.isHittable)
         XCTAssertEqual(app.buttons.matching(identifier: "root-send-action").count, 1)
-        XCTAssertGreaterThanOrEqual(rootSend.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(rootSend.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(rootSend.frame.width, minimumSide)
+        XCTAssertGreaterThanOrEqual(rootSend.frame.height, minimumSide)
         XCTAssertGreaterThan(rootSend.frame.minY, app.frame.midY)
         XCTAssertGreaterThan(rootSend.frame.minX, app.frame.midX)
         XCTAssertEqual(app.frame.maxX - rootSend.frame.maxX, 16, accuracy: 1)
@@ -136,8 +145,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let send = app.buttons["send-submit"]
         reveal(send, app: app)
         XCTAssertTrue(send.isEnabled)
-        XCTAssertGreaterThanOrEqual(send.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(send.frame.width, minimumSide)
+        XCTAssertGreaterThanOrEqual(send.frame.height, minimumSide)
         XCTAssertGreaterThan(send.frame.midX, app.frame.midX)
         XCTAssertLessThan(send.frame.minY, sample.frame.minY)
         XCTAssertLessThanOrEqual(send.frame.maxX, app.frame.maxX)
