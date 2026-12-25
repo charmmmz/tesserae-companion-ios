@@ -893,7 +893,8 @@ private struct CloudDashboardPushSheet: View {
             ),
             note: String(localized: "This assigns the Dashboard to the selected displays. They can collect the new frame on their next wake."),
             error: error,
-            selectedIDs: Binding(get: { selected }, set: select),
+            // Swift 6.1.2 crashes during IR generation if the setter is a direct method reference.
+            selectedIDs: Binding(get: { selected }, set: { ids in select(ids) }),
             submitTitle: isSubmitting ? String(localized: "Sending…") : DashboardActionTarget.pushTitle(for: selected, in: displays),
             submitSymbol: "paperplane.fill",
             isSubmitting: isSubmitting,
