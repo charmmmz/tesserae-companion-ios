@@ -5,6 +5,73 @@ import TesseraeKit
 @testable import Tesserae_Companion
 
 final class BLEPhotoTests: XCTestCase {
+    private var chromaInfo: [String: Any] {
+        ["event": "photo_info", "version": 1, "width": 400, "height": 300,
+         "format": BLEPhotoTransfer.format, "bytes": 30_000, "chunk_bytes": 192,
+         "screen_mode": "bluetooth", "refresh_speed": "chroma", "ppc1_bytes": 60_012]
+    }
+
+    func testChromaIsNeverInferredFromFirmwareSpeedOrFrameLength() throws {
+        var legacy = chromaInfo
+        legacy["ppc1_bytes"] = nil
+        let stock = BLEPhotoDeviceStatus(event: legacy)
+        XCTAssertFalse(stock.usesChroma16)
+        XCTAssertEqual(try BLEPhotoTransfer(data: Data(count: 30_000), id: 1, picPakStatus: stock)
+            .beginCommand["format"] as? String, BLEPhotoTransfer.format)
+        for value in [true, 60_012.5, 60_000, 90_012, "60012", NSNull()] as [Any] {
+            legacy["ppc1_bytes"] = value
+            XCTAssertFalse(BLEPhotoDeviceStatus(event: legacy).usesChroma16)
+        }
+        for (field, value) in [("refresh_speed", "native"), ("screen_mode", "wifi"),
+                               ("event", "photo_capabilities")] {
+            var event = chromaInfo
+            event[field] = value
+            XCTAssertFalse(BLEPhotoDeviceStatus(event: event).usesChroma16)
+        }
+        let photo = BLEPhotoDeviceStatus(event: chromaInfo)
+        XCTAssertTrue(photo.usesChroma16)
+        XCTAssertThrowsError(try BLEPhotoTransfer(data: Data(count: 60_012), id: 1, picPakStatus: photo))
+        XCTAssertThrowsError(try BLEPhotoTransfer(data: Data(count: 30_000), id: 1, picPakStatus: photo))
+    }
+
+    func testPPC1HeaderDigestAndWindowRecoveryAcrossFrameHalves() throws {
+        // Mapping B, zero indices. CRC and SHA-256 independently calculated with zlib/hashlib.
+        let frame = Data("PPC1B".utf8) + Data([0, 0, 0, 0xa3, 0x1e, 0x29, 0xf2]) + Data(count: 60_000)
+        let status = BLEPhotoDeviceStatus(event: chromaInfo)
+        XCTAssertThrowsError(try BLEPhotoTransfer(data: frame, id: 1))
+        XCTAssertThrowsError(try BLEPhotoTransfer(data: frame, id: 1,
+            capabilities: BluetoothPhotoV2Tests.capabilities(), picPakStatus: status))
+        let transport = BLEPhotoTransport(packetBytes: 192, windowSize: 4, usesWriteWithoutResponse: true)
+        var transfer = try BLEPhotoTransfer(data: frame, id: 9, transport: transport, picPakStatus: status)
+        let begin = transfer.beginCommand
+        XCTAssertEqual(begin["format"] as? String, "picpak-ppc1")
+        XCTAssertEqual(begin["bytes"] as? Int, 60_012)
+        XCTAssertEqual(begin["sha256"] as? String, "fe8d057ab422979ed05dc77bb7756b20a0a679c06075d73da48f72f61e09bd8d")
+        XCTAssertNil(begin["encoding"])
+        XCTAssertNil(begin["schema"])
+        XCTAssertTrue(try transfer.acknowledge(0))
+        var received = Data()
+        var retried = false
+        while !transfer.waitingForReceipt {
+            let packets = transfer.nextPackets()
+            guard !packets.isEmpty else { return XCTFail("Stalled transfer") }
+            if !retried, transfer.offset < 30_012, transfer.expectedOffset > 30_012 {
+                try transfer.resynchronize(transfer.offset)
+                XCTAssertEqual(transfer.nextPackets(), packets)
+                retried = true
+            }
+            for packet in packets {
+                let offset = packet[4..<8].reduce(0) { ($0 << 8) | Int($1) }
+                XCTAssertEqual(offset, received.count)
+                received.append(packet.dropFirst(8))
+            }
+            XCTAssertTrue(try transfer.acknowledge(received.count))
+        }
+        XCTAssertTrue(retried)
+        XCTAssertEqual(received, frame)
+        XCTAssertEqual(transfer.offset, 60_012)
+    }
+
     func testPhotoStatusParsesFirmwareReplyWithoutChangingTransferContract() throws {
         let data = Data("""
         {"event":"photo_info","version":1,"width":400,"height":300,"bytes":30000,

@@ -155,7 +155,13 @@ confirmed mode and observation time as advisory metadata; it does not alter push
 rules. Bluetooth keys and photos are not part of this report. A received photo does
 not confirm a physical e-paper refresh.
 
-PicPak Bluetooth photo sending uses its established protocol. The negotiated
+PicPak sends four colours by default. With the experimental
+[Chroma 16 Bluetooth extension](COMPATIBILITY.md#picpak-chroma-16-over-bluetooth),
+choose **Manual (Bluetooth)** in Maintenance, then **Display Mode → Chroma 16**.
+Start with Profile A when sending. Stock PicPak v0.9.22 accepts four colours
+over Bluetooth even when Chroma 16 is enabled for server photos.
+
+The negotiated
 photo protocol for E1004, E1001, E1003 and Sticky remains experimental and
 requires compatible opt-in firmware and hardware acceptance. See the
 [Bluetooth photo handoff](docs/plans/2026-10-21-ble-photo-v2-implementation.md) and

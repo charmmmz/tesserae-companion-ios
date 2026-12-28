@@ -63,6 +63,15 @@ The source snapshot for this update is
   palette documented in `DESIGN.md`. Native typography and interactions
   remain supplied by iOS.
 
+## PicPak Chroma 16
+
+TesseraeKit uses the MIT-licensed Direct Binary Search encoder, C search and
+panel calibration data by Janos P Toth, adapted for PicPak by varanu5 in
+[Tesserae PR #825](https://github.com/dmellok/tesserae/pull/825).
+The native port uses the [reference encoder and profiles at `1fd5ec71`](https://github.com/varanu5/tesserae/tree/1fd5ec71bce99028191ced704d6c77529bdbd4b8/app/chroma).
+The [MIT notice](Packages/TesseraeKit/Sources/TesseraeKit/ThirdPartyNotices/Chroma16.txt)
+ships with the package resources.
+
 ## Phosphor Icons
 
 Dashboard icons are rendered with

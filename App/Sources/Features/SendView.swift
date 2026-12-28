@@ -118,26 +118,29 @@ final class SendSubmissionSession {
         session: BluetoothShareSession, image: UIImage, fit: ImageFitMode,
         framing: ImageFraming, messageCenter: TesseraeMessageCenter, confirmation: String
     ) {
-        guard !isSubmitting, let device = session.selectedDevice else { return }
+        guard !isSubmitting, session.canSend, let info = session.nearby.deviceInfo else { return }
         bluetoothSession = session
-        start(messageCenter: messageCenter, confirmation: confirmation) {
-            self.bluetoothSession = session
+        submit(messageCenter: messageCenter) {
             defer { session.stop(); self.bluetoothSession = nil }
-            session.start()
-            if !session.canSend { session.select(device) }
+            // The composer already negotiated the format and selected a profile.
+            // A reconnect needs a new selection, even for the same display.
+            guard session.canSend, session.nearby.deviceInfo == info else {
+                return .rejected(session.failure ?? BLESetupProtocolError.unexpectedDevice.localizedDescription)
+            }
             do {
-                while !session.canSend {
-                    if let failure = session.failure ?? session.nearby.bluetoothUnavailableMessage { return failure }
-                    try await Task.sleep(for: .milliseconds(250))
-                }
                 session.send(image: image, fit: fit, framing: framing) { _ in }
                 while session.nearby.photoState != .received {
-                    if let failure = session.failure { return failure }
+                    if let failure = session.failure { return .rejected(failure) }
+                    guard session.nearby.deviceInfo == info else {
+                        return .rejected(String(localized: "The send could not be confirmed. Check the display before sending again."))
+                    }
                     try await Task.sleep(for: .milliseconds(250))
                 }
-                return nil
+                return .ready(confirmation)
+            } catch is CancellationError {
+                return .cancelled
             } catch {
-                return error.localizedDescription
+                return .rejected(error.localizedDescription)
             }
         }
     }
@@ -677,6 +680,9 @@ struct SendView: View {
                         .disabled(!canSelect(target))
                         .accessibilityIdentifier("send-display-\(target.id)")
                     }
+                }
+                if bluetoothTargetID != nil, let session = bluetoothSession {
+                    Chroma16ProfilePicker(nearby: session.nearby).disabled(isSending || submission.isSubmitting)
                 }
             }
         }

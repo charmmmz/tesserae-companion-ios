@@ -141,6 +141,26 @@ final class BLESetupProtocolTests: XCTestCase {
         }
     }
 
+    func testChromaRequiresAnExplicitPicPakOfferAndMatchingAcknowledgement() {
+        var setting = NearbyRefreshSpeedSetting()
+        setting.receiveDiagnostics(.chroma, hardware: .picPak42)
+        XCTAssertNil(setting.confirmedValue) // Stock firmware, keep the existing hidden control.
+        setting.receiveDiagnostics(.native, hardware: .picPak42)
+        XCTAssertFalse(setting.beginSaving(.chroma))
+        setting.receiveDiagnostics(.native, hardware: .seeedReTerminalE1004, supportsPPC1: true)
+        XCTAssertFalse(setting.supportsChroma16)
+        let diagnostics = NearbyDeviceDiagnostics(event: ["refresh_speed": "native", "ppc1_bytes": 60_012])
+        setting.receiveDiagnostics(diagnostics.refreshSpeed, hardware: .picPak42,
+                                   supportsPPC1: diagnostics.supportsPPC1)
+        XCTAssertTrue(setting.beginSaving(.chroma))
+        XCTAssertFalse(setting.acknowledge("5s"))
+        XCTAssertEqual(setting.confirmedValue, .native)
+        XCTAssertTrue(setting.acknowledge("chroma"))
+        XCTAssertEqual(setting.confirmedValue, .chroma)
+        setting.reset()
+        XCTAssertFalse(setting.supportsChroma16)
+    }
+
     func testRefreshSpeedIsNotEnabledForOtherHardware() {
         var setting = NearbyRefreshSpeedSetting()
         setting.receiveDiagnostics(.native, hardware: .seeedReTerminalE1004)

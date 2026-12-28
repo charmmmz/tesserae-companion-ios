@@ -13,8 +13,13 @@ final class BluetoothShareUITests: XCTestCase {
     private func launch(unified: Bool = false, noReceipt: Bool = false, unauthorized: Bool = false,
                         systemShare: Bool = false, accessibilityText: Bool = false, unifiedTargets: Bool = false,
                         absent: Bool = false, delayed: Bool = false, aspectSwitch: Bool = false,
-                        connectionDelay: Bool = false, savedDisplayOrder: Bool = false) -> XCUIApplication {
+                        connectionDelay: Bool = false, savedDisplayOrder: Bool = false,
+                        chromaProfile: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
+        if let chromaProfile {
+            app.launchEnvironment["TESSERAE_UI_TEST_CHROMA16"] = chromaProfile
+            app.launchEnvironment["TESSERAE_UI_TEST_FAST_PHOTO"] = "1"
+        }
         if accessibilityText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
@@ -67,8 +72,53 @@ final class BluetoothShareUITests: XCTestCase {
         chooseDisplay(app)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Unified Share Composer"; shot.lifetime = .keepAlways; add(shot)
+        XCTAssertFalse(app.buttons["ble-chroma-profile"].exists)
         send(app)
         XCTAssertTrue(app.staticTexts["share-test-complete"].waitForExistence(timeout: 15))
+    }
+
+    func testChromaShareUsesSelectedMappingAndWaitsForReceipt() {
+        let app = launch(chromaProfile: "B")
+        chooseDisplay(app)
+        let picker = app.buttons["ble-chroma-profile"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        reveal(picker, app: app)
+        picker.tap()
+        app.buttons["Profile B"].tap()
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Chroma 16 share profile B"; shot.lifetime = .keepAlways; add(shot)
+        send(app)
+        XCTAssertTrue(app.staticTexts["share-test-complete"].waitForExistence(timeout: 120))
+    }
+
+    func testChromaInAppKeepsProfileAfterComposerCloses() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_PHOTO"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_SEND_BLUETOOTH"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_FAST_PHOTO"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_CHROMA16"] = "C"
+        app.launch()
+        app.onboardingShortcut("onboarding-demo").tap()
+        app.buttons["root-send-action"].tap()
+        let sample = app.buttons["Use Sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 5))
+        reveal(sample, app: app)
+        sample.tap()
+        let target = app.buttons["send-display-picpak-kitchen"]
+        reveal(target, app: app)
+        target.tap()
+        let picker = app.buttons["ble-chroma-profile"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        reveal(picker, app: app)
+        picker.tap()
+        app.buttons["Profile C"].tap()
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Chroma 16 in-app profile C"; shot.lifetime = .keepAlways; add(shot)
+        app.buttons["send-submit"].tap()
+        XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["send-success-banner"].firstMatch.waitForExistence(timeout: 120))
     }
 
     func testUnifiedDeviceListUsesBluetoothBadgeAndKeepsAssociatedDeviceInOneRow() {

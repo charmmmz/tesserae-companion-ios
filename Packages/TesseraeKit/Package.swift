@@ -12,7 +12,12 @@ let package = Package(
         .library(name: "TesseraeKit", targets: ["TesseraeKit"]),
     ],
     targets: [
-        .target(name: "TesseraeKit"),
+        .target(name: "CChroma16", linkerSettings: [.linkedFramework("Accelerate")]),
+        .target(
+            name: "TesseraeKit",
+            dependencies: ["CChroma16"],
+            resources: [.copy("ThirdPartyNotices/Chroma16.txt")]
+        ),
         .testTarget(
             name: "TesseraeKitTests",
             dependencies: ["TesseraeKit"]

@@ -1318,7 +1318,9 @@ private struct ShareComposerView: View {
                     .font(.footnote).foregroundStyle(TesseraeTheme.warning).tesseraeCard()
             } else if session.isBusy {
                 VStack(alignment: .leading, spacing: 10) {
-                    if session.isPreparing { ProgressView("Preparing photo…") }
+                    if session.isPreparing {
+                        ProgressView(session.nearby.usesChroma16 ? "Preparing Chroma 16…" : "Preparing photo…")
+                    }
                     else {
                         ProgressView(value: session.nearby.photoProgress) {
                             Text(session.nearby.photoProgress >= 1 ? "Waiting for display confirmation…" : "Sending photo…")
@@ -1487,6 +1489,9 @@ private struct ShareComposerView: View {
                     .disabled(!model.canSelect(target))
                     .accessibilityIdentifier("share-display-\(target.id)")
                 }
+            }
+            if model.bluetoothTargetID != nil, let session = model.bluetoothSession {
+                Chroma16ProfilePicker(nearby: session.nearby).disabled(model.isBusy)
             }
             if let session = model.bluetoothSession, model.sendTargets.isEmpty {
                 if let message = session.nearby.bluetoothUnavailableMessage {
