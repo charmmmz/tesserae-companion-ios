@@ -26,8 +26,8 @@ capabilities.
   Compatible self-hosted servers provide the active panel’s first page
   with recent values for both LCD and e-paper displays.
 - Send Chroma 16 photos over Bluetooth from Send, Nearby Devices and the
-  Share extension. Compatible PicPak firmware offers profiles A, B and C
-  for local processing. Stock v0.9.22 and older firmware keep four colours.
+  Share extension. Choose profile A, B or C in Maintenance for each compatible
+  PicPak. Stock v0.9.22 and older firmware keep four colours.
 - Manual mode hides Wi-Fi and server settings.
 
 ### Fixed

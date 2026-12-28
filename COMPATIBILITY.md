@@ -44,10 +44,12 @@ Native Screen. The display reads its selection at the next Wi-Fi check-in.
 The experimental BLE build based on PicPak v0.9.22 requires a verified
 `060101` panel. In Bluetooth Maintenance, select **Manual (Bluetooth)** and
 choose **Chroma 16 (~30 s)** under **Display Mode**. This saves the device's
-display mode, which also affects built-in screens. Close Maintenance and
-press the frame button once. Select a profile in Send, Nearby Devices or
-the Share extension. Each connection starts with A. Compare B and C using
-the same crop. The choice stays local to that connection.
+display mode, which also affects built-in screens. In **Color calibration**,
+start with **Profile A**. Compare B and C using the same crop. Companion
+remembers the profile locally for each authenticated display. Send, Nearby
+Devices and the Share extension use that choice for Bluetooth photos.
+Server calibration stays independent. Close Maintenance and press the
+frame button once to send a photo.
 
 Authenticated diagnostics advertise `ppc1_bytes: 60012` on eligible panels.
 Photo v1 still requires its original 400 × 300 four-colour descriptor. Only

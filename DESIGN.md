@@ -274,7 +274,9 @@ together. There is no separate success sheet or Done button; local-storage warni
 remain visible in the capsule.
 
 In Maintenance, Manual (Bluetooth) hides Wi-Fi and server settings, network
-details and the Wi-Fi reset action.
+details and the Wi-Fi reset action. Compatible PicPaks show Color calibration
+only for confirmed Bluetooth Chroma 16. Store the choice per authenticated
+display and use it in all three composers.
 
 ### Shared page actions
 

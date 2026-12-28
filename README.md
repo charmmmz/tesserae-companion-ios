@@ -161,7 +161,8 @@ not confirm a physical e-paper refresh.
 PicPak sends four colours by default. With the experimental
 [Chroma 16 Bluetooth extension](COMPATIBILITY.md#picpak-chroma-16-over-bluetooth),
 choose **Manual (Bluetooth)** in Maintenance, then **Display Mode → Chroma 16**.
-Start with Profile A when sending. Stock PicPak v0.9.22 accepts four colours
+Choose **Color calibration** there. Companion remembers the profile for
+each display and starts with Profile A. Stock PicPak v0.9.22 accepts four colours
 over Bluetooth even when Chroma 16 is enabled for server photos.
 
 The negotiated

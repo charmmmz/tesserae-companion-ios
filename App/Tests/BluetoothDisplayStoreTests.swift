@@ -8,6 +8,35 @@ import TesseraeKit
 struct BluetoothDisplayStoreTests {
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
 
+    @Test func calibrationFollowsTheAuthenticatedDisplayAndSurvivesShareReceipts() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "records.plist")
+        let receipts = directory.appending(path: "receipts")
+        let app = BluetoothDisplayStore(fileURL: file)
+        for id in ["one", "two"] {
+            app.observe(deviceID: id, name: "PicPak", mode: .bluetooth, batteryMillivolts: nil, at: start)
+            #expect(app.chromaProfile(for: id) == .a)
+        }
+        app.setChromaProfile(.b, for: "one")
+        app.setChromaProfile(.c, for: "two")
+        let share = BluetoothDisplayStore(fileURL: file, receiptDirectoryURL: receipts, isReadOnly: true)
+        #expect(share.chromaProfile(for: "one") == .b)
+        #expect(share.chromaProfile(for: "two") == .c)
+        share.setChromaProfile(.a, for: "two")
+        #expect(share.chromaProfile(for: "two") == .c)
+        app.setChromaProfile(.a, for: "one")
+        share.receivedPhoto(deviceID: "one", previewPNG: Data([1]), at: start.addingTimeInterval(2))
+        app.importSharedPhotoReceipts(from: receipts)
+        app.observe(deviceID: "two", name: "Study", mode: .wifi, batteryMillivolts: nil, peripheralID: UUID())
+        let restored = BluetoothDisplayStore(fileURL: file)
+        #expect(restored.records.first { $0.id == "one" }?.previewPNG == Data([1]))
+        #expect(restored.chromaProfile(for: "one") == .a)
+        #expect(restored.chromaProfile(for: "two") == .c)
+        restored.remove(deviceID: "two")
+        #expect(restored.chromaProfile(for: "two") == .a)
+    }
+
     @Test func legacyConnectionKeepsAcknowledgedBluetoothModeAfterMigration() throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -681,9 +681,6 @@ struct SendView: View {
                         .accessibilityIdentifier("send-display-\(target.id)")
                     }
                 }
-                if bluetoothTargetID != nil, let session = bluetoothSession {
-                    Chroma16ProfilePicker(nearby: session.nearby).disabled(isSending || submission.isSubmitting)
-                }
             }
         }
     }

@@ -10,6 +10,7 @@ struct BluetoothDisplayRecord: Codable, Equatable, Identifiable {
     var hardwareMAC: String?
     var hardwareKind: String?
     var peripheralID: UUID?
+    var chromaProfile: String?
     var mode: BLEScreenMode?
     var modeConfirmedAt: Date?
     var modeChangedAt: Date?
@@ -147,6 +148,17 @@ final class BluetoothDisplayStore {
     func record(for peripheralID: UUID) -> BluetoothDisplayRecord? {
         let matches = records.filter { $0.peripheralID == peripheralID }
         return matches.count == 1 ? matches.first : nil
+    }
+
+    // Calibration belongs to the authenticated display, across connections and server changes.
+    func chromaProfile(for deviceID: String) -> PicPakChroma16Encoder.Profile {
+        snapshot.records[deviceID]?.chromaProfile.flatMap(PicPakChroma16Encoder.Profile.init(rawValue:)) ?? .a
+    }
+
+    func setChromaProfile(_ profile: PicPakChroma16Encoder.Profile, for deviceID: String) {
+        guard !isReadOnly, snapshot.records[deviceID] != nil, chromaProfile(for: deviceID) != profile else { return }
+        snapshot.records[deviceID]?.chromaProfile = profile.rawValue
+        persist()
     }
 
     /// The app publishes metadata only. The extension reads it without overwriting inventory or previews.
@@ -321,6 +333,8 @@ final class BluetoothDisplayStore {
             if (current?.modeConfirmedAt ?? .distantPast) <= incomingDate,
                (current?.photoReceivedAt ?? .distantPast) <= incomingDate {
                 var merged = incoming
+                // A Share extension receipt can predate a newer choice in Maintenance.
+                merged.chromaProfile = current?.chromaProfile
                 merged.observedServerIDs.formUnion(current?.observedServerIDs ?? [])
                 if (current?.batteryRecordedAt ?? .distantPast) > (incoming.batteryRecordedAt ?? .distantPast) {
                     merged.batteryMillivolts = current?.batteryMillivolts

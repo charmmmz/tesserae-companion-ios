@@ -264,7 +264,6 @@ struct NearbyPhotoSendView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
 
-            Chroma16ProfilePicker(nearby: nearby).disabled(busy)
             deviceStatus
         }
         .tesseraeCard()
@@ -306,8 +305,7 @@ struct NearbyPhotoSendView: View {
             Label("Low Battery", systemImage: "exclamationmark.battery")
                 .foregroundStyle(TesseraeTheme.warning)
         }
-        // The Chroma profile row already describes the refresh. A waveform
-        // alone on stock firmware doesn't mean that the photo uses 16 shades.
+        // A waveform alone on stock firmware doesn't mean the photo uses 16 shades.
         if let speed = nearby.photoDeviceStatus?.refreshSpeed, speed != .chroma {
             Label(speed.displayName, systemImage: "arrow.clockwise")
                 .accessibilityLabel("Refresh speed: \(speed.displayName)")

@@ -1171,8 +1171,21 @@ final class TesseraeCompanionUITests: XCTestCase {
             predicate: NSPredicate(format: "value == %@ AND isEnabled == true", "Chroma 16 (~30 s)"), object: speed)
         XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 4), .completed)
         XCTAssertFalse(app.staticTexts["Fast refresh may cause ghosting."].exists)
+        let profile = app.buttons["ble-chroma-profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 4))
+        XCTAssertEqual(profile.value as? String, "Profile A")
+        profile.tap()
+        app.buttons["Profile C"].tap()
+        XCTAssertEqual(profile.value as? String, "Profile C")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Chroma 16 manual display mode"; shot.lifetime = .keepAlways; add(shot)
+        mode.tap()
+        app.buttons["Automatic (Wi-Fi)"].tap()
+        XCTAssertTrue(profile.waitForNonExistence(timeout: 4))
+        mode.tap()
+        app.buttons["Manual (Bluetooth)"].tap()
+        XCTAssertTrue(profile.waitForExistence(timeout: 4))
+        XCTAssertEqual(profile.value as? String, "Profile C")
     }
 
     func testPicPakChromaPhotoUsesDefaultProfileAndRecoversDroppedPacket() {
@@ -1188,9 +1201,8 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["ble-photo-start"].waitForExistence(timeout: 5))
         app.buttons["ble-photo-start"].tap()
-        XCTAssertTrue(app.buttons["ble-chroma-profile"].waitForExistence(timeout: 8))
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Chroma 16 nearby profile A"; shot.lifetime = .keepAlways; add(shot)
+        XCTAssertTrue(app.buttons["ble-send-photo"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["ble-chroma-profile"].exists)
         app.buttons["ble-send-photo"].tap()
         let confirmation = app.descendants(matching: .any)["ble-photo-sent"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 120))

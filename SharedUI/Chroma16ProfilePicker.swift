@@ -1,24 +1,23 @@
 import SwiftUI
 import TesseraeKit
 
-/// The profile belongs to this photo session. It never changes server calibration.
+/// A local preference for this display. Server calibration is independent.
 struct Chroma16ProfilePicker: View {
-    @Bindable var nearby: NearbyDeviceManager
+    let records: BluetoothDisplayStore
+    let deviceID: String
 
     var body: some View {
-        if nearby.usesChroma16 {
-            LabeledContent("Chroma 16 (~30 s)") {
-                Picker("Color calibration", selection: $nearby.chromaProfile) {
-                    ForEach(PicPakChroma16Encoder.Profile.allCases, id: \.self) { profile in
-                        Text("Profile \(profile.rawValue)").tag(profile)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .accessibilityLabel("Chroma 16 color calibration")
-                .accessibilityIdentifier("ble-chroma-profile")
+        Picker("Color calibration", selection: Binding(
+            get: { records.chromaProfile(for: deviceID) },
+            set: { records.setChromaProfile($0, for: deviceID) }
+        )) {
+            ForEach(PicPakChroma16Encoder.Profile.allCases, id: \.self) { profile in
+                Text("Profile \(profile.rawValue)").tag(profile)
             }
-            .frame(minHeight: 44)
         }
+        .pickerStyle(.menu)
+        .accessibilityLabel("Chroma 16 color calibration")
+        .accessibilityValue(Text("Profile \(records.chromaProfile(for: deviceID).rawValue)"))
+        .accessibilityIdentifier("ble-chroma-profile")
     }
 }

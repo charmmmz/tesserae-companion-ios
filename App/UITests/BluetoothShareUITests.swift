@@ -18,6 +18,7 @@ final class BluetoothShareUITests: XCTestCase {
         let app = XCUIApplication()
         if let chromaProfile {
             app.launchEnvironment["TESSERAE_UI_TEST_CHROMA16"] = chromaProfile
+            app.launchEnvironment["TESSERAE_UI_TEST_SAVED_CHROMA_PROFILE"] = chromaProfile
             app.launchEnvironment["TESSERAE_UI_TEST_FAST_PHOTO"] = "1"
         }
         if accessibilityText {
@@ -77,16 +78,10 @@ final class BluetoothShareUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["share-test-complete"].waitForExistence(timeout: 15))
     }
 
-    func testChromaShareUsesSelectedMappingAndWaitsForReceipt() {
+    func testChromaShareUsesSavedMappingAndWaitsForReceipt() {
         let app = launch(chromaProfile: "B")
         chooseDisplay(app)
-        let picker = app.buttons["ble-chroma-profile"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 6))
-        reveal(picker, app: app)
-        picker.tap()
-        app.buttons["Profile B"].tap()
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Chroma 16 share profile B"; shot.lifetime = .keepAlways; add(shot)
+        XCTAssertFalse(app.buttons["ble-chroma-profile"].exists)
         send(app)
         XCTAssertTrue(app.staticTexts["share-test-complete"].waitForExistence(timeout: 120))
     }
@@ -99,6 +94,7 @@ final class BluetoothShareUITests: XCTestCase {
         app.launchEnvironment["TESSERAE_UI_TEST_SEND_BLUETOOTH"] = "1"
         app.launchEnvironment["TESSERAE_UI_TEST_FAST_PHOTO"] = "1"
         app.launchEnvironment["TESSERAE_UI_TEST_CHROMA16"] = "C"
+        app.launchEnvironment["TESSERAE_UI_TEST_SAVED_CHROMA_PROFILE"] = "C"
         app.launch()
         app.onboardingShortcut("onboarding-demo").tap()
         app.buttons["root-send-action"].tap()
@@ -109,14 +105,11 @@ final class BluetoothShareUITests: XCTestCase {
         let target = app.buttons["send-display-picpak-kitchen"]
         reveal(target, app: app)
         target.tap()
-        let picker = app.buttons["ble-chroma-profile"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 6))
-        reveal(picker, app: app)
-        picker.tap()
-        app.buttons["Profile C"].tap()
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Chroma 16 in-app profile C"; shot.lifetime = .keepAlways; add(shot)
-        app.buttons["send-submit"].tap()
+        let send = app.buttons["send-submit"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        XCTAssertFalse(app.buttons["ble-chroma-profile"].exists)
+        send.tap()
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.descendants(matching: .any)["send-success-banner"].firstMatch.waitForExistence(timeout: 120))
     }

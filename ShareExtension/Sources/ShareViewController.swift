@@ -1490,9 +1490,6 @@ private struct ShareComposerView: View {
                     .accessibilityIdentifier("share-display-\(target.id)")
                 }
             }
-            if model.bluetoothTargetID != nil, let session = model.bluetoothSession {
-                Chroma16ProfilePicker(nearby: session.nearby).disabled(model.isBusy)
-            }
             if let session = model.bluetoothSession, model.sendTargets.isEmpty {
                 if let message = session.nearby.bluetoothUnavailableMessage {
                     Text(message).font(.footnote).foregroundStyle(.secondary)

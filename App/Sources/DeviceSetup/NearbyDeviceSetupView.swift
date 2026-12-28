@@ -707,6 +707,11 @@ struct NearbyDeviceSetupView: View {
         nearby.supportsScreenMode && nearby.screenMode == .bluetooth
     }
 
+    private var showsChromaProfile: Bool {
+        manualConnection && isPicPakMaintenance && nearby.canSelectChroma16
+            && nearby.refreshSpeedSetting.confirmedValue == .chroma
+    }
+
     private var maintenance: some View {
         Form {
             if let error = nearby.displayRecords.storageError {
@@ -773,6 +778,11 @@ struct NearbyDeviceSetupView: View {
                             .accessibilityIdentifier("nearby-refresh-speed")
                             .accessibilityValue(nearby.refreshSpeedSetting.confirmedValue?.displayName ?? "")
 
+                            if showsChromaProfile, let id = nearby.deviceInfo?.id {
+                                Chroma16ProfilePicker(records: nearby.displayRecords, deviceID: id)
+                                    .disabled(maintenanceActionsDisabled || nearby.connectionState != .ready)
+                            }
+
                             if let message = nearby.refreshSpeedSetting.errorMessage {
                                 Text(message)
                                     .font(.footnote)
@@ -786,10 +796,13 @@ struct NearbyDeviceSetupView: View {
                         Text("Display")
                     } footer: {
                         VStack(alignment: .leading, spacing: 4) {
+                            if showsChromaProfile {
+                                Text("This phone remembers the calibration for each display.")
+                            }
                             if manualConnection && nearby.photoAuthorized && !isPicPakMaintenance {
                                 Text("Automatic updates are paused. To send a photo, close Maintenance, open Send, then press Refresh once.")
                                     .accessibilityIdentifier("nearby-bluetooth-photo-help")
-                            } else if manualConnection {
+                            } else if manualConnection && !showsChromaProfile {
                                 Text("Automatic updates are paused. Photos are sent over Bluetooth.")
                             }
                             if isPicPakMaintenance, nearby.refreshSpeedSetting.confirmedValue == .chroma {

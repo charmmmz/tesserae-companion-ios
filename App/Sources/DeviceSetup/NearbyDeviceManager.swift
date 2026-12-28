@@ -213,7 +213,10 @@ final class NearbyDeviceManager: NSObject {
     private(set) var photoDeviceStatus: BLEPhotoDeviceStatus?
     private(set) var photoCapabilities: BluetoothPhotoCapabilities?
     private(set) var isLoadingPhotoCapabilities = false
-    var chromaProfile: PicPakChroma16Encoder.Profile = .a
+    var chromaProfile: PicPakChroma16Encoder.Profile {
+        guard let id = deviceInfo?.id else { return .a }
+        return displayRecords.chromaProfile(for: id)
+    }
 
     var canSelectChroma16: Bool {
         refreshSpeedSetting.supportsChroma16 &&
@@ -354,6 +357,12 @@ final class NearbyDeviceManager: NSObject {
                 let png = try! LocalBluetoothPhotoRenderer.previewPNG(
                     rgba: Data([200, 70, 90, 255]), width: 1, height: 1)
                 displayRecords.receivedPhoto(deviceID: "picpak-f85b1ba1b2c3", previewPNG: png)
+            }
+            if isPhotoUIFixture, let value = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_SAVED_CHROMA_PROFILE"],
+               let profile = PicPakChroma16Encoder.Profile(rawValue: value) {
+                let id = "picpak-f85b1ba1b2c3"
+                displayRecords.observe(deviceID: id, name: "Kitchen", mode: .bluetooth, batteryMillivolts: nil)
+                displayRecords.setChromaProfile(profile, for: id)
             }
             return
         }
@@ -1436,7 +1445,6 @@ final class NearbyDeviceManager: NSObject {
         photoState = .idle
         photoProgress = 0
         photoDeviceStatus = nil
-        chromaProfile = .a
         photoCapabilities = nil
         isLoadingPhotoCapabilities = false
     }
