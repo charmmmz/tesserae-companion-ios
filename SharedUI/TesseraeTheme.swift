@@ -382,20 +382,38 @@ struct TesseraeDisplaySelectionRow: View {
 }
 
 struct TesseraeMessageCapsule<Leading: View, Trailing: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let message: String
+    var transferPercent: Int?
+    var canWrap = false
     @ViewBuilder let leading: Leading
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
         HStack(spacing: 10) {
             leading
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 20, height: 20)
 
-            Text(message)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(1)
+            if let transferPercent {
+                VStack(spacing: 4) {
+                    HStack(spacing: 8) {
+                        title
+                        Spacer(minLength: 0)
+                        Text((Double(transferPercent) / 100).formatted(.percent.precision(.fractionLength(0))))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(TesseraeTheme.accent)
+                            .fixedSize()
+                    }
+                    ProgressView(value: Double(transferPercent), total: 100)
+                        .progressViewStyle(.linear)
+                        .tint(TesseraeTheme.accent)
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: 280)
+            } else {
+                title
+            }
 
             trailing
                 .fixedSize(horizontal: true, vertical: false)
@@ -410,14 +428,29 @@ struct TesseraeMessageCapsule<Leading: View, Trailing: View>: View {
         }
         .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
     }
+
+    private var title: some View {
+        Text(message)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(canWrap && (dynamicTypeSize.isAccessibilitySize || message.contains("\n")) ? 2 : 1)
+            .minimumScaleFactor(canWrap && dynamicTypeSize.isAccessibilitySize ? 0.7 : 1)
+            .truncationMode(.tail)
+            .layoutPriority(1)
+    }
 }
 
 enum TesseraeMessageKind: Equatable {
     case info
     case success
     case progress(fraction: Double?)
+    case photoTransfer(percent: Int)
     case warning
     case error
+
+    var transferPercent: Int? {
+        if case let .photoTransfer(percent) = self { return percent }
+        return nil
+    }
 }
 
 enum TesseraeMessageLifetime: Equatable {
@@ -443,6 +476,7 @@ struct TesseraeMessage: Identifiable {
     let kind: TesseraeMessageKind
     let lifetime: TesseraeMessageLifetime
     let survivesPresentationChange: Bool
+    let reservesNavigationSpace: Bool
     let priority: TesseraeMessagePriority
     let systemImage: String?
     let accessibilityIdentifier: String?
@@ -458,6 +492,7 @@ struct TesseraeMessage: Identifiable {
         kind: TesseraeMessageKind = .info,
         lifetime: TesseraeMessageLifetime = .automatic(seconds: 3),
         survivesPresentationChange: Bool = false,
+        reservesNavigationSpace: Bool = false,
         priority: TesseraeMessagePriority = .normal,
         systemImage: String? = nil,
         accessibilityIdentifier: String? = nil,
@@ -472,6 +507,7 @@ struct TesseraeMessage: Identifiable {
         self.kind = kind
         self.lifetime = lifetime
         self.survivesPresentationChange = survivesPresentationChange
+        self.reservesNavigationSpace = reservesNavigationSpace
         self.priority = priority
         self.systemImage = systemImage
         self.accessibilityIdentifier = accessibilityIdentifier
@@ -714,14 +750,22 @@ struct TesseraePresentedMessage: View {
         _ message: TesseraeMessage,
         showsDisclosure: Bool
     ) -> some View {
-        TesseraeMessageCapsule(message: message.text) {
+        TesseraeMessageCapsule(
+            message: message.text, transferPercent: message.kind.transferPercent,
+            canWrap: message.reservesNavigationSpace || message.text.contains("\n")
+        ) {
             statusGlyph(for: message)
         } trailing: {
             if let action = message.action {
-                Button(action.title, action: action.perform)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(TesseraeTheme.accent)
+                Button(action: action.perform) {
+                    Text(action.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(TesseraeTheme.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -8)
             } else if showsDisclosure {
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.bold))
@@ -745,6 +789,9 @@ struct TesseraePresentedMessage: View {
             case .success:
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TesseraeTheme.success)
+            case .photoTransfer:
+                Image(systemName: "paperplane.fill")
+                    .foregroundStyle(TesseraeTheme.accent)
             case let .progress(fraction):
                 if let fraction {
                     ProgressView(value: fraction)
@@ -768,7 +815,7 @@ struct TesseraePresentedMessage: View {
         switch kind {
         case .info:
             TesseraeTheme.info
-        case .progress:
+        case .progress, .photoTransfer:
             TesseraeTheme.accent
         case .success:
             TesseraeTheme.success

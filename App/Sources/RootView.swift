@@ -52,7 +52,6 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var serversPresented = false
     @State private var nearbyPresented = false
-    @State private var nearbyPhotoConfirmation: TesseraeMessage?
     @State private var presentation = CompanionPresentation()
 
     private var connectionContext: RootConnectionContext {
@@ -120,8 +119,8 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: presentation.isPresented(.settings)) {
             SettingsView()
+                .modifier(BluetoothPhotoPresentation())
         }
-        .environment(presentation)
         .onChange(of: model.activeStorageID, initial: true) { _, id in
             if let instance = model.activeInstance, let legacy = model.legacyBinding(for: instance), let id {
                 nearbyDevices.displayRecords.migrateServer(from: legacy, to: id)
@@ -137,6 +136,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $serversPresented) {
             OnboardingView(isChoosingServer: true)
+                .modifier(BluetoothPhotoPresentation())
         }
         .sheet(isPresented: $nearbyPresented) {
             NavigationStack {
@@ -149,6 +149,7 @@ struct RootView: View {
                         }
                     }
             }
+            .modifier(BluetoothPhotoPresentation())
         }
         .task {
             await connectionHost.restore()
@@ -221,23 +222,30 @@ struct RootView: View {
         }
         .sheet(item: Binding(
             get: { presentation.isSendComposerPresented || presentation.sendSubmission.isSubmitting
+                || presentation.sendSubmission.editingBluetoothPhoto != nil
                 ? nil : nearbyDevices.suggestedDevice },
             set: { newDevice in
                 if newDevice == nil, let suggestedDevice = nearbyDevices.suggestedDevice {
-                    nearbyDevices.endSession(for: suggestedDevice)
+                    if !presentation.sendSubmission.ownsBluetoothSession(nearbyDevices) {
+                        nearbyDevices.endSession(for: suggestedDevice)
+                    }
                 } else {
                     nearbyDevices.suggestedDevice = newDevice
                 }
             }
-        ), onDismiss: showNearbyPhotoConfirmation) { device in
-            NearbyDeviceSheet(device: device) { nearbyPhotoConfirmation = $0 }
+        )) { device in
+            NearbyDeviceSheet(device: device)
         }
+        .modifier(BluetoothPhotoPresentation(
+            isActive: presentation.sheet == nil && !nearbyPresented && !serversPresented
+        ))
+        .environment(presentation)
         .onChange(of: connectionContext) { previous, _ in
             presentation.sheet = nil
             presentation.isSendComposerPresented = false
             presentation.sendSubmission.activityRequest = nil
             guard previous.instanceID != nil else { return }
-            messageCenter.dismiss(id: "send.submission")
+            if !presentation.sendSubmission.isSendingBluetooth { messageCenter.dismiss(id: "send.submission") }
             galleryUploads.cancelAndClear()
             messageCenter.dismiss(id: "gallery.uploads")
         }
@@ -324,13 +332,6 @@ struct RootView: View {
         }
         return [model.connectionNotice ?? "", health, model.activeStorageID ?? ""]
             .joined(separator: "|")
-    }
-
-    private func showNearbyPhotoConfirmation() {
-        guard let message = nearbyPhotoConfirmation else { return }
-        nearbyPhotoConfirmation = nil
-        messageCenter.post(message)
-        AccessibilityNotification.Announcement(message.text).post()
     }
 
     private func synchronizeConnectionMessage() {

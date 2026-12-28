@@ -1102,6 +1102,14 @@ final class TesseraeCompanionUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "PicPak Bluetooth Photo Sheet"; shot.lifetime = .keepAlways; add(shot)
         app.buttons["ble-send-photo"].tap()
+        let progress = app.descendants(matching: .any)["send-progress-capsule"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["ble-send-photo"].exists)
+        XCTAssertTrue(progress.label.contains("%"))
+        XCTAssertTrue(progress.label.contains("Tesserae-A1B2C3"))
+        let progressShot = XCTAttachment(screenshot: app.screenshot())
+        progressShot.name = "Nearby transfer progress"; progressShot.lifetime = .keepAlways; add(progressShot)
+        XCTAssertLessThanOrEqual(progress.frame.maxY, app.navigationBars["Nearby Devices"].frame.minY)
         let confirmation = app.descendants(matching: .any)["ble-photo-sent"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 12))
         let confirmationFrame = confirmation.frame
@@ -1206,7 +1214,42 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.buttons["ble-send-photo"].tap()
         let confirmation = app.descendants(matching: .any)["ble-photo-sent"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 120))
-        XCTAssertTrue(confirmation.label.contains("已发送到"))
+        XCTAssertTrue(confirmation.label.contains("已接收"))
+    }
+
+    func testNearbyDisconnectOffersEditingWithoutResending() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_PHOTO"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_AUTO_DISCOVERY"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PHOTO_DISCONNECT"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["ble-photo-start"].waitForExistence(timeout: 5))
+        app.buttons["ble-photo-start"].tap()
+        let send = app.buttons["ble-send-photo"]
+        XCTAssertTrue(send.waitForExistence(timeout: 8))
+        let canvas = app.descendants(matching: .any)["ble-photo-image"]
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: 20, dy: 0)))
+        let reset = app.buttons["send-framing-reset"]
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: reset)
+        waitForExpectations(timeout: 4)
+        send.tap()
+        XCTAssertTrue(send.waitForNonExistence(timeout: 2))
+        let edit = app.buttons["Edit Photo"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.descendants(matching: .any)["ble-photo-sent"].firstMatch.exists)
+        edit.tap()
+        let reconnect = app.buttons["ble-photo-reconnect"]
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["ble-change-photo"].exists)
+        XCTAssertTrue(reset.isEnabled, "Returning to the selected still must preserve the crop.")
+        XCTAssertFalse(send.exists)
+        reconnect.tap()
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertFalse(app.descendants(matching: .any)["send-progress-capsule"].firstMatch.exists)
     }
 
     func testPicPakFastPhotoResynchronizesAfterAMissingPacket() {
@@ -1227,7 +1270,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         let confirmation = app.descendants(matching: .any)["ble-photo-sent"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["ble-send-photo"].exists)
-        XCTAssertTrue(confirmation.label.contains("已发送到"))
+        XCTAssertTrue(confirmation.label.contains("已接收"))
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "PicPak Sent Confirmation Chinese"; shot.lifetime = .keepAlways; add(shot)
         XCTAssertFalse(app.staticTexts["Sending photo…"].exists)

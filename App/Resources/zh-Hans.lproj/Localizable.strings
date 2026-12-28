@@ -1594,7 +1594,16 @@
 "Chroma 16 color calibration" = "Chroma 16 颜色校准";
 "Profile %@" = "方案 %@";
 "This phone remembers the calibration for each display." = "此设备会记住每台相框的校准方案。";
+"Preparing photo…" = "正在处理照片…";
+"Sending to %@" = "正在发送到%@";
+"Waiting for %@ to confirm…" = "等待%@确认…";
+"%@ received the photo" = "%@已接收";
+"Receipt not confirmed" = "尚未确认接收";
 "Automatic updates are paused. Photos are sent over Bluetooth." = "自动更新已暂停，照片通过蓝牙发送。";
+"Bluetooth send failed" = "蓝牙发送失败";
+"Edit Photo" = "返回编辑";
+"Reconnect to %@" = "重新连接%@";
+"Press the display’s button to make it available." = "请按一下显示屏的按键，以便重新连接。";
 "Preparing Chroma 16…" = "正在处理 16 色照片…";
 "Keep this app open and your device close to PicPak." = "请保持 App 开启，并让设备靠近 PicPak。";
 "PicPak has too little free memory for Chroma 16. Choose Native in Maintenance to send in four colors." = "PicPak 可用内存不足，无法接收 16 色照片。请在维护页切换到原生模式，再用四色发送。";

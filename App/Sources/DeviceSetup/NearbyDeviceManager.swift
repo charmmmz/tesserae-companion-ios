@@ -767,6 +767,10 @@ final class NearbyDeviceManager: NSObject {
                 if binary, message.count > 8 {
                     let id = message.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
                     let offset = message.dropFirst(4).prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+                    if offset >= 10_000, ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_PHOTO_DISCONNECT"] == "1" {
+                        self.fail(String(localized: "The display disconnected unexpectedly."))
+                        return
+                    }
                     if self.isUnifiedUIFixture || self.isFastPhotoUIFixture {
                         let firstReceipt = self.fixturePhotoPacketOffsets.insert(offset).inserted
                         if self.isFastPhotoUIFixture,

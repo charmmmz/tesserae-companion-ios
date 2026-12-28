@@ -1311,9 +1311,8 @@ struct NearbyDisplaysView: View {
     var fromOnboarding = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(NearbyDeviceManager.self) private var nearby
-    @Environment(TesseraeMessageCenter.self) private var messageCenter
+    @Environment(CompanionPresentation.self) private var presentation
     @State private var selectedDevice: NearbyTesseraeDevice?
-    @State private var photoConfirmation: TesseraeMessage?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1345,13 +1344,13 @@ struct NearbyDisplaysView: View {
         .sheet(item: Binding(
             get: { selectedDevice },
             set: { newDevice in
-                if newDevice == nil, let selectedDevice {
+                if newDevice == nil, let selectedDevice, !presentation.sendSubmission.ownsBluetoothSession(nearby) {
                     nearby.endSession(for: selectedDevice)
                 }
                 selectedDevice = newDevice
             }
-        ), onDismiss: showPhotoConfirmation) { device in
-            NearbyDeviceSheet(device: device) { photoConfirmation = $0 }
+        )) { device in
+            NearbyDeviceSheet(device: device)
         }
     }
 
@@ -1458,13 +1457,7 @@ struct NearbyDisplaysView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func showPhotoConfirmation() {
-        guard let message = photoConfirmation else { return }
-        photoConfirmation = nil
-        messageCenter.post(message)
-        AccessibilityNotification.Announcement(message.text).post()
+        .disabled(presentation.sendSubmission.isSubmitting)
     }
 
     private func hardwareSummary(_ presentation: DisplayHardwarePresentation) -> String {

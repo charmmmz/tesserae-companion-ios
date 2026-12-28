@@ -32,7 +32,9 @@ final class SendSubmissionSession {
 
     private(set) var isSubmitting = false
     private var task: Task<Void, Never>?
-    private var bluetoothSession: BluetoothShareSession?
+    private var bluetoothManager: NearbyDeviceManager?
+    var isSendingBluetooth: Bool { bluetoothManager != nil }
+    var editingBluetoothPhoto: BluetoothPhotoDraft?
 
     // The presentation owns this session; closing the composer does not cancel
     // its foreground send or release an active Bluetooth connection.
@@ -114,43 +116,125 @@ final class SendSubmissionSession {
         return task
     }
 
+    // In-app Send and Nearby hand off the already authenticated connection.
+    // The app-wide Nearby manager must keep scanning when the transfer finishes.
     func startBluetooth(
-        session: BluetoothShareSession, image: UIImage, fit: ImageFitMode,
-        framing: ImageFraming, messageCenter: TesseraeMessageCenter, confirmation: String
-    ) {
-        guard !isSubmitting, session.canSend, let info = session.nearby.deviceInfo else { return }
-        bluetoothSession = session
-        submit(messageCenter: messageCenter) {
-            defer { session.stop(); self.bluetoothSession = nil }
-            // The composer already negotiated the format and selected a profile.
-            // A reconnect needs a new selection, even for the same display.
-            guard session.canSend, session.nearby.deviceInfo == info else {
-                return .rejected(session.failure ?? BLESetupProtocolError.unexpectedDevice.localizedDescription)
+        nearby: NearbyDeviceManager, photo: BluetoothPhotoDraft, messageCenter: TesseraeMessageCenter
+    ) -> Bool {
+        guard !isSubmitting, nearby.connectionState == .ready, nearby.photoState == .idle,
+              let info = nearby.deviceInfo, info.id == photo.deviceID,
+              nearby.activeDevice?.suggestionSessionKey == photo.device.suggestionSessionKey else { return false }
+
+        bluetoothManager = nearby
+        isSubmitting = true
+        nearby.dismissSuggestion(for: photo.device)
+        messageCenter.post(BluetoothPhotoProgress.preparing(chroma: nearby.usesChroma16).message(for: photo.name))
+        task = Task { @MainActor [self, messageCenter] in
+            defer {
+                if nearby.photoSharingOnly { nearby.updateApplicationActivity(false) }
+                if nearby.deviceInfo == info { nearby.endSession(for: photo.device) }
+                bluetoothManager = nil
+                isSubmitting = false
+                task = nil
             }
+
             do {
-                session.send(image: image, fit: fit, framing: framing) { _ in }
-                while session.nearby.photoState != .received {
-                    if let failure = session.failure { return .rejected(failure) }
-                    guard session.nearby.deviceInfo == info else {
-                        return .rejected(String(localized: "The send could not be confirmed. Check the display before sending again."))
+                guard nearby.deviceInfo == info else { throw BLESetupProtocolError.unexpectedDevice }
+                try await nearby.sendPhoto(image: photo.image, fit: photo.fit, framing: photo.framing, to: photo.device)
+                var lastProgress: BluetoothPhotoProgress?
+                while nearby.deviceInfo == info, nearby.connectionState == .ready, nearby.photoState == .sending {
+                    let progress = BluetoothPhotoProgress(acknowledged: nearby.photoProgress)
+                    if progress != lastProgress {
+                        messageCenter.post(progress.message(for: photo.name))
+                        lastProgress = progress
                     }
-                    try await Task.sleep(for: .milliseconds(250))
+                    try await Task.sleep(for: .milliseconds(100))
                 }
-                return .ready(confirmation)
+                guard nearby.deviceInfo == info, nearby.photoState == .received else {
+                    throw BLESetupProtocolError.unexpectedDevice
+                }
+
+                let receipt = String(localized: "\(photo.name) received the photo")
+                let warning = nearby.displayRecords.storageError
+                let text = warning.map { "\(receipt)\n\($0)" } ?? receipt
+                messageCenter.post(TesseraeMessage(
+                    id: "send.submission", text: text, kind: warning == nil ? .success : .warning,
+                    lifetime: .automatic(seconds: warning == nil ? 3 : 8), survivesPresentationChange: true, priority: .high,
+                    accessibilityIdentifier: nearby.photoSharingOnly ? "send-success-banner" : "ble-photo-sent",
+                    haptic: .success
+                ))
+                AccessibilityNotification.Announcement(text).post()
             } catch is CancellationError {
-                return .cancelled
+                messageCenter.dismiss(id: "send.submission")
             } catch {
-                return .rejected(error.localizedDescription)
+                var failed = photo
+                if nearby.deviceInfo != info || nearby.photoProgress >= 1 {
+                    failed.failure = String(localized: "The send could not be confirmed. Check the display before sending again.")
+                } else if case let .failed(reason) = nearby.connectionState {
+                    failed.failure = reason
+                } else {
+                    failed.failure = error.localizedDescription
+                }
+                let summary = nearby.photoProgress >= 1
+                    ? String(localized: "Receipt not confirmed") : String(localized: "Bluetooth send failed")
+                messageCenter.post(TesseraeMessage(
+                    id: "send.submission", text: summary, kind: .error, lifetime: .persistent,
+                    survivesPresentationChange: true, reservesNavigationSpace: true, priority: .high,
+                    accessibilityIdentifier: "send-error-capsule", accessibilityText: failed.failure, haptic: .error,
+                    action: TesseraeMessageAction(title: String(localized: "Edit Photo")) {
+                        [weak self, weak messageCenter, failed] in
+                        guard let self, !self.isSubmitting else { return }
+                        self.editingBluetoothPhoto = failed
+                        messageCenter?.dismiss(id: "send.submission")
+                    }
+                ))
             }
         }
+        return true
     }
 
     func updateApplicationActivity(_ isActive: Bool) {
-        bluetoothSession?.nearby.updateApplicationActivity(isActive)
+        if bluetoothManager?.photoSharingOnly == true {
+            bluetoothManager?.updateApplicationActivity(isActive)
+        }
     }
 
-    func ownsBluetoothSession(_ session: BluetoothShareSession?) -> Bool {
-        bluetoothSession != nil && bluetoothSession === session
+    func ownsBluetoothSession(_ manager: NearbyDeviceManager?) -> Bool {
+        bluetoothManager != nil && bluetoothManager === manager
+    }
+}
+
+enum BluetoothPhotoProgress: Equatable {
+    case preparing(chroma: Bool)
+    case sending(percent: Int)
+    case waitingForReceipt
+
+    init(acknowledged fraction: Double) {
+        self = fraction >= 1 ? .waitingForReceipt : .sending(percent: Int(fraction * 100))
+    }
+
+    func message(for name: String) -> TesseraeMessage {
+        let text: String
+        let kind: TesseraeMessageKind
+        var accessibilityText: String?
+        switch self {
+        case let .preparing(chroma):
+            text = chroma ? String(localized: "Preparing Chroma 16…") : String(localized: "Preparing photo…")
+            kind = .progress(fraction: nil)
+        case let .sending(percent):
+            text = String(localized: "Sending to \(name)")
+            kind = .photoTransfer(percent: percent)
+            accessibilityText = "\(text), \(percent)%"
+        case .waitingForReceipt:
+            text = String(localized: "Waiting for \(name) to confirm…")
+            kind = .progress(fraction: nil)
+        }
+        return TesseraeMessage(
+            id: "send.submission", text: text, kind: kind, lifetime: .persistent,
+            survivesPresentationChange: true, reservesNavigationSpace: true, priority: .high,
+            accessibilityIdentifier: "send-progress-capsule",
+            accessibilityText: accessibilityText
+        )
     }
 }
 
@@ -277,10 +361,10 @@ struct SendView: View {
         composerPage
             .task { startBluetoothDiscovery() }
             .onDisappear {
-                if !submission.ownsBluetoothSession(bluetoothSession) { bluetoothSession?.stop() }
+                if !submission.ownsBluetoothSession(bluetoothSession?.nearby) { bluetoothSession?.stop() }
             }
             .onChange(of: scenePhase) { _, phase in
-                if !submission.ownsBluetoothSession(bluetoothSession) {
+                if !submission.ownsBluetoothSession(bluetoothSession?.nearby) {
                     bluetoothSession?.nearby.updateApplicationActivity(phase == .active)
                 }
             }
@@ -371,12 +455,16 @@ struct SendView: View {
 
     private func sendBluetooth() {
         guard sourceIsReady, destinationIsReady, let session = bluetoothSession,
+              let device = session.selectedDevice, let id = session.nearby.deviceInfo?.id,
               let target = bluetoothTarget, let image = previewImage, let panel = previewPanel else { return }
+        let photo = BluetoothPhotoDraft(
+            device: device, deviceID: id, name: target.name, panel: panel,
+            image: image, data: imageData, fit: fitMode,
+            framing: framingSession.framing(for: PanelAspectRatio(panel: panel))
+        )
+        guard submission.startBluetooth(nearby: session.nearby, photo: photo, messageCenter: messageCenter) else { return }
         framingSession.freeze()
-        submission.startBluetooth(session: session, image: image, fit: fitMode,
-            framing: framingSession.framing(for: PanelAspectRatio(panel: panel)),
-            messageCenter: messageCenter, confirmation: String(localized: "Sent to \(target.name)"))
-        if let device = session.selectedDevice { nearbyDevices.dismissSuggestion(for: device) }
+        nearbyDevices.dismissSuggestion(for: device)
         dismiss()
     }
 

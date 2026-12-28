@@ -2,32 +2,84 @@ import PhotosUI
 import SwiftUI
 import TesseraeKit
 
+/// Keep the selected still and its crop in memory only until receipt or explicit recovery.
+struct BluetoothPhotoDraft: Identifiable {
+    let id = UUID()
+    let device: NearbyTesseraeDevice
+    let deviceID: String
+    let name: String
+    let panel: PanelProfile
+    let image: UIImage
+    let data: Data?
+    let fit: ImageFitMode
+    let framing: ImageFraming
+    var failure: String?
+}
+
+/// Keep the toolbar clear of the persistent transfer capsule, even over a presented workspace.
+struct BluetoothPhotoPresentation: ViewModifier {
+    @Environment(CompanionPresentation.self) private var presentation
+    @Environment(NearbyDeviceManager.self) private var nearby
+    @Environment(TesseraeMessageCenter.self) private var messages
+    var isActive = true
+
+    private var messageClearance: CGFloat {
+        guard messages.currentMessage?.reservesNavigationSpace == true else { return 0 }
+        // NavigationStack can draw its toolbar into a safe-area inset. Leave
+        // room outside the stack, with the same 8 pt on either side of the capsule.
+        return max(44, messages.windowMessageFrame.height) + 16
+    }
+
+    func body(content: Content) -> some View {
+        let submission = presentation.sendSubmission
+        content
+            .padding(.top, messageClearance)
+            .background {
+                if messageClearance > 0 { TesseraeTheme.background.ignoresSafeArea() }
+            }
+            .sheet(item: Binding(
+                get: { isActive && !presentation.isSendComposerPresented ? submission.editingBluetoothPhoto : nil },
+                set: { draft in
+                    if draft == nil, let current = submission.editingBluetoothPhoto,
+                       !submission.ownsBluetoothSession(nearby) {
+                        nearby.endSession(for: current.device)
+                    }
+                    submission.editingBluetoothPhoto = draft
+                }
+            )) { draft in
+                NearbyPhotoSendView(device: draft.device, recovery: draft)
+            }
+    }
+}
+
 struct NearbyDeviceSheet: View {
     let device: NearbyTesseraeDevice
-    let onPhotoReceived: (TesseraeMessage) -> Void
     var body: some View {
         if device.mode == .photo {
-            NearbyPhotoSendView(device: device, onPhotoReceived: onPhotoReceived)
+            NearbyPhotoSendView(device: device)
+        } else {
+            NearbyDeviceSetupView(device: device)
         }
-        else { NearbyDeviceSetupView(device: device) }
     }
 }
 
 struct NearbyPhotoSendView: View {
     private enum Phase: Equatable {
-        case invitation, connecting, editing, received, failed
+        case invitation, connecting, editing, failed
     }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(NearbyDeviceManager.self) private var nearby
+    @Environment(CompanionPresentation.self) private var presentation
+    @Environment(TesseraeMessageCenter.self) private var messageCenter
     let device: NearbyTesseraeDevice
-    let onPhotoReceived: (TesseraeMessage) -> Void
+    var recovery: BluetoothPhotoDraft?
+    private var submission: SendSubmissionSession { presentation.sendSubmission }
     private var isUnifiedPhoto: Bool { device.photoProtocol == .tesseraeV2 }
     @State private var hasStarted = false
     @State private var didConnect = false
-    @State private var isFinishing = false
     @State private var loadedSelection: MediaPickerSelection?
     @State private var mediaFrames = MediaFrameSession()
     @State private var appliedMediaSourceID: UUID?
@@ -42,9 +94,8 @@ struct NearbyPhotoSendView: View {
     @State private var framing = PhotoFramingSession()
     @State private var preparing = false
     @State private var localError: String?
-    @State private var sendTask: Task<Void, Never>?
     private var panel: PanelProfile {
-        nearby.photoCapabilities?.panel
+        nearby.photoCapabilities?.panel ?? recovery?.panel
             ?? PanelProfile(width: 400, height: 300, gamut: "bwry_4", orientation: "landscape")
     }
     private var sendTitle: String {
@@ -52,18 +103,18 @@ struct NearbyPhotoSendView: View {
     }
     private var aspect: PanelAspectRatio { PanelAspectRatio(panel: panel) }
     private var busy: Bool {
-        preparing || mediaFrames.isBusy || nearby.photoState == .sending || nearby.photoState == .received
+        preparing || mediaFrames.isBusy || submission.isSubmitting
             || (mediaFrames.source != nil && appliedMediaRevision != mediaFrames.outputRevision)
     }
     private var canEditFraming: Bool { image != nil && fit == .fill }
     private var phase: Phase {
+        if recovery != nil { return .editing }
         guard hasStarted else { return .invitation }
-        if isFinishing || nearby.photoState == .received { return .received }
         if case .failed = nearby.connectionState { return .failed }
         return nearby.connectionState == .ready ? .editing : .connecting
     }
     private var preferredDetent: PresentationDetent {
-        phase == .editing || phase == .received || dynamicTypeSize.isAccessibilitySize ? .large : .height(360)
+        phase == .editing || dynamicTypeSize.isAccessibilitySize ? .large : .height(360)
     }
 
     var body: some View {
@@ -72,7 +123,6 @@ struct NearbyPhotoSendView: View {
                 switch phase {
                 case .invitation: introduction
                 case .editing: composer
-                case .received: Color.clear
                 case .connecting, .failed: centeredStatus
                 }
             }
@@ -80,7 +130,6 @@ struct NearbyPhotoSendView: View {
             .tesseraeScreenBackground()
             .navigationTitle(phase == .editing ? sendTitle : "")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(phase == .received ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { close() }.labelStyle(.iconOnly)
@@ -93,14 +142,23 @@ struct NearbyPhotoSendView: View {
         .frame(idealWidth: 960, idealHeight: 760)
         .presentationSizing(.fitted)
         .presentationDetents([preferredDetent])
-        .animation(reduceMotion || phase == .received ? nil : .easeInOut(duration: 0.18), value: phase)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: phase)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .interactiveDismissDisabled(busy)
         .mediaLibraryPicker(isPresented: $photoPickerPresented, selection: $selection)
         .onChange(of: mediaFrames.outputRevision) { _, _ in applyMediaFrame() }
         .onDisappear { mediaFrames.cancelWork() }
-        .onAppear { mediaFrames.loadTimeline() }
+        .onAppear {
+            if let recovery, image == nil {
+                image = recovery.image
+                imageData = recovery.data
+                fit = recovery.fit
+                framing.setFraming(recovery.framing, for: PanelAspectRatio(panel: recovery.panel))
+                localError = recovery.failure
+            }
+            mediaFrames.loadTimeline()
+        }
         .task(id: hasStarted) {
             // Discovery only offers the invitation. Connect once the user chooses Send.
             guard hasStarted, !didConnect else { return }
@@ -128,10 +186,6 @@ struct NearbyPhotoSendView: View {
 #endif
         }
         .task(id: selection) { await loadPhoto() }
-        .onChange(of: phase) { _, phase in
-            if phase == .received { finishReceivedPhoto() }
-        }
-
     }
 
     private var introduction: some View {
@@ -161,35 +215,19 @@ struct NearbyPhotoSendView: View {
         AdaptiveComposerLayout {
             previewCard
         } controls: {
-            let sending = nearby.photoState == .sending
-            ZStack {
+            if let recovery, !connectedToOriginalDisplay {
+                reconnectControls(for: recovery)
+            } else {
                 Button { send() } label: {
                     Label(sendTitle, systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(TesseraeTheme.accentFill).controlSize(.large)
+                .tint(TesseraeTheme.accent).controlSize(.large)
                 .foregroundStyle(.white)
                 .disabled(image == nil || busy)
-                .opacity(preparing || sending ? 0 : 1)
-                .accessibilityHidden(preparing || sending)
                 .accessibilityIdentifier("ble-send-photo")
-
-                VStack(spacing: 8) {
-                    Text(sending ? String(localized: "Sending photo…") : nearby.usesChroma16
-                        ? String(localized: "Preparing Chroma 16…") : String(localized: "Preparing…"))
-                        .font(.subheadline)
-                        .contentTransition(.opacity)
-                    ProgressView(value: sending ? nearby.photoProgress : 0)
-                        .tint(TesseraeTheme.info)
-                }
-                .frame(maxWidth: .infinity)
-                .opacity(preparing || sending ? 1 : 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(!preparing && !sending)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: preparing || sending)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: sending)
             if let localError { Text(localError).font(.footnote).foregroundStyle(.secondary) }
             Text(isUnifiedPhoto
                  ? String(localized: "Keep this app open and close to the display. Automatic updates stay paused in Bluetooth mode.")
@@ -361,42 +399,51 @@ struct NearbyPhotoSendView: View {
         framing.requestAutomatically(data: prepared.data, aspect: aspect, maximumZoom: 4)
     }
 
-    private func send() {
-        guard let image, !busy else { return }
-        preparing = true
-        localError = nil
-        framing.freeze()
-        sendTask = Task { @MainActor in
-            defer { preparing = false; framing.resumeEditing() }
-            do {
-                try await nearby.sendPhoto(image: image, fit: fit, framing: framing.framing(for: aspect), to: device)
-            } catch { if !Task.isCancelled { localError = error.localizedDescription } }
+    private var connectedToOriginalDisplay: Bool {
+        nearby.connectionState == .ready && nearby.activeDevice?.id == device.id
+            && nearby.deviceInfo?.id == recovery?.deviceID
+    }
+
+    @ViewBuilder
+    private func reconnectControls(for draft: BluetoothPhotoDraft) -> some View {
+        let match = nearby.nearbyDevices.first {
+            $0.id == device.id && $0.mode == .photo && $0.photoProtocol == device.photoProtocol
+        }
+        if nearby.connectionState == .connecting || nearby.connectionState == .authenticating {
+            ProgressView("Reconnecting…")
+        } else {
+            Button("Reconnect to \(draft.name)") {
+                guard let match else { return }
+                nearby.dismissSuggestion(for: match)
+                nearby.connect(to: match, qrCode: nil)
+            }
+            .accessibilityIdentifier("ble-photo-reconnect")
+            .disabled(match == nil || busy)
+            if case let .failed(message) = nearby.connectionState {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
+            } else if nearby.connectionState == .ready {
+                Text(BLESetupProtocolError.unexpectedDevice.localizedDescription)
+            } else if match == nil {
+                Text("Press the display’s button to make it available.")
+            }
         }
     }
 
-    private func finishReceivedPhoto() {
-        guard phase == .received, !isFinishing else { return }
-        isFinishing = true
-        let confirmation = String(localized: "Sent to \(device.name)")
-        let warning = nearby.displayRecords.storageError
-        let message = warning.map { "\(confirmation)\n\($0)" } ?? confirmation
-        // The presenting page shows this only after the sheet finishes closing.
-        onPhotoReceived(TesseraeMessage(
-            id: "nearby-photo.sent",
-            text: message,
-            kind: warning == nil ? .success : .warning,
-            lifetime: .automatic(seconds: warning == nil ? 3 : 8),
-            survivesPresentationChange: true,
-            accessibilityIdentifier: "ble-photo-sent",
-            haptic: .success
-        ))
-        close()
+    private func send() {
+        guard let image, !busy, let active = nearby.activeDevice, active.id == device.id,
+              let id = nearby.deviceInfo?.id, recovery == nil || connectedToOriginalDisplay else { return }
+        let photo = BluetoothPhotoDraft(
+            device: active, deviceID: id, name: recovery?.name ?? device.name, panel: panel,
+            image: image, data: imageData, fit: fit, framing: framing.framing(for: aspect)
+        )
+        guard submission.startBluetooth(nearby: nearby, photo: photo, messageCenter: messageCenter) else { return }
+        framing.freeze()
+        dismiss()
     }
 
     private func close() {
-        sendTask?.cancel()
         framing.discardAnalysis()
-        nearby.endSession(for: device)
+        if !submission.ownsBluetoothSession(nearby) { nearby.endSession(for: device) }
         dismiss()
     }
 }

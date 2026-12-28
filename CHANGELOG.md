@@ -28,7 +28,9 @@ capabilities.
 - Send Chroma 16 photos over Bluetooth from Send, Nearby Devices and the
   Share extension. Choose profile A, B or C in Maintenance for each compatible
   PicPak. Stock v0.9.22 and older firmware keep four colours.
-- Manual mode hides Wi-Fi and server settings.
+- Both in-app Bluetooth photo editors close on Send. A shared progress bar
+  tracks the transfer and waits for the display's receipt. Manual mode hides
+  Wi-Fi and server settings.
 
 ### Fixed
 

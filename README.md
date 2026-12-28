@@ -147,6 +147,9 @@ after the server confirms pairing. PicPak requires its assigned hardware code
 
 **Manual (Bluetooth)** hides Wi-Fi and server controls on all supported
 displays. Switch back to **Automatic (Wi-Fi)** to manage the network.
+Sending a photo from Send or Nearby Devices closes the editor immediately.
+The progress bar tracks bytes acknowledged by the display. Companion waits
+for a separate receipt before reporting success.
 
 For automatic association with a differently named server device, Companion
 submits a full MAC already obtained from authenticated Bluetooth and receives

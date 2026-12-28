@@ -246,8 +246,9 @@ so the last row can scroll clear of the button. Dashboard editing
 and Cloud Dashboard details with Push hide the global Send button until
 returning to the list or switching tabs. Transient confirmations do not move
 content. Persistent/actionable messages reserve only their measured overlap with
-page content. Navigation
-titles and toolbars stay fixed. Gallery density follows the available width without
+page content. Keep navigation titles and toolbars fixed except during Bluetooth
+photo transfers, which reserve a row above navigation for the progress bar or
+recovery action. Gallery density follows the available width without
 overwriting the saved preference. Resizing cancels an unfinished display
 reorder without committing it. BLE connection ownership remains in NearbyDeviceManager;
 window changes do not initiate a new connection. No server API changes are required.
@@ -267,11 +268,13 @@ the accessibility name when the visible label is icon-only. Connect, Review,
 Select All and destructive confirmations retain descriptive text.
 Changing a label does not change permissions, disabled states or draft protection.
 
-Nearby Bluetooth photo sends close the send sheet as soon as the device confirms
-receipt. Only after dismissal, the presenting page shows a brief “Sent to <display>”
-message capsule. The editor, sending progress and success message never appear
-together. There is no separate success sheet or Done button; local-storage warnings
-remain visible in the capsule.
+Both in-app Bluetooth photo editors close on submission. The shared foreground
+session owns the authenticated connection until receipt or failure. A single
+message capsule shows preparation, a linear bar and percentage for acknowledged
+bytes, then the wait for receipt. Only a confirmed receipt reports success.
+Screen refresh remains unconfirmed. Keep local storage warnings visible and
+let users reopen a failed still with its crop before explicitly reconnecting.
+The Share extension stays open until receipt.
 
 In Maintenance, Manual (Bluetooth) hides Wi-Fi and server settings, network
 details and the Wi-Fi reset action. Compatible PicPaks show Color calibration
@@ -665,8 +668,8 @@ omit the battery indicator. Report the RGB bit depth in Device Details.
   horizontal position. Start preparing the selected image before opening
   Send. Allow a brief wait for automatic framing, then reuse any pending
   analysis without overriding a manual crop.
-- During a nearby Bluetooth photo transfer, show progress in the space
-  reserved for Send so the photo and device information stay in place.
+- Show Bluetooth transfer progress in the persistent window message capsule,
+  keeping the Send button in place and disabled until the transfer ends.
 - In display details, show Next in Line when there is an upcoming event
   or an error to retry. Keep an existing schedule visible during refresh
   and omit the card while checking an empty schedule.

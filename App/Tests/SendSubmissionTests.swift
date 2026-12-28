@@ -6,6 +6,28 @@ import TesseraeKit
 @MainActor
 @Suite("Send completion")
 struct SendSubmissionTests {
+    @Test func bluetoothProgressUsesAcknowledgedBytesAndWaitsForReceipt() {
+        let center = TesseraeMessageCenter()
+        let preparing = BluetoothPhotoProgress.preparing(chroma: true).message(for: "Kitchen")
+        center.post(preparing)
+        #expect(preparing.kind == .progress(fraction: nil))
+        #expect(preparing.survivesPresentationChange)
+        #expect(preparing.reservesNavigationSpace)
+        let progress = BluetoothPhotoProgress(acknowledged: 0.659).message(for: "Kitchen")
+        center.post(progress)
+        #expect(center.currentMessage?.kind == .photoTransfer(percent: 65))
+        #expect(progress.accessibilityText?.contains("65%") == true)
+        #expect(BluetoothPhotoProgress(acknowledged: 60_011 / 60_012) == .sending(percent: 99))
+        let waiting = BluetoothPhotoProgress(acknowledged: 1)
+        #expect(waiting == .waitingForReceipt)
+        center.post(waiting.message(for: "Kitchen"))
+        #expect(center.queuedCount == 1)
+        #expect(center.currentMessage?.lifetime == .persistent)
+        #expect(center.currentMessage?.kind == .progress(fraction: nil))
+        #expect(center.currentMessage?.text.contains("Kitchen") == true)
+        #expect(center.currentMessage?.action == nil)
+    }
+
     enum Outcome: CaseIterable {
         case success, jobFailure, pollingFailure, offline, expiredJob
     }
