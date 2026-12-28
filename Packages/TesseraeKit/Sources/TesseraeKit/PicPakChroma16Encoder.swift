@@ -58,6 +58,24 @@ public enum PicPakChroma16Encoder {
         return frame
     }
 
+    /// Validate the complete PPC1 frame before starting a Bluetooth transfer.
+    public static func isValidFrame(_ frame: Data) -> Bool {
+        guard frame.count == frameSize, frame.starts(with: "PPC1".utf8) else { return false }
+        return frame.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard bytes[4] == Profile.a.panel || bytes[4] == Profile.b.panel,
+                  bytes[5] == 0, bytes[6] == 0, bytes[7] == 0 else { return false }
+            let stored = bytes.loadUnaligned(fromByteOffset: 8, as: UInt32.self)
+            return UInt32(littleEndian: stored) == checksum(bytes)
+        }
+    }
+
+    // CRC covers the eight-byte prefix and pixels, skipping the checksum itself.
+    private static func checksum(_ frame: UnsafeRawBufferPointer) -> UInt32 {
+        let bytes = frame.bindMemory(to: UInt8.self)
+        let prefix = crc32(0, bytes.baseAddress, 8)
+        return UInt32(crc32(prefix, bytes.baseAddress?.advanced(by: headerSize), UInt32(frameSize - headerSize)))
+    }
+
     /// Convert top-down palette indices to bottom-up scan order, left pixel first.
     static func pack(indices: Data, profile: Profile) throws -> Data {
         guard indices.count == width * height else { throw EncodingError.invalidIndices }
@@ -76,12 +94,8 @@ public enum PicPakChroma16Encoder {
                     }
                 }
             }
-            // CRC covers the 8-byte prefix (including the panel) and pixels.
-            // Skip the four bytes reserved for the checksum itself.
-            let bytes = output.bindMemory(to: UInt8.self)
-            let prefix = crc32(0, bytes.baseAddress, 8)
-            let crc = crc32(prefix, bytes.baseAddress?.advanced(by: headerSize), UInt32(frameSize - headerSize))
-            output.storeBytes(of: UInt32(crc).littleEndian, toByteOffset: 8, as: UInt32.self)
+            let crc = checksum(UnsafeRawBufferPointer(output))
+            output.storeBytes(of: crc.littleEndian, toByteOffset: 8, as: UInt32.self)
         }
         return frame
     }

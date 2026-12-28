@@ -1588,3 +1588,12 @@
 "Checks on app open and after edits. Only Sync Now uploads unchanged lists." = "打开 App 或修改提醒事项时检查更新。仅「立即同步」会上传未变更的列表。";
 "Notes, links, alarms and locations stay on this device." = "备注、链接、闹钟和位置仅保留在本机。";
 "Allow Full Access" = "允许完全访问";
+
+"Chroma 16 (~30 s)" = "Chroma 16（约 30 秒）";
+"Color calibration" = "颜色校准";
+"Chroma 16 color calibration" = "Chroma 16 颜色校准";
+"Profile %@" = "方案 %@";
+"Preparing Chroma 16…" = "正在处理 16 色照片…";
+"Keep this app open and your device close to PicPak." = "请保持 App 开启，并让设备靠近 PicPak。";
+"PicPak has too little free memory for Chroma 16. Choose Native in Maintenance to send in four colors." = "PicPak 可用内存不足，无法接收 16 色照片。请在维护页切换到原生模式，再用四色发送。";
+"Chroma 16 is experimental. Photos and built-in screens take about 30 seconds to refresh." = "Chroma 16 是实验性功能。照片和内置界面刷新均需约 30 秒。";

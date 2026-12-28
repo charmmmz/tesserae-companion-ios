@@ -80,3 +80,49 @@ enum LocalBluetoothPhotoRenderer {
         }
     }
 }
+
+extension NearbyDeviceManager {
+    /// All three composers use the same crop and the current authenticated session.
+    func sendPhoto(image: UIImage, fit: ImageFitMode, framing: ImageFraming,
+                   to device: NearbyTesseraeDevice) async throws {
+        try Task.checkCancellation()
+        guard connectionState == .ready, let session = deviceInfo,
+              activeDevice?.suggestionSessionKey == device.suggestionSessionKey,
+              activeDevice?.photoProtocol == device.photoProtocol else {
+            throw BLESetupProtocolError.unexpectedDevice
+        }
+        let capabilities = photoCapabilities
+        let profile = usesChroma16 ? chromaProfile : nil
+        let rgba: Data
+        let data: Data
+        switch device.photoProtocol {
+        case .tesseraeV2:
+            guard let capabilities else { throw BLESetupProtocolError.unsupportedVersion }
+            rgba = try LocalBluetoothPhotoRenderer.raster(
+                image: image, fit: fit, framing: framing, capabilities: capabilities
+            )
+            data = try await LocalBluetoothPhotoRenderer.encode(rgba: rgba, capabilities: capabilities)
+        case .picPakV1:
+            rgba = try PicPakPhotoEncoder.raster(image: image, fit: fit, framing: framing)
+            if let profile {
+                data = try await PicPakChroma16Encoder.encode(rgba: rgba, profile: profile)
+            } else {
+                let encoder = Task.detached(priority: .userInitiated) { try PicPakPhotoEncoder.encode(rgba: rgba) }
+                data = try await withTaskCancellationHandler {
+                    try await encoder.value
+                } onCancel: { encoder.cancel() }
+            }
+        }
+        try Task.checkCancellation()
+        // DBS can run for seconds. A new connection (even to the same panel)
+        // has a different nonce and must never receive this frame.
+        guard session == deviceInfo, (usesChroma16 ? chromaProfile : nil) == profile else {
+            throw BLESetupProtocolError.unexpectedDevice
+        }
+        let preview = try LocalBluetoothPhotoRenderer.previewPNG(
+            rgba: rgba, width: capabilities?.visibleWidth ?? PicPakPhotoEncoder.width,
+            height: capabilities?.visibleHeight ?? PicPakPhotoEncoder.height
+        )
+        try await sendPhoto(data, to: device, capabilityDigest: capabilities?.digest, previewPNG: preview)
+    }
+}

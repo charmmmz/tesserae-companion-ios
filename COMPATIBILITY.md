@@ -39,6 +39,29 @@ Changing Wi-Fi content leaves Bluetooth photo transfer settings untouched.
 E1003 firmware before 1.69.0 can return to Photo Frame but cannot enable
 Native Screen. The display reads its selection at the next Wi-Fi check-in.
 
+## PicPak Chroma 16 over Bluetooth
+
+The experimental BLE build based on PicPak v0.9.22 requires a verified
+`060101` panel. In Bluetooth Maintenance, select **Manual (Bluetooth)** and
+choose **Chroma 16 (~30 s)** under **Display Mode**. This saves the device's
+display mode, which also affects built-in screens. Close Maintenance and
+press the frame button once. Select a profile in Send, Nearby Devices or
+the Share extension. Each connection starts with A. Compare B and C using
+the same crop. The choice stays local to that connection.
+
+Authenticated diagnostics advertise `ppc1_bytes: 60012` on eligible panels.
+Photo v1 still requires its original 400 × 300 four-colour descriptor. Only
+an authenticated `photo_info` with `screen_mode: bluetooth`, `refresh_speed: chroma`
+and `ppc1_bytes: 60012` enables `photo_begin` with `format: picpak-ppc1`.
+The byte count and SHA-256 cover all 60,012 bytes, including the 12-byte
+PPC1 header. Profiles A and C use mapping A and profile B uses mapping B.
+Chunking and cumulative acknowledgements stay on Photo v1. The app waits
+for verified receipt. Physical refresh takes about another 30 seconds.
+
+Original v0.9.22 only accepts the 30,000-byte four-colour Bluetooth frame.
+A version number or a Chroma waveform alone cannot enable PPC1. The new
+transport still needs a physical PicPak acceptance test.
+
 ## Experimental local Bluetooth Photo v2
 
 Local photo sending negotiates with firmware independently of the server

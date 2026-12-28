@@ -19,6 +19,13 @@ struct PicPakChroma16Tests {
         pixels[bottom..<(bottom + 4)] = Data([15, 14, 13, 12])
         let frame = try Encoder.pack(indices: pixels, profile: profile)
         #expect(frame.count == 60_012)
+        #expect(Encoder.isValidFrame(frame))
+        for offset in [0, 4, 6, 8, 30_012, 60_011] {
+            var broken = frame
+            broken[offset] ^= 1
+            #expect(!Encoder.isValidFrame(broken))
+        }
+        #expect(!Encoder.isValidFrame(frame.dropLast()))
         #expect(frame.prefix(12) == Data("PPC1".utf8) + Data(header))
         #expect(frame[12..<14] == Data([0xfe, 0xdc]))
         #expect(frame.suffix(200).prefix(2) == Data([0x01, 0x23]))
@@ -69,5 +76,9 @@ struct PicPakChroma16Tests {
         #expect(frame.count == 60_012)
         let digest = SHA256.hash(data: frame).map { String(format: "%02x", $0) }.joined()
         #expect(digest == sha256)
+        if let folder = ProcessInfo.processInfo.environment["TESSERAE_BLE_PHOTO_INTEROP_DIR"] {
+            let root = URL(fileURLWithPath: folder, isDirectory: true)
+            try frame.write(to: root.appendingPathComponent("picpak-\(profile.rawValue).ppc1"))
+        }
     }
 }

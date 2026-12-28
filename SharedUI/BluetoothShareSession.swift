@@ -80,7 +80,6 @@ final class BluetoothShareSession {
         isPreparing = true
         preparationChanged(true)
         errorMessage = nil
-        let capabilities = nearby.photoCapabilities
         sendTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
@@ -88,27 +87,7 @@ final class BluetoothShareSession {
                 preparationChanged(self.isBusy)
             }
             do {
-                let rgba: Data
-                let data: Data
-                if device.photoProtocol == .tesseraeV2 {
-                    guard let capabilities else { throw BLESetupProtocolError.unsupportedVersion }
-                    rgba = try LocalBluetoothPhotoRenderer.raster(
-                        image: image, fit: fit, framing: framing, capabilities: capabilities
-                    )
-                    data = try await LocalBluetoothPhotoRenderer.encode(rgba: rgba, capabilities: capabilities)
-                } else {
-                    rgba = try PicPakPhotoEncoder.raster(image: image, fit: fit, framing: framing)
-                    let encoder = Task.detached(priority: .userInitiated) { try PicPakPhotoEncoder.encode(rgba: rgba) }
-                    data = try await withTaskCancellationHandler {
-                        try await encoder.value
-                    } onCancel: { encoder.cancel() }
-                }
-                try Task.checkCancellation()
-                let preview = try LocalBluetoothPhotoRenderer.previewPNG(
-                    rgba: rgba, width: capabilities?.visibleWidth ?? PicPakPhotoEncoder.width,
-                    height: capabilities?.visibleHeight ?? PicPakPhotoEncoder.height
-                )
-                try await nearby.sendPhoto(data, to: device, capabilityDigest: capabilities?.digest, previewPNG: preview)
+                try await nearby.sendPhoto(image: image, fit: fit, framing: framing, to: device)
             } catch {
                 if !Task.isCancelled { self.errorMessage = error.localizedDescription }
             }

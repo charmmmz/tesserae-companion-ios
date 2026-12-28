@@ -52,6 +52,7 @@ struct NearbyDeviceDiagnostics: Equatable, Sendable {
     let screenMode: BLEScreenMode?
     let screenModeUnavailable: Bool
     let refreshSpeed: BLERefreshSpeed?
+    let supportsPPC1: Bool
 
     init(event: [String: Any]) {
         firmware = event["firmware"] as? String ?? "—"
@@ -75,6 +76,7 @@ struct NearbyDeviceDiagnostics: Equatable, Sendable {
             screenModeUnavailable = false
         }
         refreshSpeed = (event["refresh_speed"] as? String).flatMap(BLERefreshSpeed.init)
+        supportsPPC1 = BLEPhotoTransfer.offersPPC1(event)
     }
 }
 
@@ -211,6 +213,17 @@ final class NearbyDeviceManager: NSObject {
     private(set) var photoDeviceStatus: BLEPhotoDeviceStatus?
     private(set) var photoCapabilities: BluetoothPhotoCapabilities?
     private(set) var isLoadingPhotoCapabilities = false
+    var chromaProfile: PicPakChroma16Encoder.Profile = .a
+
+    var canSelectChroma16: Bool {
+        refreshSpeedSetting.supportsChroma16 &&
+            (screenMode == .bluetooth || refreshSpeedSetting.confirmedValue == .chroma)
+    }
+
+    var usesChroma16: Bool {
+        connectionState == .ready && activeDevice?.photoProtocol == .picPakV1 &&
+            resolvedHardware == .picPak42 && photoDeviceStatus?.usesChroma16 == true
+    }
 
     var resolvedHardware: BLESetupHardware? { deviceInfo?.resolvedHardware }
 
@@ -292,6 +305,7 @@ final class NearbyDeviceManager: NSObject {
     private var fixturePhotoPacketOffsets: Set<UInt32> = []
     private var fixtureWriteTail: Task<Void, Never>?
     private var fixtureWriteGeneration = 0
+    private let fixtureChromaProfile = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_CHROMA16"]
     private let isFastPhotoUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_FAST_PHOTO"] == "1"
     private let isUnifiedUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_UNIFIED_BLE"] == "1"
     private let isPhotoUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_PICPAK_PHOTO"] == "1"
@@ -478,7 +492,7 @@ final class NearbyDeviceManager: NSObject {
                 model: isE1003UIFixture ? "seeed_reterminal_e1003"
                     : isUnifiedUIFixture ? "seeed_reterminal_e1004" : "picpak_4_2",
                 firmware: isE1003UIFixture ? (isUnifiedUIFixture ? "1.74.0-blefix" : "1.68.0")
-                    : isUnifiedUIFixture ? "1.52.0" : "0.9.3",
+                    : isUnifiedUIFixture ? "1.52.0" : fixtureChromaProfile != nil ? "0.9.22-ble16.1" : "0.9.3",
                 mode: device.mode.rawValue, photo: isUnifiedUIFixture ? 2 : nil,
                 family: isUnifiedUIFixture ? "tesserae" : nil,
                 kind: isUnifiedUIFixture ? device.hardware.catalogKind : nil,
@@ -649,6 +663,7 @@ final class NearbyDeviceManager: NSObject {
     func setRefreshSpeed(_ value: BLERefreshSpeed) {
         guard resolvedHardware == .picPak42,
               activeDevice?.mode == .maintenance,
+              value != .chroma || canSelectChroma16,
               connectionState == .ready,
               refreshSpeedSetting.beginSaving(value) else { return }
         refreshSpeedTimeoutTask?.cancel()
@@ -820,6 +835,7 @@ final class NearbyDeviceManager: NSObject {
                 "ssid": "Home Wi-Fi",
             ]
             if isPicPakUIFixture { event["refresh_speed"] = "5s" }
+            if fixtureChromaProfile != nil { event["ppc1_bytes"] = 60_012 }
             if isUnifiedUIFixture,
                ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_CORRUPT_PHOTO_MODE"] == "1",
                screenMode == nil {
@@ -867,6 +883,10 @@ final class NearbyDeviceManager: NSObject {
                                  "bytes": 30000, "chunk_bytes": 192, "format": BLEPhotoTransfer.format,
                                  "battery_mv": 3900, "battery_pct": 65, "low_battery": false,
                                  "refresh_speed": "5s", "screen_mode": "bluetooth"]
+            if fixtureChromaProfile != nil {
+                info["ppc1_bytes"] = 60_012
+                info["refresh_speed"] = "chroma"
+            }
             if isFastPhotoUIFixture {
                 info["max_window"] = 4
                 info["write_without_response"] = true
@@ -883,6 +903,16 @@ final class NearbyDeviceManager: NSObject {
                 "digest": String(repeating: "a", count: 64), "row_order": "top_down", "lifecycle": "manual",
                 "battery_mv": 3900, "battery_pct": 65])
         case "photo_begin":
+            if let fixtureChromaProfile {
+                let header = fixtureChromaProfile == "B" ? "PPC1B" : "PPC1A"
+                guard command["format"] as? String == "picpak-ppc1",
+                      command["bytes"] as? Int == 60_012, command["encoding"] == nil,
+                      chromaProfile.rawValue == fixtureChromaProfile,
+                      photoTransfer?.data.starts(with: header.utf8) == true else {
+                    receiveFixtureEvent(["event": "error", "message": "Unexpected Chroma frame"])
+                    return
+                }
+            }
             fixturePhotoReceivedOffset = 0
             fixturePhotoPacketOffsets = []
             receiveFixtureEvent(["event": "photo_ack", "id": command["id"] ?? 0, "offset": 0])
@@ -890,6 +920,10 @@ final class NearbyDeviceManager: NSObject {
             receiveFixtureEvent(["event": "photo_status", "id": command["id"] ?? 0,
                                  "request": command["request"] ?? 0, "offset": fixturePhotoReceivedOffset])
         case "photo_end":
+            if fixtureChromaProfile != nil, isFastPhotoUIFixture, fixturePhotoReceivedOffset != 60_012 {
+                receiveFixtureEvent(["event": "error", "message": "Incomplete Chroma frame"])
+                return
+            }
             if ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_SKIP_PHOTO_RECEIPT"] == "1" { return }
             receiveFixtureEvent(["event": "photo_received", "id": command["id"] ?? 0])
         case "set_refresh_speed":
@@ -1012,7 +1046,8 @@ final class NearbyDeviceManager: NSObject {
             photoAuthorized = photoKeyAccount.map { BLEPhotoKeyStore.read($0) != nil } ?? false
             refreshSpeedSetting.receiveDiagnostics(
                 diagnostics?.refreshSpeed,
-                hardware: resolvedHardware
+                hardware: resolvedHardware,
+                supportsPPC1: diagnostics?.supportsPPC1 == true
             )
             if connectionState == .authenticating {
                 connectionState = .ready
@@ -1068,6 +1103,7 @@ final class NearbyDeviceManager: NSObject {
         case "photo_info":
             guard activeDevice?.mode == .photo,
                   activeDevice?.photoProtocol == .picPakV1,
+                  connectionState == .authenticating,
                   object["version"] as? Int == 1,
                   object["width"] as? Int == 400, object["height"] as? Int == 300,
                   object["bytes"] as? Int == BLEPhotoTransfer.byteCount,
@@ -1166,6 +1202,8 @@ final class NearbyDeviceManager: NSObject {
             if let id = photoKeyAccount { BLEPhotoKeyStore.remove(id) }
             connectionState = .restarting
             statusMessage = String(localized: "Display reset. It is restarting…")
+        case "error" where usesChroma16 && object["message"] as? String == "Not enough memory for Chroma 16":
+            fail(String(localized: "PicPak has too little free memory for Chroma 16. Choose Native in Maintenance to send in four colors."))
         case "error" where isSavingScreenMode:
             screenModeTimeoutTask?.cancel()
             screenModeRequest = nil
@@ -1265,6 +1303,7 @@ final class NearbyDeviceManager: NSObject {
     }
 
     func sendPhoto(_ data: Data, to device: NearbyTesseraeDevice, capabilityDigest: String?, previewPNG: Data? = nil) async throws {
+        try Task.checkCancellation()
         guard connectionState == .ready, activeDevice?.mode == .photo,
               hasPhotoDataChannel,
               photoState != .sending,
@@ -1304,7 +1343,8 @@ final class NearbyDeviceManager: NSObject {
             }
         } else {
             transfer = try BLEPhotoTransfer(data: data, id: .random(in: 1...UInt32.max),
-                                            capabilities: panel, transport: transport)
+                                            capabilities: panel, transport: transport,
+                                            picPakStatus: usesChroma16 ? photoDeviceStatus : nil)
         }
         photoTransfer = transfer
         pendingPhotoPreview = previewPNG
@@ -1396,6 +1436,7 @@ final class NearbyDeviceManager: NSObject {
         photoState = .idle
         photoProgress = 0
         photoDeviceStatus = nil
+        chromaProfile = .a
         photoCapabilities = nil
         isLoadingPhotoCapabilities = false
     }

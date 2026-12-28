@@ -101,6 +101,7 @@
 		80FF4272E3D31DF51A6245B8 /* DashboardSettingsAppModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348EE5DFDB46CEDFD1DBFFEE /* DashboardSettingsAppModelTests.swift */; };
 		86913487D95BFCE535E7C38C /* AlbumsAndActivityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1C7C0CE5B9420ECC69B548 /* AlbumsAndActivityUITests.swift */; };
 		8C920FF8FAAF6F167EB28756 /* MediaLibraryPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E080EF75EAC8A0C7863578B /* MediaLibraryPicker.swift */; };
+		8E4F38A6877092C778149FE7 /* Chroma16ProfilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95C5BD791C5EA695F25B8A11 /* Chroma16ProfilePicker.swift */; };
 		916CBD8751A5A4B3F64FA338 /* AdaptiveLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD032CACF5897CDEDECD5C5F /* AdaptiveLayoutTests.swift */; };
 		91ED9EF1C7B225D7867FA2AE /* CloudReadFaultTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEA9EF725AB37E65B7357407 /* CloudReadFaultTransport.swift */; };
 		923B54BBAA318026F2C29769 /* PreviewArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AF530D779237A174E117C6 /* PreviewArtwork.swift */; };
@@ -134,6 +135,7 @@
 		C96E4F89A73AC6E3C699C784 /* ConnectionFinishIsolationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41C028AE72082DF2AD4E4340 /* ConnectionFinishIsolationTests.swift */; };
 		CA3CCC0682447B674710FFE9 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0580CE81ECB940408B4B84B9 /* InfoPlist.strings */; };
 		CB4BA3CC542CA597567043D8 /* FittedPreviewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A04E5CC172EAC80A6C24F75 /* FittedPreviewLayout.swift */; };
+		CB5717EC6D5001F00CD2507A /* Chroma16ProfilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95C5BD791C5EA695F25B8A11 /* Chroma16ProfilePicker.swift */; };
 		CD55E62022B137138B0340DC /* Phosphor.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB98E98A7C6727AE8FE4694E /* Phosphor.ttf */; };
 		CDD116B3C3FEF52342965358 /* PhosphorDashboardIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 025F289A1CFEF8C9B59D15E0 /* PhosphorDashboardIcon.swift */; };
 		D72F7AB7540DAF09C2FDB102 /* DashboardSettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D732F7AB479072C4C94DA1 /* DashboardSettingsUITests.swift */; };
@@ -291,6 +293,7 @@
 		90C9F22206234BD938D1E5B1 /* PhotoFramingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoFramingSession.swift; sourceTree = "<group>"; };
 		914B26F3EA9F8A2DE58A81B8 /* NearbyDeviceSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyDeviceSetupView.swift; sourceTree = "<group>"; };
 		93E5E9C82BC4B17340232D88 /* CloudBrowseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudBrowseModel.swift; sourceTree = "<group>"; };
+		95C5BD791C5EA695F25B8A11 /* Chroma16ProfilePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chroma16ProfilePicker.swift; sourceTree = "<group>"; };
 		982ACAB2004BA498F82E4AA0 /* AdaptiveComposerLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdaptiveComposerLayout.swift; sourceTree = "<group>"; };
 		98EB9E58C42AF0D99B2F11DF /* TesseraeCompanionTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TesseraeCompanionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		99F8FB591FB5C627BC90D186 /* ActivityJobExpiryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityJobExpiryTests.swift; sourceTree = "<group>"; };
@@ -559,6 +562,7 @@
 			children = (
 				982ACAB2004BA498F82E4AA0 /* AdaptiveComposerLayout.swift */,
 				6F5E8EDAA49826101FE30209 /* BluetoothShareSession.swift */,
+				95C5BD791C5EA695F25B8A11 /* Chroma16ProfilePicker.swift */,
 				9A04E5CC172EAC80A6C24F75 /* FittedPreviewLayout.swift */,
 				EEF048F26620C2F5266E0267 /* MediaFrameControls.swift */,
 				3F9E787492913D7809CB9565 /* MediaFrameFixtures.swift */,
@@ -837,6 +841,7 @@
 				B59A3E292E2838C80056E576 /* BLESetupProtocol.swift in Sources */,
 				04EF3B0A4798319A5A7BD9C3 /* BluetoothDisplayStore.swift in Sources */,
 				43B1532D380A4129367BC34B /* BluetoothShareSession.swift in Sources */,
+				CB5717EC6D5001F00CD2507A /* Chroma16ProfilePicker.swift in Sources */,
 				CB4BA3CC542CA597567043D8 /* FittedPreviewLayout.swift in Sources */,
 				68C2F68C9EE6D02CB9704612 /* LocalBluetoothPhotoRenderer.swift in Sources */,
 				D943B9172BE411B2829664A6 /* MediaFrameControls.swift in Sources */,
@@ -894,6 +899,7 @@
 				05A712A0FBD1D8AE269399D0 /* BluetoothDisplayStore.swift in Sources */,
 				C4F93D6E2E1CD51D9B2FD84C /* BluetoothModeLabel.swift in Sources */,
 				B42F3D17F6A2C9D863A072B9 /* BluetoothShareSession.swift in Sources */,
+				8E4F38A6877092C778149FE7 /* Chroma16ProfilePicker.swift in Sources */,
 				3CDBAE3B31145BCEFE782324 /* BluetoothShareTestHost.swift in Sources */,
 				F7072FB9CACEA24D67A6B305 /* CloudBrowseModel.swift in Sources */,
 				CF1E9247638B43C7B5E1C18A /* CloudAppleSignIn.swift in Sources */,

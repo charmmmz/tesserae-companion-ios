@@ -176,7 +176,8 @@ struct NearbyPhotoSendView: View {
                 .accessibilityIdentifier("ble-send-photo")
 
                 VStack(spacing: 8) {
-                    Text(sending ? String(localized: "Sending photo…") : String(localized: "Preparing…"))
+                    Text(sending ? String(localized: "Sending photo…") : nearby.usesChroma16
+                        ? String(localized: "Preparing Chroma 16…") : String(localized: "Preparing…"))
                         .font(.subheadline)
                         .contentTransition(.opacity)
                     ProgressView(value: sending ? nearby.photoProgress : 0)
@@ -263,6 +264,7 @@ struct NearbyPhotoSendView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
 
+            Chroma16ProfilePicker(nearby: nearby).disabled(busy)
             deviceStatus
         }
         .tesseraeCard()
@@ -304,12 +306,12 @@ struct NearbyPhotoSendView: View {
             Label("Low Battery", systemImage: "exclamationmark.battery")
                 .foregroundStyle(TesseraeTheme.warning)
         }
-        if let speed = nearby.photoDeviceStatus?.refreshSpeed {
+        // The Chroma profile row already describes the refresh. A waveform
+        // alone on stock firmware doesn't mean that the photo uses 16 shades.
+        if let speed = nearby.photoDeviceStatus?.refreshSpeed, speed != .chroma {
             Label(speed.displayName, systemImage: "arrow.clockwise")
                 .accessibilityLabel("Refresh speed: \(speed.displayName)")
-        }
-        if nearby.photoDeviceStatus?.batteryText == nil,
-           nearby.photoDeviceStatus?.refreshSpeed == nil {
+        } else if nearby.photoDeviceStatus?.batteryText == nil {
             Label("Display Info", systemImage: "info.circle")
         }
     }
@@ -369,25 +371,7 @@ struct NearbyPhotoSendView: View {
         sendTask = Task { @MainActor in
             defer { preparing = false; framing.resumeEditing() }
             do {
-                let data: Data
-                let rgba: Data
-                let capabilities = isUnifiedPhoto ? nearby.photoCapabilities : nil
-                if isUnifiedPhoto {
-                    guard let capabilities, nearby.connectionState == .ready else {
-                        throw BLESetupProtocolError.unsupportedVersion
-                    }
-                    rgba = try LocalBluetoothPhotoRenderer.raster(image: image, fit: fit,
-                        framing: framing.framing(for: aspect), capabilities: capabilities)
-                    data = try await LocalBluetoothPhotoRenderer.encode(rgba: rgba, capabilities: capabilities)
-                } else {
-                    rgba = try PicPakPhotoEncoder.raster(image: image, fit: fit, framing: framing.framing(for: aspect))
-                    data = try await Task.detached(priority: .userInitiated) { try PicPakPhotoEncoder.encode(rgba: rgba) }.value
-                }
-                try Task.checkCancellation()
-                let preview = try LocalBluetoothPhotoRenderer.previewPNG(rgba: rgba,
-                    width: capabilities?.visibleWidth ?? PicPakPhotoEncoder.width,
-                    height: capabilities?.visibleHeight ?? PicPakPhotoEncoder.height)
-                try await nearby.sendPhoto(data, to: device, capabilityDigest: capabilities?.digest, previewPNG: preview)
+                try await nearby.sendPhoto(image: image, fit: fit, framing: framing.framing(for: aspect), to: device)
             } catch { if !Task.isCancelled { localError = error.localizedDescription } }
         }
     }

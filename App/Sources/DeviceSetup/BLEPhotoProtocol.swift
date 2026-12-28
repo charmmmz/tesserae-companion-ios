@@ -44,6 +44,7 @@ struct BLEPhotoDeviceStatus: Equatable {
     let lowBattery: Bool?
     let refreshSpeed: BLERefreshSpeed?
     let screenMode: BLEScreenMode?
+    let usesChroma16: Bool
 
     init(event: [String: Any]) {
         let battery = BLEBatteryReading(event: event)
@@ -57,6 +58,10 @@ struct BLEPhotoDeviceStatus: Equatable {
         }
         refreshSpeed = (event["refresh_speed"] as? String).flatMap(BLERefreshSpeed.init)
         screenMode = (event["screen_mode"] as? String).flatMap(BLEScreenMode.init)
+        // Stock v0.9.22 can report "chroma" while accepting only BWRY over BLE.
+        usesChroma16 = event["event"] as? String == "photo_info"
+            && screenMode == .bluetooth && refreshSpeed == .chroma
+            && BLEPhotoTransfer.offersPPC1(event)
     }
 
     var batteryText: String? {
@@ -167,6 +172,11 @@ struct BLEPhotoTransfer {
     static let byteCount = 30_000
     static let chunkBytes = 192
     static let format = "picpak-bwry2-bottom-up"
+    static let chromaFormat = "picpak-ppc1"
+    static func offersPPC1(_ event: [String: Any]) -> Bool {
+        event["ppc1_bytes"] as? Int == PicPakChroma16Encoder.frameSize
+    }
+    private let wireFormat: String
     let id: UInt32
     /// Geometry and checksum describe panel bytes. All cursors count wire bytes.
     let frameBytes: Int
@@ -179,13 +189,22 @@ struct BLEPhotoTransfer {
     private(set) var isAwaitingBegin = true
 
     init(data: Data, id: UInt32, capabilities: BluetoothPhotoCapabilities? = nil,
-         transport: BLEPhotoTransport? = nil) throws {
+         transport: BLEPhotoTransport? = nil, picPakStatus: BLEPhotoDeviceStatus? = nil) throws {
         try capabilities?.validate()
         let transport = transport ?? BLEPhotoTransport(
             packetBytes: capabilities?.chunkBytes ?? Self.chunkBytes,
             windowSize: capabilities?.maxWindow ?? 1, usesWriteWithoutResponse: false)
-        guard data.count == (capabilities?.bytes ?? Self.byteCount), id != 0 else {
-            throw BLESetupProtocolError.invalidFrame
+        guard id != 0 else { throw BLESetupProtocolError.invalidFrame }
+        if picPakStatus?.usesChroma16 == true {
+            guard capabilities == nil, PicPakChroma16Encoder.isValidFrame(data) else {
+                throw BLESetupProtocolError.invalidFrame
+            }
+            wireFormat = Self.chromaFormat
+        } else {
+            guard data.count == (capabilities?.bytes ?? Self.byteCount) else {
+                throw BLESetupProtocolError.invalidFrame
+            }
+            wireFormat = capabilities?.format.rawValue ?? Self.format
         }
         let extended = transport.windowSize == BLEPhotoTransport.extendedWindow
             && transport.usesWriteWithoutResponse && capabilities?.supportsExtendedTransport == true
@@ -219,7 +238,7 @@ struct BLEPhotoTransfer {
 
     var beginCommand: [String: Any] {
         var command: [String: Any] = ["op": "photo_begin", "id": id, "bytes": frameBytes,
-                                     "format": capabilities?.format.rawValue ?? Self.format, "sha256": digest]
+                                     "format": wireFormat, "sha256": digest]
         if let capabilities {
             command["schema"] = 2
             command["capability_digest"] = capabilities.digest

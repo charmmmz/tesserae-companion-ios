@@ -750,11 +750,13 @@ struct NearbyDeviceSetupView: View {
                                 set: { nearby.setRefreshSpeed($0) }
                             )) {
                                 ForEach(BLERefreshSpeed.allCases, id: \.self) { option in
-                                    Text(option.displayName).tag(option)
+                                    if option != .chroma || nearby.canSelectChroma16 {
+                                        Text(option.displayName).tag(option)
+                                    }
                                 }
                             } label: {
                                 HStack {
-                                    Text("Refresh Speed")
+                                    Text(nearby.canSelectChroma16 ? "Display Mode" : "Refresh Speed")
                                     if nearby.refreshSpeedSetting.isSaving {
                                         ProgressView()
                                             .accessibilityLabel("Saving refresh speed")
@@ -789,8 +791,10 @@ struct NearbyDeviceSetupView: View {
                             } else if nearby.supportsScreenMode && nearby.screenMode == .bluetooth {
                                 Text("Automatic updates and Wi-Fi heartbeats are paused.")
                             }
-                            if isPicPakMaintenance, let speed = nearby.refreshSpeedSetting.confirmedValue,
-                               speed != .native {
+                            if isPicPakMaintenance, nearby.refreshSpeedSetting.confirmedValue == .chroma {
+                                Text("Chroma 16 is experimental. Photos and built-in screens take about 30 seconds to refresh.")
+                            } else if isPicPakMaintenance, let speed = nearby.refreshSpeedSetting.confirmedValue,
+                                      speed == .fiveSeconds || speed == .tenSeconds {
                                 Text("Fast refresh may cause ghosting.")
                             }
                         }

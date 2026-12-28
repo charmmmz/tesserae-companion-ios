@@ -569,6 +569,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["5 s"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.buttons["10 s"].exists)
         XCTAssertTrue(app.buttons["Native"].exists)
+        XCTAssertFalse(app.buttons["Chroma 16 (~30 s)"].exists)
         let options = XCTAttachment(screenshot: app.screenshot())
         options.name = "PicPak Refresh Speed Options"
         options.lifetime = .keepAlways
@@ -1135,6 +1136,57 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(display.label.contains("Bluetooth Mode"))
         let cardShot = XCTAttachment(screenshot: app.screenshot())
         cardShot.name = "Bluetooth Mode Display Card"; cardShot.lifetime = .keepAlways; add(cardShot)
+    }
+
+    func testPicPakChromaMaintenanceRequiresManualModeAndConfirmsSelection() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_CHROMA16"] = "A"
+        app.launch()
+        let nearby = app.onboardingShortcut("onboarding-nearby-devices")
+        XCTAssertTrue(nearby.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !nearby.isHittable { app.swipeUp() }
+        nearby.tap()
+        app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch.tap()
+        app.buttons["Continue"].tap()
+        app.buttons["Enter 6-Digit Code"].tap()
+        let mode = app.buttons["nearby-screen-mode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 4))
+        mode.tap()
+        app.buttons["Manual (Bluetooth)"].tap()
+        let speed = app.buttons["nearby-refresh-speed"]
+        XCTAssertTrue(speed.waitForExistence(timeout: 4))
+        speed.tap()
+        app.buttons["Chroma 16 (~30 s)"].tap()
+        let saved = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@ AND isEnabled == true", "Chroma 16 (~30 s)"), object: speed)
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 4), .completed)
+        XCTAssertFalse(app.staticTexts["Fast refresh may cause ghosting."].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Chroma 16 manual display mode"; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    func testPicPakChromaPhotoUsesDefaultProfileAndRecoversDroppedPacket() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_PHOTO"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_AUTO_DISCOVERY"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_FAST_PHOTO"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_DROP_PHOTO_PACKET"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_CHROMA16"] = "A"
+        app.launch()
+        XCTAssertTrue(app.buttons["ble-photo-start"].waitForExistence(timeout: 5))
+        app.buttons["ble-photo-start"].tap()
+        XCTAssertTrue(app.buttons["ble-chroma-profile"].waitForExistence(timeout: 8))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Chroma 16 nearby profile A"; shot.lifetime = .keepAlways; add(shot)
+        app.buttons["ble-send-photo"].tap()
+        let confirmation = app.descendants(matching: .any)["ble-photo-sent"].firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 120))
+        XCTAssertTrue(confirmation.label.contains("已发送到"))
     }
 
     func testPicPakFastPhotoResynchronizesAfterAMissingPacket() {

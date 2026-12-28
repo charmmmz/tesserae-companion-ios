@@ -259,12 +259,14 @@ enum BLERefreshSpeed: String, CaseIterable, Equatable, Sendable {
     case fiveSeconds = "5s"
     case tenSeconds = "10s"
     case native = "native"
+    case chroma
 
     var displayName: String {
         switch self {
         case .fiveSeconds: String(localized: "5 s")
         case .tenSeconds: String(localized: "10 s")
         case .native: String(localized: "Native")
+        case .chroma: String(localized: "Chroma 16 (~30 s)")
         }
     }
 }
@@ -273,6 +275,7 @@ enum BLERefreshSpeed: String, CaseIterable, Equatable, Sendable {
 /// After a timeout, read back before allowing another write: protocol v2 does
 /// not include request IDs, so a late acknowledgement must not confirm a retry.
 struct NearbyRefreshSpeedSetting: Equatable, Sendable {
+    private(set) var supportsChroma16 = false
     private(set) var confirmedValue: BLERefreshSpeed?
     private(set) var pendingValue: BLERefreshSpeed?
     private(set) var needsReadback = false
@@ -280,9 +283,11 @@ struct NearbyRefreshSpeedSetting: Equatable, Sendable {
 
     var isSaving: Bool { pendingValue != nil }
 
-    mutating func receiveDiagnostics(_ value: BLERefreshSpeed?, hardware: BLESetupHardware?) {
+    mutating func receiveDiagnostics(_ value: BLERefreshSpeed?, hardware: BLESetupHardware?,
+                                     supportsPPC1: Bool = false) {
         guard !isSaving else { return }
-        confirmedValue = hardware == .picPak42 ? value : nil
+        supportsChroma16 = hardware == .picPak42 && supportsPPC1
+        confirmedValue = hardware == .picPak42 && (value != .chroma || supportsChroma16) ? value : nil
         if needsReadback { errorMessage = nil }
         needsReadback = false
     }
@@ -290,6 +295,7 @@ struct NearbyRefreshSpeedSetting: Equatable, Sendable {
     @discardableResult
     mutating func beginSaving(_ value: BLERefreshSpeed) -> Bool {
         guard let confirmedValue, value != confirmedValue,
+              value != .chroma || supportsChroma16,
               !isSaving, !needsReadback else { return false }
         pendingValue = value
         errorMessage = nil
