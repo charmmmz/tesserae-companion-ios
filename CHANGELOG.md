@@ -25,6 +25,9 @@ capabilities.
 - **Native Screen** identifies previews of panels drawn on the display.
   Compatible self-hosted servers provide the active panel’s first page
   with recent values for both LCD and e-paper displays.
+- TesseraeKit can encode PicPak Chroma 16 photos locally using calibration
+  profiles A, B and C and the PPC1 frame format. Bluetooth photo sending
+  continues to use the existing four-colour PicPak format.
 
 ### Fixed
 
