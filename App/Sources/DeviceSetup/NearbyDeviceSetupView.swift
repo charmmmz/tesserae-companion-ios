@@ -703,10 +703,12 @@ struct NearbyDeviceSetupView: View {
         }
     }
 
+    private var manualConnection: Bool {
+        nearby.supportsScreenMode && nearby.screenMode == .bluetooth
+    }
+
     private var maintenance: some View {
-        // PicPak uses its own Screen Mode and server pairing flow.
-        let manualConnection = !isPicPakMaintenance && nearby.supportsScreenMode && nearby.screenMode == .bluetooth
-        return Form {
+        Form {
             if let error = nearby.displayRecords.storageError {
                 TesseraeSettingsSection {
                     Text(error).font(.footnote).foregroundStyle(TesseraeTheme.warning)
@@ -718,8 +720,7 @@ struct NearbyDeviceSetupView: View {
                     || (isPicPakMaintenance && nearby.refreshSpeedSetting.confirmedValue != nil) {
                     TesseraeSettingsSection {
                         if nearby.supportsScreenMode, let mode = nearby.screenMode {
-                            let title: LocalizedStringKey = isPicPakMaintenance ? "Screen Mode" : "Connection Mode"
-                            Picker(title, selection: Binding(
+                            Picker("Connection Mode", selection: Binding(
                                 get: { nearby.screenMode ?? mode },
                                 set: { nearby.setScreenMode($0) }
                             )) {
@@ -785,11 +786,11 @@ struct NearbyDeviceSetupView: View {
                         Text("Display")
                     } footer: {
                         VStack(alignment: .leading, spacing: 4) {
-                            if manualConnection && nearby.photoAuthorized {
+                            if manualConnection && nearby.photoAuthorized && !isPicPakMaintenance {
                                 Text("Automatic updates are paused. To send a photo, close Maintenance, open Send, then press Refresh once.")
                                     .accessibilityIdentifier("nearby-bluetooth-photo-help")
-                            } else if nearby.supportsScreenMode && nearby.screenMode == .bluetooth {
-                                Text("Automatic updates and Wi-Fi heartbeats are paused.")
+                            } else if manualConnection {
+                                Text("Automatic updates are paused. Photos are sent over Bluetooth.")
                             }
                             if isPicPakMaintenance, nearby.refreshSpeedSetting.confirmedValue == .chroma {
                                 Text("Chroma 16 is experimental. Photos and built-in screens take about 30 seconds to refresh.")
@@ -835,20 +836,17 @@ struct NearbyDeviceSetupView: View {
                 }
             }
 
-            if let name = currentCloudRegistration {
+            if !manualConnection, let name = currentCloudRegistration {
                 TesseraeSettingsSection("Tesserae Cloud") {
                     Label("Already registered in \(name)", systemImage: "checkmark.icloud")
                 }
-            } else if isPicPakMaintenance, let cloud = host.cloud,
+            } else if !manualConnection, isPicPakMaintenance, let cloud = host.cloud,
                       let account = cloud.snapshot?.account, account.role == "owner",
                       host.savedConnections.contains(where: { $0.id == cloud.fence.connectionID }) {
                 TesseraeSettingsSection("Tesserae Cloud") {
                     if nearby.deviceInfo?.cloudPairingURL == cloud.client.issuer,
                        nearby.deviceInfo?.hardwareMAC != nil {
-                        if nearby.screenMode == .bluetooth {
-                            Text("Switch the display to Automatic before adding it to Cloud.")
-                                .foregroundStyle(.secondary)
-                        } else if account.auth.scopes.contains(CloudTokenResponse.devicePairingScope) {
+                        if account.auth.scopes.contains(CloudTokenResponse.devicePairingScope) {
                             Button("Add to \(account.tenant.name)", systemImage: "icloud.and.arrow.up") {
                                 changingServer = true
                                 serverTarget = .saved(cloud.fence.connectionID)
@@ -903,11 +901,13 @@ struct NearbyDeviceSetupView: View {
                         if diagnostics.batteryMillivolts > 0 {
                             LabeledContent("Voltage", value: String(format: "%.2f V", Double(diagnostics.batteryMillivolts) / 1000))
                         }
-                        LabeledContent("Wi-Fi", value: diagnostics.ssid ?? String(localized: "Not configured"))
-                        LabeledContent("IP Address", value: diagnostics.ipAddress ?? "—")
-                        LabeledContent("Signal", value: diagnostics.rssi == 0 ? "—" : "\(diagnostics.rssi) dBm")
-                        if !diagnostics.isServerConfigured {
-                            LabeledContent("Server", value: String(localized: "Not configured"))
+                        if !manualConnection {
+                            LabeledContent("Wi-Fi", value: diagnostics.ssid ?? String(localized: "Not configured"))
+                            LabeledContent("IP Address", value: diagnostics.ipAddress ?? "—")
+                            LabeledContent("Signal", value: diagnostics.rssi == 0 ? "—" : "\(diagnostics.rssi) dBm")
+                            if !diagnostics.isServerConfigured {
+                                LabeledContent("Server", value: String(localized: "Not configured"))
+                            }
                         }
                         if !diagnostics.logs.isEmpty {
                             DisclosureGroup("Recent Events", isExpanded: $recentEventsExpanded) {
@@ -958,23 +958,25 @@ struct NearbyDeviceSetupView: View {
     private var resetOptions: some View {
         Form {
             TesseraeSettingsSection {
-                Button(role: .destructive) {
-                    clearWiFiConfirmationPresented = true
-                } label: {
-                    Label("Clear Wi-Fi Settings", systemImage: "wifi.slash")
-                        .foregroundStyle(TesseraeTheme.danger)
-                }
-                .confirmationDialog(
-                    "Clear this display's Wi-Fi settings?",
-                    isPresented: $clearWiFiConfirmationPresented,
-                    titleVisibility: .visible
-                ) {
-                    Button("Clear Wi-Fi Settings", role: .destructive) {
-                        nearby.clearWiFi()
+                if !manualConnection {
+                    Button(role: .destructive) {
+                        clearWiFiConfirmationPresented = true
+                    } label: {
+                        Label("Clear Wi-Fi Settings", systemImage: "wifi.slash")
+                            .foregroundStyle(TesseraeTheme.danger)
                     }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("Forgets Wi-Fi and restarts. Tesserae server settings stay saved.")
+                    .confirmationDialog(
+                        "Clear this display's Wi-Fi settings?",
+                        isPresented: $clearWiFiConfirmationPresented,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Clear Wi-Fi Settings", role: .destructive) {
+                            nearby.clearWiFi()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Forgets Wi-Fi and restarts. Tesserae server settings stay saved.")
+                    }
                 }
 
                 Button(role: .destructive) {

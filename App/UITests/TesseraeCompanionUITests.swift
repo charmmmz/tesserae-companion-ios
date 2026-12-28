@@ -653,7 +653,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["The display paired with the new server and is restarting."].exists)
     }
 
-    func testPicPakInManualModeExplainsWhyServerChangeIsDisabled() {
+    func testPicPakManualModeHidesNetworkSettingsUntilAutomaticIsRestored() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
         app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
@@ -669,20 +669,28 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.buttons["Continue"].tap()
         app.buttons["Enter 6-Digit Code"].tap()
         XCTAssertTrue(app.navigationBars["Maintenance"].waitForExistence(timeout: 4))
-        let changeServer = app.buttons["nearby-change-server"]
-        for _ in 0..<3 where !changeServer.isHittable { app.swipeUp() }
-        changeServer.tap()
-        let address = app.textFields["nearby-server-url"]
-        XCTAssertTrue(address.waitForExistence(timeout: 4))
-        address.tap()
-        address.typeText("http://new.example.com:8765")
-        let pairing = app.secureTextFields["nearby-server-pairing-code"]
-        pairing.tap()
-        pairing.typeText("123456")
-        let submit = app.buttons["nearby-submit-server-change"]
-        for _ in 0..<3 where !submit.isHittable { app.swipeUp() }
-        XCTAssertTrue(app.staticTexts["Switch the display to Automatic before changing servers."].exists)
-        XCTAssertFalse(submit.isEnabled)
+        XCTAssertFalse(app.buttons["nearby-change-server"].exists)
+        XCTAssertFalse(app.buttons["Repair or Change Wi-Fi"].exists)
+        let details = app.buttons["nearby-technical-details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 3))
+        details.tap()
+        XCTAssertTrue(app.staticTexts["Firmware"].exists)
+        XCTAssertFalse(app.staticTexts["Wi-Fi"].exists)
+        XCTAssertFalse(app.staticTexts["IP Address"].exists)
+        XCTAssertFalse(app.staticTexts["Signal"].exists)
+        details.tap()
+        let reset = app.buttons["nearby-reset-options"]
+        for _ in 0..<3 where !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        XCTAssertTrue(app.buttons["Factory Reset"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Clear Wi-Fi Settings"].exists)
+        app.navigationBars["Reset Options"].buttons.firstMatch.tap()
+        let mode = app.buttons["nearby-screen-mode"]
+        for _ in 0..<3 where !mode.isHittable { app.swipeDown() }
+        mode.tap()
+        app.buttons["Automatic (Wi-Fi)"].tap()
+        XCTAssertTrue(app.buttons["Repair or Change Wi-Fi"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["nearby-change-server"].exists)
     }
 
     func testE1003ChangesWiFiContentAgainstFixtureServer() throws {

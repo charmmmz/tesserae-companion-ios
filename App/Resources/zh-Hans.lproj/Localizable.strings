@@ -1593,6 +1593,7 @@
 "Color calibration" = "颜色校准";
 "Chroma 16 color calibration" = "Chroma 16 颜色校准";
 "Profile %@" = "方案 %@";
+"Automatic updates are paused. Photos are sent over Bluetooth." = "自动更新已暂停，照片通过蓝牙发送。";
 "Preparing Chroma 16…" = "正在处理 16 色照片…";
 "Keep this app open and your device close to PicPak." = "请保持 App 开启，并让设备靠近 PicPak。";
 "PicPak has too little free memory for Chroma 16. Choose Native in Maintenance to send in four colors." = "PicPak 可用内存不足，无法接收 16 色照片。请在维护页切换到原生模式，再用四色发送。";

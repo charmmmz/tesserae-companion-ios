@@ -273,6 +273,9 @@ message capsule. The editor, sending progress and success message never appear
 together. There is no separate success sheet or Done button; local-storage warnings
 remain visible in the capsule.
 
+In Maintenance, Manual (Bluetooth) hides Wi-Fi and server settings, network
+details and the Wi-Fi reset action.
+
 ### Shared page actions
 
 Every page uses `TesseraeToolbarActions` from `App/Sources/DesignSystem` for its

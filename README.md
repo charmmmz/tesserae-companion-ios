@@ -47,7 +47,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
     <td align="center"><a href="docs/images/readme/gallery-folder-paper-grid.png"><img src="docs/images/readme/gallery-folder-paper-grid.png" width="220" alt="Photo Library showing a square grid of sample images, folder actions, and the floating Send button"></a></td>
     <td align="center"><a href="docs/images/readme/send-photo-paper-grid.png"><img src="docs/images/readme/send-photo-paper-grid.png" width="220" alt="Photo composer with a compact one-tap fit button, compact display choices and the upper-right Send action"></a></td>
     <td align="center"><a href="docs/images/readme/activity-three-line-summary.png"><img src="docs/images/readme/activity-three-line-summary.png" width="220" alt="Activity with separate rows for content, displays and send status with time"></a></td>
-    <td align="center"><a href="docs/images/readme/picpak-maintenance-controls.png"><img src="docs/images/readme/picpak-maintenance-controls.png" width="220" alt="PicPak Bluetooth Maintenance showing Automatic mode and Change Server"></a></td>
+    <td align="center"><a href="docs/images/readme/picpak-connection-mode-and-server.png"><img src="docs/images/readme/picpak-connection-mode-and-server.png" width="220" alt="PicPak Maintenance with Connection Mode set to Automatic and Change Server available"></a></td>
   </tr>
   <tr>
     <td align="center"><sub><strong>Library</strong><br>Browse and send saved photos</sub></td>
@@ -144,6 +144,9 @@ PicPak, use **Automatic (Wi-Fi)** and choose a saved self-hosted server or enter
 its address and device pairing code. PicPak uses its saved Wi-Fi and switches
 after the server confirms pairing. PicPak requires its assigned hardware code
 **20**. Update older firmware that reports code 11.
+
+**Manual (Bluetooth)** hides Wi-Fi and server controls on all supported
+displays. Switch back to **Automatic (Wi-Fi)** to manage the network.
 
 For automatic association with a differently named server device, Companion
 submits a full MAC already obtained from authenticated Bluetooth and receives
