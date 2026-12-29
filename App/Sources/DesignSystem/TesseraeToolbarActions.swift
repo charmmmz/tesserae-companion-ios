@@ -92,79 +92,96 @@ private struct TesseraeFloatingSendClearance: ViewModifier {
 
 struct TesseraeFloatingSendAction: View {
     @Environment(TesseraeMessageCenter.self) private var messages
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var expandedID: String?
     var showsComposerButton = true
 
     var body: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            if let message = messages.sendButtonMessage {
-                SendStatusButton(message: message)
-                    .id(message.id)
+        let message = messages.sendButtonMessage
+        let expanded = expandedID != nil && expandedID == message?.id
+        let size = TesseraeFloatingSendMetrics.size
+        // The tab overlay outlives the message, so expiry and manual collapse
+        // can use the same transition without retaining a dismissed action.
+        ZStack(alignment: .bottomTrailing) {
+            if expanded, let message {
+                SendStatusDetails(message: message) { expandedID = nil }
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 440 : 232, minHeight: size)
+                    .padding(.trailing, size)
+                    .transition(detailsTransition)
+            }
+
+            if let message {
+                SendStatusButton(message: message, isExpanded: expanded) {
+                    expandedID = expanded ? nil : message.id
+                }
+                .onChange(of: message.kind, initial: true) { _, kind in
+                    switch kind {
+                    case .progress: expandedID = nil
+                    case .photoTransfer(.preparing), .photoTransfer(.sending): break
+                    default: expandedID = message.id
+                    }
+                }
+                .id(message.id)
+                .transition(.opacity.animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.17)))
+                .zIndex(1)
             } else if showsComposerButton {
                 TesseraeSendButton()
                     .buttonStyle(TesseraeFloatingSendButtonStyle())
+                    .transition(.identity)
             }
+        }
+        .frame(minWidth: size, minHeight: size, alignment: .bottomTrailing)
+        .background {
+            // Keep the material in the layout so it resizes around the fixed
+            // button. With Reduce Motion, fade it at its full size instead.
+            if !reduceMotion || expanded {
+                let shape = RoundedRectangle(cornerRadius: size / 2, style: .continuous)
+                shape.fill(.regularMaterial)
+                    .overlay { shape.strokeBorder(.primary.opacity(0.1)) }
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+                    .opacity(expanded ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .animation(panelAnimation(expanded: expanded), value: expanded)
+        .onChange(of: message?.id) { _, id in
+            if id == nil { expandedID = nil }
         }
         .padding(.horizontal, TesseraeFloatingSendMetrics.horizontalPadding)
         .padding(.bottom, TesseraeFloatingSendMetrics.bottomPadding)
     }
+
+    private func panelAnimation(expanded: Bool) -> Animation {
+        if reduceMotion { return .easeInOut(duration: 0.12) }
+        return expanded
+            ? .timingCurve(0.22, 0.78, 0.18, 1, duration: 0.30)
+            : .timingCurve(0.45, 0.01, 0.23, 1, duration: 0.25).delay(0.05)
+    }
+
+    private var detailsTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        // Let the leading edge clear the label before it fades in. Fade it
+        // out early on collapse so it never has to squeeze with the panel.
+        let fade = AnyTransition.opacity.combined(with: .offset(x: 6, y: 0))
+        return .asymmetric(
+            insertion: fade.animation(.easeOut(duration: 0.16).delay(0.14)),
+            removal: fade.animation(.easeIn(duration: 0.09))
+        )
+    }
 }
 
-private struct SendStatusButton: View {
+private struct SendStatusDetails: View {
     let message: TesseraeMessage
+    let collapse: () -> Void
     @Environment(TesseraeMessageCenter.self) private var messages
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var isExpanded = false
-
     private var size: CGFloat { TesseraeFloatingSendMetrics.size }
     private var percent: Int? { message.kind.photoProgress?.percent }
     private var label: String { message.accessibilityText ?? message.text }
 
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            if isExpanded {
-                details
-                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 440 : 232, minHeight: size)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
-            }
-
-            Button {
-                isExpanded.toggle()
-            } label: {
-                indicator
-                    .allowsHitTesting(false)
-            }
-            .buttonStyle(TesseraeFloatingSendButtonStyle(fill: fill))
-            .accessibilityLabel(Text(label))
-            .accessibilityHint(isExpanded ? "Hide transfer details" : "Show transfer details")
-            .accessibilityIdentifier(message.accessibilityIdentifier ?? message.id)
-            .layoutPriority(1)
-        }
-        .background {
-            if isExpanded {
-                RoundedRectangle(cornerRadius: size / 2, style: .continuous)
-                    .fill(.regularMaterial)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: size / 2, style: .continuous)
-                            .strokeBorder(.primary.opacity(0.1))
-                    }
-                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
-            }
-        }
-        .animation(.easeOut(duration: reduceMotion ? 0.12 : 0.22), value: isExpanded)
-        .onChange(of: message.kind, initial: true) { _, kind in
-            // Acknowledgements change the percentage, never the user's disclosure choice.
-            switch kind {
-            case .progress: isExpanded = false
-            case .photoTransfer(.preparing), .photoTransfer(.sending): break
-            default: isExpanded = true
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var details: some View {
+    @ViewBuilder var body: some View {
         if let action = message.action {
             HStack(spacing: 0) {
                 Button(action: action.perform) {
@@ -191,7 +208,7 @@ private struct SendStatusButton: View {
             .padding(.trailing, 8)
         } else {
             Button {
-                isExpanded = false
+                collapse()
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(message.text)
@@ -216,6 +233,24 @@ private struct SendStatusButton: View {
             .accessibilityHint("Hide transfer details")
             .accessibilityIdentifier("send-progress-details")
         }
+    }
+}
+
+private struct SendStatusButton: View {
+    let message: TesseraeMessage
+    let isExpanded: Bool
+    let toggle: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var size: CGFloat { TesseraeFloatingSendMetrics.size }
+
+    var body: some View {
+        Button(action: toggle) {
+            indicator.allowsHitTesting(false)
+        }
+        .buttonStyle(TesseraeFloatingSendButtonStyle(fill: fill))
+        .accessibilityLabel(Text(message.accessibilityText ?? message.text))
+        .accessibilityHint(isExpanded ? "Hide transfer details" : "Show transfer details")
+        .accessibilityIdentifier(message.accessibilityIdentifier ?? message.id)
     }
 
     private var fill: Color {

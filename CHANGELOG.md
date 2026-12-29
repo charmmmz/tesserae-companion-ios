@@ -41,6 +41,9 @@ capabilities.
 
 ### Fixed
 
+- The floating Send button expands and contracts smoothly while the text
+  and progress bar fade in and out, including when a result expires.
+  With Reduce Motion enabled, only the fade remains.
 - Nearby Displays now identifies reTerminal Sticky, EE05 2.13″, PaperMono,
   PaperDIY, Good Display ESP32-133C02 and Inkplate 13SPECTRA during discovery.
   Setup and Maintenance also recognize the model names reported by the

@@ -263,9 +263,12 @@ paper-plane action in the upper-right toolbar, with progress replacing the icon
 during submission. In-app Send and self-hosted Dashboard Push close on submission. The
 shared session keeps the foreground send alive. Self-hosted and
 Cloud submissions without byte progress show a spinner. Tap to expand the
-destination or status to the left. Outcomes expand automatically. View opens
-the original Activity entry for an unconfirmed send. A confirmed retryable
-failure offers Retry and a separate way to dismiss the error.
+destination or status to the left. Outcomes expand automatically. Keep the
+circle fixed as the capsule expands and contracts. Fade the details in
+after expansion starts and out before the capsule closes, including on expiry.
+With Reduce Motion, use only the fade. View opens the original Activity
+entry for an unconfirmed send. A confirmed retryable failure offers Retry
+and a separate way to dismiss the error.
 Display choices use compact rows, smaller trailing selection
 marks and a subtle selected background. The localized action title remains
 the accessibility name when the visible label is icon-only. Connect, Review,
