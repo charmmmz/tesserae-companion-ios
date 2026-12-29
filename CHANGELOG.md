@@ -57,7 +57,8 @@ capabilities.
 ### Changed
 
 - While Displays is active, Companion checks Cloud display status every
-  15 seconds.
+  15 seconds. The Share Sheet follows the saved display order for each
+  Cloud workspace without changing the default recipient.
 - Cloud now uses the same connection controls, scrolling titles and display
   cards as self-hosted servers. Long-press and drag displays or use VoiceOver
   to reorder them. Each Cloud workspace remembers its order on this device.

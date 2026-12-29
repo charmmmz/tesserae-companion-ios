@@ -639,6 +639,7 @@ omit the battery indicator. Report the RGB bit depth in Device Details.
   collapse on scroll. Cloud adds the same cloud mark to each title.
 - Both connection types support display reordering by drag and VoiceOver.
   Keep the order on this device, scoped to the server or Cloud connection.
+  Share it with the Share Sheet. Preserve saved target selection separately.
   While Displays is active, poll Cloud's device list every 15 seconds.
   Pause during reordering, while covered by a sheet and in the background.
   Respect Retry-After and give explicit refreshes precedence.

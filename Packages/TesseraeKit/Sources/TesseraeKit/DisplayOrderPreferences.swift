@@ -39,6 +39,18 @@ public struct DisplayOrderPreferences {
         _ displays: [DisplaySummary],
         preferredIDs: [String]
     ) -> [DisplaySummary] {
+        ordered(displays, preferredIDs: preferredIDs) { $0.name }
+    }
+
+    nonisolated public static func orderedCloudDisplays(
+        _ displays: [CloudDevice], preferredIDs: [String]
+    ) -> [CloudDevice] {
+        ordered(displays, preferredIDs: preferredIDs) { $0.name }
+    }
+
+    nonisolated private static func ordered<Item: Identifiable>(
+        _ displays: [Item], preferredIDs: [String], name: (Item) -> String
+    ) -> [Item] where Item.ID == String {
         var ranking: [String: Int] = [:]
         for displayID in preferredIDs where ranking[displayID] == nil {
             ranking[displayID] = ranking.count
@@ -52,7 +64,7 @@ public struct DisplayOrderPreferences {
             case (nil, _?):
                 return false
             case (nil, nil):
-                let nameOrder = lhs.name.localizedStandardCompare(rhs.name)
+                let nameOrder = name(lhs).localizedStandardCompare(name(rhs))
                 if nameOrder != .orderedSame {
                     return nameOrder == .orderedAscending
                 }

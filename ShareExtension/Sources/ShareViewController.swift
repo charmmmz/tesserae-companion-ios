@@ -211,7 +211,9 @@ private final class ShareComposerModel: ObservableObject {
         let records = bluetoothSession?.nearby.displayRecords ?? bluetoothRecords
         let nearby = bluetoothSession?.devices ?? []
         if let cloudSnapshot, let selectedCloudID {
-            return ShareDisplayTarget.cloudCatalog(displays: cloudSnapshot.devices, connectionID: selectedCloudID,
+            let ordered = DisplayOrderPreferences.orderedCloudDisplays(cloudSnapshot.devices,
+                preferredIDs: displayOrderPreferences.load(for: selectedCloudID.rawValue))
+            return ShareDisplayTarget.cloudCatalog(displays: ordered, connectionID: selectedCloudID,
                 records: records, nearby: nearby)
         }
         return ShareDisplayTarget.catalog(displays: displays, serverID: snapshot?.activeInstance.storageID,

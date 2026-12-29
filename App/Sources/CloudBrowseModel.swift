@@ -56,15 +56,18 @@ final class CloudBrowseModel {
     private var hasRateLimitProblem = false
     private let now: @Sendable () -> Date
     private let preferences: UserDefaults
+    private let displayOrder: DisplayOrderPreferences
     private let dashboardOrderKey: String
     private let dashboardSectionsKey: String
 
-    init(client: CloudReadClient, preferences: UserDefaults = .standard, now: @escaping @Sendable () -> Date = { Date() }) {
+    init(client: CloudReadClient, preferences: UserDefaults = .standard,
+         displayOrder: DisplayOrderPreferences? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client
         self.preferences = preferences
         self.now = now
         let storageID = client.fence.connectionID.rawValue
-        displayOrderIDs = DisplayOrderPreferences(defaults: preferences).load(for: storageID)
+        self.displayOrder = displayOrder ?? DisplayOrderPreferences(defaults: preferences)
+        displayOrderIDs = self.displayOrder.load(for: storageID, migratingFrom: preferences)
         dashboardOrderKey = "dashboard-order." + storageID
         dashboardSectionsKey = "dashboard-collapsed-sections." + storageID
         dashboardOrderIDs = preferences.stringArray(forKey: dashboardOrderKey) ?? []
@@ -84,14 +87,14 @@ final class CloudBrowseModel {
     }
 
     var sortedDisplays: [CloudDevice] {
-        DashboardBrowseOrder.sorted(devices, preferredIDs: displayOrderIDs) { $0.name }
+        DisplayOrderPreferences.orderedCloudDisplays(devices, preferredIDs: displayOrderIDs)
     }
 
     func moveDisplay(_ id: String, to index: Int) {
         guard let order = DashboardBrowseOrder.moving(id, in: sortedDisplays.map(\.id), to: index),
               order != displayOrderIDs else { return }
         displayOrderIDs = order
-        DisplayOrderPreferences(defaults: preferences).save(order, for: fence.connectionID.rawValue)
+        displayOrder.save(order, for: fence.connectionID.rawValue)
     }
 
     func assignedDisplayIDs(for page: CloudPage) -> Set<String> {

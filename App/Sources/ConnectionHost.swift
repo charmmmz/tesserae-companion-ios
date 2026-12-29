@@ -553,7 +553,8 @@ final class ConnectionHost {
     private func installCloudPresentation(client: CloudReadClient) throws {
         guard let runtime else { throw CloudLoginError.unavailable }
         cloudContextRevision = UUID()
-        cloud = CloudBrowseModel(client: client)
+        let sharedDefaults = AppConfiguration.stateSuiteName.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+        cloud = CloudBrowseModel(client: client, displayOrder: DisplayOrderPreferences(defaults: sharedDefaults))
         submissions = try CloudSubmissionService(runtime: runtime, directory: submissionDirectory, fence: client.fence)
     }
     private func stopCloudExecution() async throws {

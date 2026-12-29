@@ -440,6 +440,35 @@ final class CloudConnectionTests: XCTestCase {
         XCTAssertEqual(reopened.sortedDisplays.map(\.id), reordered)
     }
 
+    func testCloudDisplayOrderMigratesToSharedPreferencesWithoutChangingTheDefaultTarget() async throws {
+        let legacySuite = "cloud-legacy-\(UUID())"
+        let sharedSuite = "cloud-shared-\(UUID())"
+        let legacy = try XCTUnwrap(UserDefaults(suiteName: legacySuite))
+        let shared = try XCTUnwrap(UserDefaults(suiteName: sharedSuite))
+        defer {
+            legacy.removePersistentDomain(forName: legacySuite)
+            shared.removePersistentDomain(forName: sharedSuite)
+        }
+        let (original, _) = try await fixture(preferences: legacy)
+        await original.refresh()
+        let key = original.fence.connectionID.rawValue
+        let raw = original.devices.map(\.id)
+        let reversed = Array(raw.reversed())
+        DisplayOrderPreferences(defaults: legacy).save(reversed, for: key)
+        let model = CloudBrowseModel(client: original.client, preferences: legacy,
+                                     displayOrder: DisplayOrderPreferences(defaults: shared))
+        await model.refresh()
+        let extensionStore = DisplayOrderPreferences(defaults: shared)
+        XCTAssertEqual(extensionStore.load(for: key), reversed)
+        XCTAssertNil(legacy.array(forKey: "display-order." + key))
+        XCTAssertEqual(model.sortedDisplays.map(\.id), reversed)
+        XCTAssertEqual(CloudShareSelection(devices: model.devices, preferredIDs: []).initialIDs, Set(raw.prefix(1)))
+        model.moveDisplay(try XCTUnwrap(reversed.last), to: 0)
+        XCTAssertEqual(extensionStore.load(for: key), raw)
+        XCTAssertEqual(DisplayOrderPreferences.orderedCloudDisplays(model.devices,
+            preferredIDs: extensionStore.load(for: key)).map(\.id), model.sortedDisplays.map(\.id))
+    }
+
     func testStatusPollUsesOnlyDevicesAndPreservesDashboardPreviews() async throws {
         let (model, http) = try await fixture()
         await model.refresh()
