@@ -1595,6 +1595,8 @@
 "Profile %@" = "方案 %@";
 "This phone remembers the calibration for each display." = "此设备会记住每台相框的校准方案。";
 "Preparing photo…" = "正在处理照片…";
+"Show transfer details" = "展开传输详情";
+"Hide transfer details" = "收起传输详情";
 "Sending to %@" = "正在发送到%@";
 "Waiting for %@ to confirm…" = "等待%@确认…";
 "%@ received the photo" = "%@已接收";

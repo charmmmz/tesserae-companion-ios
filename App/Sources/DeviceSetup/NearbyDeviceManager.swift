@@ -308,6 +308,7 @@ final class NearbyDeviceManager: NSObject {
     private var fixturePhotoPacketOffsets: Set<UInt32> = []
     private var fixtureWriteTail: Task<Void, Never>?
     private var fixtureWriteGeneration = 0
+    private let fixturePacketDelay = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_PHOTO_PACKET_DELAY_MS"].flatMap(Int.init)
     private let fixtureChromaProfile = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_CHROMA16"]
     private let isFastPhotoUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_FAST_PHOTO"] == "1"
     private let isUnifiedUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_UNIFIED_BLE"] == "1"
@@ -758,10 +759,10 @@ final class NearbyDeviceManager: NSObject {
             // resume out of order and manufacture gaps that no radio sent.
             let previous = fixtureWriteTail
             let generation = fixtureWriteGeneration
+            let delay = fixturePacketDelay ?? (isUnifiedUIFixture || isFastPhotoUIFixture ? 1 : 15)
             fixtureWriteTail = Task { @MainActor [weak self] in
                 await previous?.value
-                try? await Task.sleep(for: .milliseconds(
-                    self?.isUnifiedUIFixture == true || self?.isFastPhotoUIFixture == true ? 1 : 15))
+                try? await Task.sleep(for: .milliseconds(delay))
                 guard !Task.isCancelled, let self, self.activeDevice != nil,
                       self.fixtureWriteGeneration == generation else { return }
                 if binary, message.count > 8 {

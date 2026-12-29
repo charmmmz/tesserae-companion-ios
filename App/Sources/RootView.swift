@@ -237,7 +237,8 @@ struct RootView: View {
             NearbyDeviceSheet(device: device)
         }
         .modifier(BluetoothPhotoPresentation(
-            isActive: presentation.sheet == nil && !nearbyPresented && !serversPresented
+            isActive: presentation.sheet == nil && !nearbyPresented && !serversPresented,
+            hasTabSendButton: connectionHost.cloud != nil || model.activeInstance != nil
         ))
         .environment(presentation)
         .onChange(of: connectionContext) { previous, _ in

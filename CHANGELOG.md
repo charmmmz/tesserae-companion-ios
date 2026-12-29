@@ -28,8 +28,8 @@ capabilities.
 - Send Chroma 16 photos over Bluetooth from Send, Nearby Devices and the
   Share extension. Choose profile A, B or C in Maintenance for each compatible
   PicPak. Stock v0.9.22 and older firmware keep four colours.
-- Both in-app Bluetooth photo editors close on Send. A shared progress bar
-  tracks the transfer and waits for the display's receipt. Manual mode hides
+- Both in-app Bluetooth photo editors close on Send. Companion waits for
+  the display's receipt before reporting success. Manual mode hides
   Wi-Fi and server settings.
 
 ### Fixed
@@ -67,8 +67,9 @@ capabilities.
 - Pinching a Library grid keeps the touched photo at the same height
   where scrolling allows. Send opens with the prepared photo and uses
   automatic framing immediately when ready.
-- Bluetooth photo transfer progress takes the place of the Send button
-  so the preview stays still.
+- Bluetooth photo transfers turn the floating Send button into a percentage
+  ring without moving the page. Tap the ring to expand the display name and
+  progress bar to the left. Receipt and recovery appear in the same place.
 - When opening or closing a Dashboard, a Library photo or a display on a
   compact screen, only the preview moves. Lists and controls fade in place.
   Tap an expanded Dashboard image to collapse it.

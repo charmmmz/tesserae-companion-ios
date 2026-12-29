@@ -20,7 +20,9 @@ enum TesseraeTheme {
     // Status is independent of branding, even where the light red matches.
     // Selection and actions use accent; a completed operation uses success.
     static let success = adaptive(light: 0x3D7A3A, dark: 0x8DBF7F)
+    static let successFill = adaptive(light: 0x3D7A3A, dark: 0x41794D)
     static let warning = adaptive(light: 0x805808, dark: 0xD9B45A)
+    static let warningFill = adaptive(light: 0x805808, dark: 0x896122)
     static let danger = adaptive(light: 0xB8352A, dark: 0xE58474)
     static let info = adaptive(light: 0x2B4E9B, dark: 0x7C9BE0)
 
@@ -384,7 +386,6 @@ struct TesseraeDisplaySelectionRow: View {
 struct TesseraeMessageCapsule<Leading: View, Trailing: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let message: String
-    var transferPercent: Int?
     var canWrap = false
     @ViewBuilder let leading: Leading
     @ViewBuilder let trailing: Trailing
@@ -395,25 +396,7 @@ struct TesseraeMessageCapsule<Leading: View, Trailing: View>: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 20, height: 20)
 
-            if let transferPercent {
-                VStack(spacing: 4) {
-                    HStack(spacing: 8) {
-                        title
-                        Spacer(minLength: 0)
-                        Text((Double(transferPercent) / 100).formatted(.percent.precision(.fractionLength(0))))
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(TesseraeTheme.accent)
-                            .fixedSize()
-                    }
-                    ProgressView(value: Double(transferPercent), total: 100)
-                        .progressViewStyle(.linear)
-                        .tint(TesseraeTheme.accent)
-                        .accessibilityHidden(true)
-                }
-                .frame(maxWidth: 280)
-            } else {
-                title
-            }
+            title
 
             trailing
                 .fixedSize(horizontal: true, vertical: false)
@@ -432,10 +415,21 @@ struct TesseraeMessageCapsule<Leading: View, Trailing: View>: View {
     private var title: some View {
         Text(message)
             .font(.subheadline.weight(.semibold))
-            .lineLimit(canWrap && (dynamicTypeSize.isAccessibilitySize || message.contains("\n")) ? 2 : 1)
+            .lineLimit(canWrap ? 2 : 1)
             .minimumScaleFactor(canWrap && dynamicTypeSize.isAccessibilitySize ? 0.7 : 1)
             .truncationMode(.tail)
             .layoutPriority(1)
+    }
+}
+
+enum BluetoothPhotoProgress: Equatable {
+    case preparing(chroma: Bool)
+    case sending(percent: Int)
+    case waitingForReceipt
+
+    var percent: Int? {
+        if case let .sending(percent) = self { return percent }
+        return nil
     }
 }
 
@@ -443,12 +437,12 @@ enum TesseraeMessageKind: Equatable {
     case info
     case success
     case progress(fraction: Double?)
-    case photoTransfer(percent: Int)
+    case photoTransfer(BluetoothPhotoProgress)
     case warning
     case error
 
-    var transferPercent: Int? {
-        if case let .photoTransfer(percent) = self { return percent }
+    var photoProgress: BluetoothPhotoProgress? {
+        if case let .photoTransfer(progress) = self { return progress }
         return nil
     }
 }
@@ -476,7 +470,7 @@ struct TesseraeMessage: Identifiable {
     let kind: TesseraeMessageKind
     let lifetime: TesseraeMessageLifetime
     let survivesPresentationChange: Bool
-    let reservesNavigationSpace: Bool
+    let usesSendButton: Bool
     let priority: TesseraeMessagePriority
     let systemImage: String?
     let accessibilityIdentifier: String?
@@ -492,7 +486,7 @@ struct TesseraeMessage: Identifiable {
         kind: TesseraeMessageKind = .info,
         lifetime: TesseraeMessageLifetime = .automatic(seconds: 3),
         survivesPresentationChange: Bool = false,
-        reservesNavigationSpace: Bool = false,
+        usesSendButton: Bool = false,
         priority: TesseraeMessagePriority = .normal,
         systemImage: String? = nil,
         accessibilityIdentifier: String? = nil,
@@ -507,7 +501,7 @@ struct TesseraeMessage: Identifiable {
         self.kind = kind
         self.lifetime = lifetime
         self.survivesPresentationChange = survivesPresentationChange
-        self.reservesNavigationSpace = reservesNavigationSpace
+        self.usesSendButton = usesSendButton || kind.photoProgress != nil
         self.priority = priority
         self.systemImage = systemImage
         self.accessibilityIdentifier = accessibilityIdentifier
@@ -540,6 +534,17 @@ final class TesseraeMessageCenter {
 
     var currentMessage: TesseraeMessage? {
         currentEntry?.message
+    }
+
+    // Share the normal message lifetime and haptics, but only one surface draws each message.
+    var pageMessage: TesseraeMessage? {
+        guard let message = currentMessage, !message.usesSendButton else { return nil }
+        return message
+    }
+
+    var sendButtonMessage: TesseraeMessage? {
+        guard let message = currentMessage, message.usesSendButton else { return nil }
+        return message
     }
 
     var queuedCount: Int {
@@ -678,7 +683,7 @@ private struct TesseraeMessageCenterHost: View {
     var body: some View {
         ZStack {
             if !windowMessagesEnabled, center.isActiveHost(id: hostID),
-               let message = center.currentMessage
+               let message = center.pageMessage
             {
                 TesseraePresentedMessage(message: message)
                     .padding(.vertical, verticalPadding)
@@ -687,7 +692,7 @@ private struct TesseraeMessageCenterHost: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: !windowMessagesEnabled && center.isActiveHost(id: hostID) && center.currentMessage != nil ? nil : 0)
+        .frame(height: !windowMessagesEnabled && center.isActiveHost(id: hostID) && center.pageMessage != nil ? nil : 0)
         .animation(.easeOut(duration: 0.18), value: center.currentMessage?.id)
         .tesseraeHapticFeedback(trigger: hapticEvent)
         .onAppear {
@@ -751,8 +756,7 @@ struct TesseraePresentedMessage: View {
         showsDisclosure: Bool
     ) -> some View {
         TesseraeMessageCapsule(
-            message: message.text, transferPercent: message.kind.transferPercent,
-            canWrap: message.reservesNavigationSpace || message.text.contains("\n")
+            message: message.text, canWrap: message.text.contains("\n")
         ) {
             statusGlyph(for: message)
         } trailing: {
@@ -835,7 +839,7 @@ private struct TesseraeMessageCenterModifier: ViewModifier {
     @State private var contentTop: CGFloat = 0
 
     private var reservesContentSpace: Bool {
-        guard let message = center.currentMessage else { return false }
+        guard let message = center.pageMessage else { return false }
         if case .persistent = message.lifetime { return true }
         return message.tapAction != nil || message.action != nil
     }

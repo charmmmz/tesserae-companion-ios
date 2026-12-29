@@ -159,7 +159,8 @@ final class SendSubmissionSession {
                 let text = warning.map { "\(receipt)\n\($0)" } ?? receipt
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: text, kind: warning == nil ? .success : .warning,
-                    lifetime: .automatic(seconds: warning == nil ? 3 : 8), survivesPresentationChange: true, priority: .high,
+                    lifetime: .automatic(seconds: warning == nil ? 3 : 8), survivesPresentationChange: true,
+                    usesSendButton: true, priority: .high,
                     accessibilityIdentifier: nearby.photoSharingOnly ? "send-success-banner" : "ble-photo-sent",
                     haptic: .success
                 ))
@@ -179,7 +180,7 @@ final class SendSubmissionSession {
                     ? String(localized: "Receipt not confirmed") : String(localized: "Bluetooth send failed")
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: summary, kind: .error, lifetime: .persistent,
-                    survivesPresentationChange: true, reservesNavigationSpace: true, priority: .high,
+                    survivesPresentationChange: true, usesSendButton: true, priority: .high,
                     accessibilityIdentifier: "send-error-capsule", accessibilityText: failed.failure, haptic: .error,
                     action: TesseraeMessageAction(title: String(localized: "Edit Photo")) {
                         [weak self, weak messageCenter, failed] in
@@ -204,35 +205,27 @@ final class SendSubmissionSession {
     }
 }
 
-enum BluetoothPhotoProgress: Equatable {
-    case preparing(chroma: Bool)
-    case sending(percent: Int)
-    case waitingForReceipt
-
+extension BluetoothPhotoProgress {
     init(acknowledged fraction: Double) {
         self = fraction >= 1 ? .waitingForReceipt : .sending(percent: Int(fraction * 100))
     }
 
     func message(for name: String) -> TesseraeMessage {
         let text: String
-        let kind: TesseraeMessageKind
         var accessibilityText: String?
         switch self {
         case let .preparing(chroma):
             text = chroma ? String(localized: "Preparing Chroma 16…") : String(localized: "Preparing photo…")
-            kind = .progress(fraction: nil)
         case let .sending(percent):
             text = String(localized: "Sending to \(name)")
-            kind = .photoTransfer(percent: percent)
             accessibilityText = "\(text), \(percent)%"
         case .waitingForReceipt:
             text = String(localized: "Waiting for \(name) to confirm…")
-            kind = .progress(fraction: nil)
         }
         return TesseraeMessage(
-            id: "send.submission", text: text, kind: kind, lifetime: .persistent,
-            survivesPresentationChange: true, reservesNavigationSpace: true, priority: .high,
-            accessibilityIdentifier: "send-progress-capsule",
+            id: "send.submission", text: text, kind: .photoTransfer(self), lifetime: .persistent,
+            survivesPresentationChange: true, priority: .high,
+            accessibilityIdentifier: "send-progress-button",
             accessibilityText: accessibilityText
         )
     }

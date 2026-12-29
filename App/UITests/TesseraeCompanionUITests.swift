@@ -1102,22 +1102,29 @@ final class TesseraeCompanionUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "PicPak Bluetooth Photo Sheet"; shot.lifetime = .keepAlways; add(shot)
         app.buttons["ble-send-photo"].tap()
-        let progress = app.descendants(matching: .any)["send-progress-capsule"].firstMatch
+        let progress = app.buttons["send-progress-button"]
         XCTAssertTrue(progress.waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["ble-send-photo"].exists)
         XCTAssertTrue(progress.label.contains("%"))
         XCTAssertTrue(progress.label.contains("Tesserae-A1B2C3"))
         let progressShot = XCTAttachment(screenshot: app.screenshot())
         progressShot.name = "Nearby transfer progress"; progressShot.lifetime = .keepAlways; add(progressShot)
-        XCTAssertLessThanOrEqual(progress.frame.maxY, app.navigationBars["Nearby Devices"].frame.minY)
+        let nearbyNavigation = app.navigationBars["Nearby Devices"]
+        XCTAssertEqual(nearbyNavigation.frame.minY, originalNearbyTitleFrame.minY, accuracy: 1)
+        XCTAssertEqual(nearbyNavigation.frame.height, originalNearbyTitleFrame.height, accuracy: 1)
+        XCTAssertFalse(progress.frame.intersects(nearbyNavigation.buttons["Back"].frame))
+        XCTAssertTrue(progress.isHittable)
+        let progressFrame = progress.frame
+        XCTAssertGreaterThan(progressFrame.midY, app.frame.midY)
+        XCTAssertGreaterThan(progressFrame.midX, app.frame.midX)
         let confirmation = app.descendants(matching: .any)["ble-photo-sent"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 12))
         let confirmationFrame = confirmation.frame
         let navigationFrame = app.navigationBars["Nearby Devices"].frame
         XCTAssertEqual(navigationFrame.minY, originalNearbyTitleFrame.minY, accuracy: 1)
         XCTAssertEqual(navigationFrame.height, originalNearbyTitleFrame.height, accuracy: 1)
-        XCTAssertEqual(confirmationFrame.minY, navigationFrame.minY + 8, accuracy: 2)
-        XCTAssertLessThan(confirmationFrame.midY, app.frame.midY)
+        XCTAssertEqual(confirmationFrame.midY, progressFrame.midY, accuracy: 1)
+        XCTAssertEqual(confirmationFrame.midX, progressFrame.midX, accuracy: 1)
         let geometry = XCTAttachment(string: "capsule=\(confirmationFrame)\nnavigationBefore=\(originalNearbyTitleFrame)\nnavigationDuring=\(navigationFrame)")
         geometry.name = "Bluetooth Receipt Capsule Geometry"; geometry.lifetime = .keepAlways; add(geometry)
         XCTAssertFalse(app.buttons["ble-send-photo"].exists)
@@ -1239,6 +1246,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(send.waitForNonExistence(timeout: 2))
         let edit = app.buttons["Edit Photo"]
         XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(edit.frame.midY, app.frame.midY)
+        let failure = XCTAttachment(screenshot: app.screenshot())
+        failure.name = "Bluetooth transfer recovery"; failure.lifetime = .keepAlways; add(failure)
         XCTAssertFalse(app.descendants(matching: .any)["ble-photo-sent"].firstMatch.exists)
         edit.tap()
         let reconnect = app.buttons["ble-photo-reconnect"]
@@ -1249,7 +1259,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         reconnect.tap()
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertTrue(send.isEnabled)
-        XCTAssertFalse(app.descendants(matching: .any)["send-progress-capsule"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["send-progress-button"].exists)
     }
 
     func testPicPakFastPhotoResynchronizesAfterAMissingPacket() {

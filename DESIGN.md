@@ -246,9 +246,11 @@ so the last row can scroll clear of the button. Dashboard editing
 and Cloud Dashboard details with Push hide the global Send button until
 returning to the list or switching tabs. Transient confirmations do not move
 content. Persistent/actionable messages reserve only their measured overlap with
-page content. Keep navigation titles and toolbars fixed except during Bluetooth
-photo transfers, which reserve a row above navigation for the progress bar or
-recovery action. Gallery density follows the available width without
+page content. Keep navigation titles and toolbars fixed. Bluetooth photo
+feedback uses the floating Send button position and never reserves a top
+inset. Outside the tabs, Nearby Devices and Settings show the same control
+above the bottom safe area only while there is transfer feedback.
+Gallery density follows the available width without
 overwriting the saved preference. Resizing cancels an unfinished display
 reorder without committing it. BLE connection ownership remains in NearbyDeviceManager;
 window changes do not initiate a new connection. No server API changes are required.
@@ -269,9 +271,11 @@ Select All and destructive confirmations retain descriptive text.
 Changing a label does not change permissions, disabled states or draft protection.
 
 Both in-app Bluetooth photo editors close on submission. The shared foreground
-session owns the authenticated connection until receipt or failure. A single
-message capsule shows preparation, a linear bar and percentage for acknowledged
-bytes, then the wait for receipt. Only a confirmed receipt reports success.
+session owns the authenticated connection until receipt or failure. Replace
+the paper plane with a preparation spinner, then a ring and percentage for
+acknowledged bytes. Tap the ring to expand the display name and progress bar
+to the left without moving the button or page. Tap either to collapse.
+Show a clock while awaiting receipt. Only a confirmed receipt reports success.
 Screen refresh remains unconfirmed. Keep local storage warnings visible and
 let users reopen a failed still with its crop before explicitly reconnecting.
 The Share extension stays open until receipt.
@@ -668,8 +672,8 @@ omit the battery indicator. Report the RGB bit depth in Device Details.
   horizontal position. Start preparing the selected image before opening
   Send. Allow a brief wait for automatic framing, then reuse any pending
   analysis without overriding a manual crop.
-- Show Bluetooth transfer progress in the persistent window message capsule,
-  keeping the Send button in place and disabled until the transfer ends.
+- Keep transfer feedback in place across tab changes and navigation.
+  Tapping the ring during a transfer never starts another send.
 - In display details, show Next in Line when there is an upcoming event
   or an error to retry. Keep an existing schedule visible during refresh
   and omit the card while checking an empty schedule.

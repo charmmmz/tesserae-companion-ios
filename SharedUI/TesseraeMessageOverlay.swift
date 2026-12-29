@@ -99,7 +99,7 @@ private final class MessageWindow: UIWindow {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard messageFrame.contains(point), let center = messageCenter, center.hasActiveHost,
-              let message = center.currentMessage,
+              let message = center.pageMessage,
               message.tapAction != nil || message.action != nil else { return nil }
         return super.hitTest(point, with: event)
     }
@@ -111,7 +111,7 @@ private struct MessageWindowContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var visibleMessage: TesseraeMessage? {
-        center.hasActiveHost ? center.currentMessage : nil
+        center.hasActiveHost ? center.pageMessage : nil
     }
 
     var body: some View {

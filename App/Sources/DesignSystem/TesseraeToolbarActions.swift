@@ -85,19 +85,173 @@ private struct TesseraeFloatingSendClearance: ViewModifier {
     }
 }
 
-private struct TesseraeFloatingSendAction: View {
+struct TesseraeFloatingSendAction: View {
+    @Environment(TesseraeMessageCenter.self) private var messages
+    var showsComposerButton = true
+
     var body: some View {
-        HStack {
+        HStack(spacing: 0) {
             Spacer(minLength: 0)
-            TesseraeSendButton()
-                .buttonStyle(TesseraeFloatingSendButtonStyle())
+            if let message = messages.sendButtonMessage {
+                BluetoothTransferButton(message: message)
+            } else if showsComposerButton {
+                TesseraeSendButton()
+                    .buttonStyle(TesseraeFloatingSendButtonStyle())
+            }
         }
         .padding(.horizontal, TesseraeFloatingSendMetrics.horizontalPadding)
         .padding(.bottom, TesseraeFloatingSendMetrics.bottomPadding)
     }
 }
 
+private struct BluetoothTransferButton: View {
+    let message: TesseraeMessage
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var isExpanded = false
+
+    private var size: CGFloat { TesseraeFloatingSendMetrics.size }
+    private var percent: Int? { message.kind.photoProgress?.percent }
+    private var label: String { message.accessibilityText ?? message.text }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if isExpanded {
+                details
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 440 : 232, minHeight: size)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
+            }
+
+            Button {
+                isExpanded.toggle()
+            } label: {
+                indicator
+            }
+            .buttonStyle(TesseraeFloatingSendButtonStyle(fill: fill))
+            .accessibilityLabel(Text(label))
+            .accessibilityHint(isExpanded ? "Hide transfer details" : "Show transfer details")
+            .accessibilityIdentifier(message.accessibilityIdentifier ?? message.id)
+            .layoutPriority(1)
+        }
+        .background {
+            if isExpanded {
+                RoundedRectangle(cornerRadius: size / 2, style: .continuous)
+                    .fill(.regularMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: size / 2, style: .continuous)
+                            .strokeBorder(.primary.opacity(0.1))
+                    }
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+            }
+        }
+        .animation(.easeOut(duration: reduceMotion ? 0.12 : 0.22), value: isExpanded)
+        .onChange(of: message.kind, initial: true) { _, kind in
+            // Acknowledgements change the percentage, never the user's disclosure choice.
+            switch kind {
+            case .photoTransfer(.preparing), .photoTransfer(.sending): break
+            default: isExpanded = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        if let action = message.action {
+            Button(action: action.perform) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(message.text).font(.caption)
+                    Text(action.title).font(.subheadline.bold()).foregroundStyle(TesseraeTheme.accent)
+                }
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: size, alignment: .leading)
+                .padding(.leading, 20)
+                .padding(.trailing, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(action.title))
+            .accessibilityHint(Text(label))
+        } else {
+            Button {
+                isExpanded = false
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(message.text)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(message.kind == .warning ? nil : 3)
+                        .minimumScaleFactor(0.7)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let percent {
+                        ProgressView(value: Double(percent), total: 100)
+                            .progressViewStyle(.linear)
+                            .tint(TesseraeTheme.accent)
+                    }
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: size, alignment: .leading)
+                .padding(.leading, 20)
+                .padding(.trailing, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(label))
+            .accessibilityHint("Hide transfer details")
+            .accessibilityIdentifier("send-progress-details")
+        }
+    }
+
+    private var fill: Color {
+        switch message.kind {
+        case .success: TesseraeTheme.successFill
+        case .warning: TesseraeTheme.warningFill
+        default: TesseraeTheme.accentFill
+        }
+    }
+
+    @ViewBuilder
+    private var indicator: some View {
+        switch message.kind {
+        case let .photoTransfer(.sending(percent)):
+            ZStack {
+                Circle().stroke(.white.opacity(0.25), lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: CGFloat(percent) / 100)
+                    .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .linear(duration: 0.1), value: percent)
+                Text((Double(percent) / 100).formatted(.percent.precision(.fractionLength(0))))
+                    .font(.subheadline.bold().monospacedDigit())
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 3)
+            }
+            .frame(width: size - 11, height: size - 11)
+        case .photoTransfer(.waitingForReceipt):
+            ZStack {
+                Circle().stroke(.white.opacity(0.25), lineWidth: 3)
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+                    let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.5) / 1.5
+                    Circle()
+                        .trim(from: 0, to: 0.27)
+                        .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(reduceMotion ? -90 : 360 * turn))
+                }
+                Image(systemName: "clock")
+            }
+            .frame(width: size - 11, height: size - 11)
+        case .success:
+            Image(systemName: "checkmark")
+        case .warning, .error:
+            Image(systemName: "exclamationmark")
+        default:
+            ProgressView().tint(.white)
+        }
+    }
+}
+
 private struct TesseraeFloatingSendButtonStyle: ButtonStyle {
+    var fill = TesseraeTheme.accentFill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -108,7 +262,7 @@ private struct TesseraeFloatingSendButtonStyle: ButtonStyle {
             .frame(width: TesseraeFloatingSendMetrics.size, height: TesseraeFloatingSendMetrics.size)
             .background {
                 Circle()
-                    .fill(TesseraeTheme.accentFill)
+                    .fill(fill)
                     .overlay {
                         Circle().fill(.black.opacity(configuration.isPressed ? 0.14 : 0))
                     }

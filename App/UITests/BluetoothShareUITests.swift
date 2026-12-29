@@ -308,18 +308,27 @@ final class BluetoothShareUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
         send.tap()
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 3))
-        let progress = app.descendants(matching: .any)["send-progress-capsule"].firstMatch
+        let progress = app.buttons["send-progress-button"]
         XCTAssertTrue(progress.waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["root-send-action"].isEnabled)
+        XCTAssertFalse(app.buttons["root-send-action"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["send-success-banner"].exists)
         app.buttons["Activity"].firstMatch.tap()
         XCTAssertTrue(progress.exists)
         let waiting = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'to confirm'"), object: progress)
         XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 8), .completed)
         XCTAssertFalse(app.descendants(matching: .any)["send-success-banner"].exists)
-        XCTAssertFalse(app.buttons["root-send-action"].isEnabled)
+        XCTAssertFalse(app.buttons["root-send-action"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Bluetooth send continues after composer closes"; shot.lifetime = .keepAlways; add(shot)
+        let details = app.buttons["send-progress-details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 2))
+        XCTAssertTrue(details.label.contains("to confirm"))
+        XCTAssertFalse(details.label.contains("100%"))
+        XCTAssertLessThan(details.frame.height, app.frame.height / 4)
+        XCTAssertEqual(details.frame.maxY, progress.frame.maxY, accuracy: 1)
+        details.tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 2))
+        XCTAssertTrue(progress.exists)
     }
 
     func testInAppBluetoothDiscoveryAndExclusiveSelectionSend() {
@@ -329,9 +338,17 @@ final class BluetoothShareUITests: XCTestCase {
         app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_PHOTO"] = "1"
         app.launchEnvironment["TESSERAE_UI_TEST_SEND_BLUETOOTH"] = "1"
         app.launchEnvironment["TESSERAE_UI_TEST_BLUETOOTH_DISCOVERY_DELAY_MS"] = "6000"
+        app.launchEnvironment["TESSERAE_UI_TEST_PHOTO_PACKET_DELAY_MS"] = "65"
+        app.launchEnvironment["TESSERAE_UI_TEST_COLOR_SCHEME"] = "dark"
         app.launchEnvironment["TESSERAE_UI_TEST_MEDIA"] = "video"
         app.launch()
         app.onboardingShortcut("onboarding-demo").tap()
+        let navigation = app.navigationBars["Displays"]
+        let card = app.buttons["display-card-e1004-desk"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let originalNavigation = navigation.frame
+        let originalCard = card.frame
+        let originalSend = app.buttons["root-send-action"].frame
         app.buttons["root-send-action"].tap()
         let target = app.buttons["send-display-picpak-kitchen"]
         XCTAssertTrue(target.waitForExistence(timeout: 6))
@@ -360,17 +377,60 @@ final class BluetoothShareUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
         button.tap()
-        let progress = app.descendants(matching: .any)["send-progress-capsule"].firstMatch
+        let progress = app.buttons["send-progress-button"]
         XCTAssertTrue(progress.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["root-send-close"].exists)
         XCTAssertTrue(progress.label.contains("%"))
         let transferShot = XCTAttachment(screenshot: app.screenshot())
         transferShot.name = "In-app Bluetooth transfer progress"; transferShot.lifetime = .keepAlways; add(transferShot)
-        XCTAssertLessThanOrEqual(progress.frame.maxY, app.navigationBars["Displays"].frame.minY)
-        XCTAssertTrue(app.descendants(matching: .any)["send-success-banner"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(navigation.frame.minY, originalNavigation.minY, accuracy: 1)
+        XCTAssertEqual(navigation.frame.height, originalNavigation.height, accuracy: 1)
+        XCTAssertEqual(card.frame.minY, originalCard.minY, accuracy: 1)
+        XCTAssertFalse(app.buttons["root-send-action"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["send-progress-capsule"].firstMatch.exists)
+        XCTAssertEqual(progress.frame.height, 56, accuracy: 1)
+        XCTAssertEqual(progress.frame.width, 56, accuracy: 1)
+        XCTAssertEqual(progress.frame.midX, originalSend.midX, accuracy: 1)
+        XCTAssertEqual(progress.frame.midY, originalSend.midY, accuracy: 1)
+        let details = app.buttons["send-progress-details"]
+        XCTAssertFalse(details.exists)
+        progress.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 2))
+        XCTAssertTrue(details.label.contains("Kitchen"))
+        XCTAssertTrue(details.label.contains("%"))
+        XCTAssertLessThanOrEqual(details.frame.maxX, progress.frame.minX + 1)
+        XCTAssertEqual(details.frame.midY, progress.frame.midY, accuracy: 1)
+        XCTAssertEqual(progress.frame.midX, originalSend.midX, accuracy: 1)
+        XCTAssertEqual(progress.frame.midY, originalSend.midY, accuracy: 1)
+        XCTAssertEqual(card.frame.minY, originalCard.minY, accuracy: 1)
+        let expanded = XCTAttachment(screenshot: app.screenshot())
+        expanded.name = "Expanded Bluetooth transfer details"; expanded.lifetime = .keepAlways; add(expanded)
+        progress.tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 2))
+        XCTAssertTrue(progress.isHittable)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            card.tap()
+            let display = app.navigationBars["Desk"]
+            XCTAssertTrue(display.waitForExistence(timeout: 3))
+            let back = display.buttons.element(boundBy: 0)
+            XCTAssertTrue(back.isHittable)
+            XCTAssertFalse(back.frame.intersects(progress.frame))
+            XCTAssertEqual(progress.frame.midY, originalSend.midY, accuracy: 1)
+            let compact = XCTAttachment(screenshot: app.screenshot())
+            compact.name = "Bluetooth progress on a display detail"; compact.lifetime = .keepAlways; add(compact)
+            back.tap()
+            XCTAssertTrue(navigation.waitForExistence(timeout: 3))
+        }
+        let receipt = app.buttons["send-success-banner"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 20))
+        XCTAssertEqual(receipt.frame.midY, originalSend.midY, accuracy: 1)
+        XCTAssertEqual(receipt.frame.midX, originalSend.midX, accuracy: 1)
+        XCTAssertFalse(progress.exists)
         XCTAssertFalse(app.buttons["send-submit"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "In App Bluetooth Exclusive Send Confirmation"; shot.lifetime = .keepAlways; add(shot)
+        XCTAssertTrue(app.buttons["root-send-action"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["root-send-action"].frame.midY, originalSend.midY, accuracy: 1)
     }
 
 }

@@ -16,26 +16,20 @@ struct BluetoothPhotoDraft: Identifiable {
     var failure: String?
 }
 
-/// Keep the toolbar clear of the persistent transfer capsule, even over a presented workspace.
+/// Workspaces without the tab bar have their own bottom safe area for transfer feedback.
 struct BluetoothPhotoPresentation: ViewModifier {
     @Environment(CompanionPresentation.self) private var presentation
     @Environment(NearbyDeviceManager.self) private var nearby
-    @Environment(TesseraeMessageCenter.self) private var messages
     var isActive = true
-
-    private var messageClearance: CGFloat {
-        guard messages.currentMessage?.reservesNavigationSpace == true else { return 0 }
-        // NavigationStack can draw its toolbar into a safe-area inset. Leave
-        // room outside the stack, with the same 8 pt on either side of the capsule.
-        return max(44, messages.windowMessageFrame.height) + 16
-    }
+    var hasTabSendButton = false
 
     func body(content: Content) -> some View {
         let submission = presentation.sendSubmission
         content
-            .padding(.top, messageClearance)
-            .background {
-                if messageClearance > 0 { TesseraeTheme.background.ignoresSafeArea() }
+            .overlay(alignment: .bottomTrailing) {
+                if isActive && !hasTabSendButton {
+                    TesseraeFloatingSendAction(showsComposerButton: false)
+                }
             }
             .sheet(item: Binding(
                 get: { isActive && !presentation.isSendComposerPresented ? submission.editingBluetoothPhoto : nil },
