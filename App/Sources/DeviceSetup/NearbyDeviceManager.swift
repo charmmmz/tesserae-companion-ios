@@ -319,9 +319,10 @@ final class NearbyDeviceManager: NSObject {
     ] == "1"
     private let hasSavedPhotoUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_SAVED_BLUETOOTH_PHOTO"] == "1"
     private let isE1003UIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_E1003_BLE"] == "1"
+    private let isStickyUIFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_STICKY_BLE"] == "1"
     private let supportsLocalPairingInFixture = ProcessInfo.processInfo.environment["TESSERAE_UI_TEST_PICPAK_LOCAL_PAIRING"] == "1"
     private var isSetupUIFixture: Bool {
-        isPicPakUIFixture || isE1003UIFixture || isUnifiedUIFixture
+        isPicPakUIFixture || isE1003UIFixture || isUnifiedUIFixture || isStickyUIFixture
     }
 #endif
 
@@ -342,6 +343,18 @@ final class NearbyDeviceManager: NSObject {
         self.photoSharingOnly = photoSharingOnly
         super.init()
 #if DEBUG
+        if isStickyUIFixture {
+            // Exercise the same pre-connection path as a real Maintenance advertisement.
+            let device = Self.decodeAdvertisement(
+                id: UUID(),
+                advertisementData: [CBAdvertisementDataServiceDataKey: [
+                    CBUUID(string: BLESetupProtocol.serviceUUID): Data([2, 2, 8, 0xA1, 0xB2, 0xC3, 1, 2, 3, 4])
+                ]],
+                rssi: -45
+            )
+            nearbyDevices = [device].compactMap { $0 }
+            return
+        }
         if isSetupUIFixture {
             nearbyDevices = [NearbyTesseraeDevice(
                 id: UUID(uuidString: "00000000-0000-0000-0000-000000000011")!,
@@ -496,12 +509,14 @@ final class NearbyDeviceManager: NSObject {
             resetConnectionState()
             activeDevice = device
             deviceInfo = BLESetupDeviceInfo(
-                protocol: 2, id: "picpak-f85b1ba1b2c3", sid: "01020304",
+                protocol: 2, id: isStickyUIFixture ? "sticky-f85b1ba1b2c3" : "picpak-f85b1ba1b2c3", sid: "01020304",
                 connectionNonce: "000102030405060708090a0b0c0d0e0f",
                 hardware: device.hardware.rawValue,
-                model: isE1003UIFixture ? "seeed_reterminal_e1003"
+                model: isStickyUIFixture ? "reTerminal_Sticky"
+                    : isE1003UIFixture ? "seeed_reterminal_e1003"
                     : isUnifiedUIFixture ? "seeed_reterminal_e1004" : "picpak_4_2",
-                firmware: isE1003UIFixture ? (isUnifiedUIFixture ? "1.74.0-blefix" : "1.68.0")
+                firmware: isStickyUIFixture ? "1.77.0"
+                    : isE1003UIFixture ? (isUnifiedUIFixture ? "1.74.0-blefix" : "1.68.0")
                     : isUnifiedUIFixture ? "1.52.0" : fixtureChromaProfile != nil ? "0.9.22-ble16.1" : "0.9.3",
                 mode: device.mode.rawValue, photo: isUnifiedUIFixture ? 2 : nil,
                 family: isUnifiedUIFixture ? "tesserae" : nil,

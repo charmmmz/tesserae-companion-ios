@@ -26,7 +26,10 @@ struct BluetoothPhotoV2Tests {
         (UInt8(11), "Seeed_EE03", .seeedEE03),
         (UInt8(20), "picpak_4_2", .picPak42),
         (UInt8(12), "PaperMono", .paperMono),
+        (UInt8(13), "M5PaperDIY", .paperDIY),
+        (UInt8(13), "m5stack_paperdiy", .paperDIY),
         (UInt8(18), "GoodDisplay_ESP32_133C02", .goodDisplay133),
+        (UInt8(19), "Soldered_Inkplate_13SPECTRA", .inkplate13),
         (UInt8(19), "Inkplate_13SPECTRA", .inkplate13)
     ])
     func resolvesConflictingNumbersOnlyWithModel(code: UInt8, model: String, hardware: BLESetupHardware) {
@@ -68,7 +71,7 @@ struct BluetoothPhotoV2Tests {
     }
 
     @MainActor
-    @Test(arguments: [UInt8(4), 11, 12, 19, 21])
+    @Test(arguments: [UInt8(4), 8, 9, 11, 12, 13, 18, 19, 21])
     func picPakPhotoServiceRejectsOtherAndLegacyHardwareCodes(code: UInt8) {
         #expect(NearbyDeviceManager.decodeAdvertisement(
             id: UUID(),

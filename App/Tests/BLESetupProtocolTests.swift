@@ -81,7 +81,7 @@ final class BLESetupProtocolTests: XCTestCase {
             ),
             BLESetupAdvertisement(
                 mode: .maintenance,
-                hardware: .unknown(9),
+                hardware: .seeedEE05,
                 hardwareSuffix: "112233",
                 sessionID: Data([0x12, 0x34, 0x56, 0x78])
             )
@@ -92,6 +92,29 @@ final class BLESetupProtocolTests: XCTestCase {
         XCTAssertEqual(BLESetupAdvertisement(
             serviceData: Data([2, 0x01, 99, 0, 0, 1, 0, 0, 0, 1])
         )?.hardware, .unknown(99))
+    }
+
+    func testDiscoveryHintsPreserveTheCodeForConnectedModelChecks() throws {
+        let hints: [(UInt8, BLESetupHardware)] = [
+            (8, .seeedSticky), (9, .seeedEE05), (11, .unknown(11)),
+            (12, .paperMono), (13, .paperDIY), (18, .goodDisplay133), (19, .inkplate13)
+        ]
+        for (code, hint) in hints {
+            for flag: UInt8 in [1, 2] {
+                let advertisement = try XCTUnwrap(BLESetupAdvertisement(
+                    serviceData: Data([2, flag, code, 0xA1, 0xB2, 0xC3, 1, 2, 3, 4])
+                ))
+                XCTAssertEqual(advertisement.hardware, hint)
+                XCTAssertEqual(advertisement.hardware.rawValue, code)
+            }
+            XCTAssertEqual(BLESetupHardware.resolve(code: code, model: "other"), .unknown(code))
+        }
+        XCTAssertEqual(BLESetupAdvertisement(
+            serviceData: Data([2, 4, 8, 0xA1, 0xB2, 0xC3, 1, 2, 3, 4])
+        )?.hardware, .seeedSticky)
+        XCTAssertEqual(BLESetupHardware.resolve(code: 8, model: "seeed_xiao_75"), .seeedXIAO75)
+        XCTAssertEqual(BLESetupHardware.resolve(code: 9, model: "waveshare_133e6"), .waveshare133E6)
+        XCTAssertEqual(BLESetupHardware.resolve(code: 13, model: "PaperMono"), .unknown(13))
     }
 
     func testDeviceInfoValidatesConnectionNonceForScannedCode() throws {

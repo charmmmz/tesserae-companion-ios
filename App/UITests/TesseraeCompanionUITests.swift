@@ -922,6 +922,26 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertEqual(mode.value as? String, "Automatic (Wi-Fi)")
     }
 
+    func testStickyMaintenanceIdentifiesBeforeConnection() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_STICKY_BLE"] = "1"
+        app.launch()
+        app.onboardingShortcut("onboarding-nearby-devices").tap()
+        let row = app.buttons.containing(.staticText, identifier: "Tesserae-A1B2C3").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.staticTexts["Seeed Studio · reTerminal Sticky"].exists)
+        row.tap()
+        let badge = app.descendants(matching: .any)["display-hardware-seeedStudio"].firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
+        XCTAssertEqual(badge.label, "Seeed Studio, reTerminal Sticky")
+        XCTAssertTrue(app.staticTexts["Maintenance Mode"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Sticky Maintenance Before Connection"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testNewPicPakHardwareCodeIdentifiesBeforeConnection() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"

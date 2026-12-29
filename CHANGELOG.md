@@ -41,6 +41,10 @@ capabilities.
 
 ### Fixed
 
+- Nearby Displays now identifies reTerminal Sticky, EE05 2.13″, PaperMono,
+  PaperDIY, Good Display ESP32-133C02 and Inkplate 13SPECTRA during discovery.
+  Setup and Maintenance also recognize the model names reported by the
+  displays after connection.
 - Avoid a Swift 6.1.2 compiler crash in Xcode 16.4 when building the display
   picker for Cloud Dashboard pushes.
 - Fix an Xcode 16.4 build error in the background fade when dismissing a

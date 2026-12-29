@@ -160,13 +160,13 @@ struct BLESetupAdvertisement: Equatable, Sendable {
     }
 }
 
-/// Broadcast codes are hints. Codes 8 and 9 have conflicting legacy reservations;
-/// connected device info confirms identity. PicPak requires its assigned code 20.
+/// Broadcast codes are display hints. Sticky and EE05 supersede the unused
+/// reservations for 8 and 9. Connected device info still confirms the model.
 enum BLESetupHardware: Equatable, Sendable {
     case seeedReTerminalE1001, seeedReTerminalE1002, seeedReTerminalE1003, seeedReTerminalE1004
     case seeedEE02, seeedEE03, seeedEE0475, seeedEE0473E6, seeedEE05, seeedSticky
     case seeedXIAO75, waveshare133E6, wavesharePhotoPainter73, picPak42
-    case paperMono, goodDisplay133, inkplate13
+    case paperMono, paperDIY, goodDisplay133, inkplate13
     case unknown(UInt8)
 
     init(rawValue: UInt8) {
@@ -178,6 +178,14 @@ enum BLESetupHardware: Equatable, Sendable {
         case 5: self = .seeedEE02
         case 6: self = .seeedEE0475
         case 7: self = .seeedEE0473E6
+        case 8: self = .seeedSticky
+        case 9: self = .seeedEE05
+        // EE03 and older PicPak firmware both broadcast 11. Wait for the model.
+        case 11: self = .unknown(rawValue)
+        case 12: self = .paperMono
+        case 13: self = .paperDIY
+        case 18: self = .goodDisplay133
+        case 19: self = .inkplate13
         case 20: self = .picPak42
         default: self = .unknown(rawValue)
         }
@@ -197,6 +205,7 @@ enum BLESetupHardware: Equatable, Sendable {
         case .wavesharePhotoPainter73: 10
         case .seeedEE03: 11
         case .paperMono: 12
+        case .paperDIY: 13
         case .goodDisplay133: 18
         case .inkplate13: 19
         case .picPak42: 20
@@ -221,6 +230,7 @@ enum BLESetupHardware: Equatable, Sendable {
         case .wavesharePhotoPainter73: "waveshare_photopainter_73"
         case .picPak42: "picpak_4_2"
         case .paperMono: "m5stack_papermono"
+        case .paperDIY: "m5stack_paperdiy"
         case .goodDisplay133: "gooddisplay_esp32_133c02"
         case .inkplate13: "soldered_inkplate_13spectra"
         case .unknown: "unknown"
@@ -232,7 +242,7 @@ enum BLESetupHardware: Equatable, Sendable {
         let candidates: [Self] = [.seeedReTerminalE1001, .seeedReTerminalE1002,
             .seeedReTerminalE1003, .seeedReTerminalE1004, .seeedEE02, .seeedEE03,
             .seeedEE0475, .seeedEE0473E6, .seeedEE05, .seeedSticky, .seeedXIAO75,
-            .waveshare133E6, .wavesharePhotoPainter73, .picPak42, .paperMono,
+            .waveshare133E6, .wavesharePhotoPainter73, .picPak42, .paperMono, .paperDIY,
             .goodDisplay133, .inkplate13]
         return candidates.first { candidate in
             guard candidate.rawValue == code else { return false }
@@ -247,6 +257,7 @@ enum BLESetupHardware: Equatable, Sendable {
             case .seeedEE0475: aliases = ["seeedee0475"]
             case .seeedEE0473E6: aliases = ["seeedee0473e6"]
             case .paperMono: aliases = ["papermono"]
+            case .paperDIY: aliases = ["m5paperdiy"]
             case .goodDisplay133: aliases = ["gooddisplayesp32133c02"]
             case .inkplate13: aliases = ["inkplate13spectra"]
             default: aliases = []

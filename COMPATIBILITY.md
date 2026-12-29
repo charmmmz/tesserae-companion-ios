@@ -13,6 +13,21 @@ backport can be compatible when it advertises the same stable API, while a
 build carrying a newer product version is not assumed compatible if its
 feature set is incomplete.
 
+## Device names and Bluetooth discovery
+
+Companion includes labels for the 85 hardware entries and 18 device types in
+Tesserae 0.584.0. A label describes the hardware. Bluetooth setup, manual
+photo transfer and on-device rendering each depend on the firmware and the
+capabilities it reports.
+
+Nearby Displays uses the current Bluetooth assignments for reTerminal Sticky
+(8), EE05 2.13″ (9), PaperMono (12), PaperDIY (13), Good Display ESP32-133C02
+(18) and Inkplate 13SPECTRA (19). EE03 shares code 11 with legacy PicPak
+firmware. Without a saved hint the app shows a generic display until it reads
+the model. PicPak controls require code 20 and a matching model. The EE02
+7.09″ and EE05 4.26″ labels cover Wi-Fi displays without a Bluetooth setup
+code in firmware 1.77.0.
+
 ## LCD and native panel previews
 
 The hardware labels cover Guition JC8012P4A1 V1 and ESP32-S3-4848S040,
