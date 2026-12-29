@@ -27,6 +27,13 @@ struct CloudSendSheet: View {
     let mode: Mode
     @Environment(ConnectionHost.self) private var host
     @Environment(\.dismiss) private var dismiss
+    @Environment(CompanionPresentation.self) private var presentation
+    @Environment(TesseraeMessageCenter.self) private var messageCenter
+    @Environment(NearbyDeviceManager.self) private var nearby
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var bluetooth: BluetoothShareSession?
+    @State private var bluetoothTargetID: String?
+    @State private var hapticEvent = TesseraeHapticEvent()
     @State private var media = MediaFrameSession()
     @State private var previewImage: UIImage?
     @State private var framing = PhotoFramingSession()
@@ -54,11 +61,44 @@ struct CloudSendSheet: View {
     private var reviewHasExpired: Bool { recoveryExpired || recovery.map { $0.input.expiresAt <= Date() } == true }
     private var unavailableIDs: [String] { selectedIDs.subtracting(devices.map(\.id)).sorted() }
 
-    private var devices: [CloudDevice] { (recovery?.read.devices ?? model.sortedDisplays).filter { $0.panel.compositionGeometry != nil } }
+    private var devices: [CloudDevice] {
+        (recovery?.read.devices ?? model.sortedDisplays).filter { $0.panel.compositionGeometry != nil }
+    }
+    private var targets: [ShareDisplayTarget] {
+        ShareDisplayTarget.cloudCatalog(displays: devices, connectionID: context.fence.connectionID,
+            records: recovery == nil ? nearby.displayRecords : nil, nearby: bluetooth?.devices ?? [])
+            .filter { recovery != nil || $0.isBluetooth || model.canSendPhotos }
+    }
+
+    private var bluetoothTarget: ShareDisplayTarget? {
+        guard let bluetoothTargetID else { return nil }
+        return targets.first { $0.id == bluetoothTargetID && $0.isBluetooth }
+    }
+
+    private var cloudSelection: CloudShareSelection {
+        CloudShareSelection(devices: devices, preferredIDs: [], targets: targets)
+    }
+
+    private var destinationReady: Bool {
+        if bluetoothTargetID != nil {
+            guard let bluetooth, let target = bluetoothTarget, let device = target.nearby else { return false }
+            return selectedIDs.isEmpty && bluetooth.selectedDevice?.id == device.id && bluetooth.canSend
+        }
+        return cloudSelection.canSend(selectedIDs)
+    }
+
     private var selected: [CloudDevice] { devices.filter { selectedIDs.contains($0.id) } }
-    private var preview: CloudDevice? { selected.first { $0.id == previewID } ?? selected.first ?? devices.first }
+    private var preview: CloudDevice? {
+        guard bluetoothTargetID == nil, recovery != nil || model.canSendPhotos else { return nil }
+        return selected.first { $0.id == previewID } ?? selected.first ?? devices.first
+    }
+    private var previewPanel: PanelProfile? {
+        if let target = bluetoothTarget { return bluetooth?.panel(for: target) ?? target.panel }
+        return preview?.panel.displayProfile
+    }
     private var aspect: PanelAspectRatio? {
-        preview?.panel.compositionGeometry.map { .init(width: $0.width, height: $0.height) }
+        if bluetoothTargetID != nil { return previewPanel.map(PanelAspectRatio.init(panel:)) }
+        return preview?.panel.compositionGeometry.map { .init(width: $0.width, height: $0.height) }
     }
     private var image: UIImage? { media.scrubbingPreview ?? previewImage }
     private var framingBinding: Binding<ImageFraming>? {
@@ -67,11 +107,42 @@ struct CloudSendSheet: View {
     }
     private var automaticContext: PhotoFramingSession.AutomaticContext {
         .init(imageID: framing.imageID, instanceID: context.fence.connectionID.rawValue,
-            aspect: aspect, targetIDs: selectedIDs, maximumZoom: 4,
-            isReady: fit == .fill && media.output != nil && !media.isBusy && !isPreparing && !selectedIDs.isEmpty)
+            aspect: aspect, targetIDs: bluetoothTargetID.map { [$0] } ?? selectedIDs, maximumZoom: 4,
+            isReady: fit == .fill && media.output != nil && !media.isBusy && !isPreparing && destinationReady)
     }
+    private var canSubmit: Bool {
+        media.output != nil && !media.isBusy && !media.isScrubbing && !isLoadingMedia && !isPreparing
+            && !reviewHasExpired && !presentation.sendSubmission.isSubmitting && destinationReady
+    }
+
     var body: some View {
-        SendComposerPanel(title: String(localized: recovery == nil ? "Send" : "Review Photo"),
+        composer
+            .tesseraeHapticFeedback(trigger: hapticEvent)
+            .task {
+                guard recovery == nil else { return }
+                if bluetooth == nil {
+                    bluetooth = BluetoothShareSession(nearby: NearbyDeviceManager(
+                        displayRecords: nearby.displayRecords, photoSharingOnly: true))
+                }
+                bluetooth?.start()
+                reconcileTargets()
+            }
+            .onChange(of: targets) { _, _ in reconcileTargets() }
+            .onChange(of: scenePhase) { _, phase in
+                if !presentation.sendSubmission.ownsBluetoothSession(bluetooth?.nearby) {
+                    bluetooth?.nearby.updateApplicationActivity(phase == .active)
+                }
+            }
+            .onDisappear {
+                if !pickerPresented && !presentation.sendSubmission.ownsBluetoothSession(bluetooth?.nearby) {
+                    bluetooth?.stop()
+                }
+            }
+    }
+
+    private var composer: some View {
+        let enabled = canSubmit
+        return SendComposerPanel(title: String(localized: recovery == nil ? "Send" : "Review Photo"),
             isSubmitting: isPreparing, close: { dismiss() }) {
             if reviewHasExpired {
                 ContentUnavailableView("Item Expired", systemImage: "clock.badge.exclamationmark",
@@ -87,7 +158,9 @@ struct CloudSendSheet: View {
                             canvas
                         } targets: { previewPicker }
                         if isPreparing { ProgressView("Preparing Send…").accessibilityIdentifier("cloud-send-preparing") }
-                        if let error { Text(error).foregroundStyle(.red).accessibilityIdentifier("cloud-send-error") }
+                        if let error = error ?? bluetooth?.failure {
+                            Text(error).foregroundStyle(TesseraeTheme.danger).accessibilityIdentifier("cloud-send-error")
+                        }
                     }
                     .tesseraeCard()
                 } controls: {
@@ -98,21 +171,10 @@ struct CloudSendSheet: View {
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("cloud-send-saved-displays-unavailable")
                         }
-                        if !devices.isEmpty || !unavailableIDs.isEmpty {
+                        if !targets.isEmpty || !unavailableIDs.isEmpty {
                             VStack(spacing: 0) {
-                                ForEach(devices) { device in
-                                    Button {
-                                        savedDisplayWarning = nil
-                                        if selectedIDs.contains(device.id) { selectedIDs.remove(device.id) }
-                                        else { selectedIDs.insert(device.id); previewID = device.id }
-                                    } label: {
-                                        TesseraeDisplaySelectionRow(name: device.name,
-                                            resolution: "\(device.panel.width)×\(device.panel.height)",
-                                            isSelected: selectedIDs.contains(device.id), transport: nil, isAvailable: true)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(!didLoadPreferences)
-                                    .accessibilityIdentifier("send-display-\(device.id)")
+                                ForEach(targets) { target in
+                                    targetRow(target)
                                 }
                                 ForEach(unavailableIDs, id: \.self) { id in
                                     Button { selectedIDs.remove(id) } label: {
@@ -129,11 +191,13 @@ struct CloudSendSheet: View {
                                 }
                             }
                         }
-                        if devices.isEmpty {
+                        if targets.isEmpty {
                             SendNoDisplays(refresh: recovery == nil ? { Task { await model.refresh() } } : nil)
                         }
-                        Text("A generated frame appears on each display's next wake. Its dashboard binding stays unchanged.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        if bluetoothTargetID == nil && (recovery != nil || model.canSendPhotos) {
+                            Text("A generated frame appears on each display's next wake. Its dashboard binding stays unchanged.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .disabled(isPreparing)
@@ -142,7 +206,7 @@ struct CloudSendSheet: View {
                 .toolbar {
                     TesseraeToolbarActions(identifier: "send-toolbar-actions") {
                         Button("Send to Displays", systemImage: "paperplane.fill") { send() }
-                            .disabled(media.output == nil || media.isBusy || media.isScrubbing || isLoadingMedia || selectedIDs.isEmpty || !unavailableIDs.isEmpty || isPreparing || reviewHasExpired)
+                            .disabled(!enabled)
                             .accessibilityIdentifier("send-submit")
                     }
                 }
@@ -190,9 +254,8 @@ struct CloudSendSheet: View {
     }
 
     @ViewBuilder private var canvas: some View {
-        if let preview {
-            let panel = preview.panel.displayProfile
-            TesseraePanelImagePreview(image: image, panel: panel, contentInset: preview.panel.underscan ?? 0,
+        if let panel = previewPanel {
+            TesseraePanelImagePreview(image: image, panel: panel, contentInset: preview?.panel.underscan ?? 0,
                 fit: fit, maximumCanvasHeight: canvasHeight - 14, emptyTitle: String(localized: "Choose a photo or video"),
                 accessibilityIdentifier: "send-panel-preview", imageAccessibilityIdentifier: "selected-image-preview",
                 framing: framingBinding, fitSelection: $fit, availableFitModes: [.fill, .fit],
@@ -201,30 +264,35 @@ struct CloudSendSheet: View {
                 onAutoFrame: fit == .fill && media.output != nil ? { autoFrame() } : nil,
                 isAutoFraming: framing.isAnalyzing, autoFramingFeedback: framing.feedback,
                 onFramingInteraction: { if let aspect { framing.userDidInteract(with: aspect) } })
+        } else if bluetoothTargetID != nil && bluetooth?.failure == nil {
+            ProgressView("Connecting").frame(maxWidth: .infinity, minHeight: 120)
         } else {
-            ContentUnavailableView("No Cloud Displays", systemImage: "display")
+            ContentUnavailableView("No display selected", systemImage: "display")
         }
     }
     private var previewPicker: some View {
         let targets = selected.map { SendPreviewTarget(id: $0.id, name: $0.name, panel: $0.panel.displayProfile) }
-        let summary = selected.isEmpty ? String(localized: "None selected") : previewSummary
+        let hasDestination = bluetoothTargetID != nil || !selected.isEmpty
+        let summary = hasDestination ? previewSummary : String(localized: "None selected")
         return SendPreviewTargetPicker(targets: targets, selectedID: preview?.id, summary: summary,
-            hasDestination: !selected.isEmpty) { previewID = $0 }
+            hasDestination: hasDestination) { previewID = $0 }
     }
 
     private var previewSummary: String {
-        guard let preview else { return String(localized: "Preview Display") }
-        let panel = preview.panel.displayProfile
-        return "\(preview.name) · \(panel.width) × \(panel.height) · \(PanelAspectRatio(panel: panel).displayName)"
+        let name = bluetoothTarget?.name ?? preview?.name ?? String(localized: "Preview Display")
+        guard let panel = previewPanel else { return name }
+        return "\(name) · \(panel.width) × \(panel.height) · \(PanelAspectRatio(panel: panel).displayName)"
     }
 
     private func loadPreferences() async {
         guard !didLoadPreferences else { return }
+        guard model.canSendPhotos else { didLoadPreferences = true; return }
         do {
             let preferences = try await host.cloudSendPreferences(context: context)
             guard !Task.isCancelled else { return }
             // Reordering the list must not silently change the default recipient.
-            let selection = CloudShareSelection(devices: model.devices, preferredIDs: preferences?.deviceIDs ?? [])
+            let selection = CloudShareSelection(devices: model.devices, preferredIDs: preferences?.deviceIDs ?? [],
+                                                targets: targets)
             selectedIDs = selection.initialIDs
             savedDisplayWarning = selection.selectionWarning
             if let savedFit = preferences?.imageFitMode, [.fit, .fill].contains(savedFit) { fit = savedFit }
@@ -259,7 +327,8 @@ struct CloudSendSheet: View {
         } catch { self.error = error.localizedDescription }
     }
     private func savePreferences() {
-        guard didLoadPreferences, recovery == nil, savedDisplayWarning == nil, !selectedIDs.isEmpty else { return }
+        guard didLoadPreferences, recovery == nil, bluetoothTargetID == nil,
+              savedDisplayWarning == nil, cloudSelection.canSend(selectedIDs) else { return }
         let selected = selectedIDs, fit = fit
         Task { try? await host.saveCloudSendPreferences(targetIDs: selected, fit: fit, context: context) }
     }
@@ -280,9 +349,69 @@ struct CloudSendSheet: View {
         } catch is CancellationError { }
         catch { if self.selection?.id == selectionID { self.error = error.localizedDescription } }
     }
+    private func targetRow(_ target: ShareDisplayTarget) -> some View {
+        let panel = bluetooth?.panel(for: target) ?? target.panel
+        let available = target.isAvailable && (!target.isBluetooth || bluetooth?.nearby.bluetoothUnavailableMessage == nil)
+        return Button {
+            select(target)
+        } label: {
+            TesseraeDisplaySelectionRow(name: target.name,
+                resolution: panel.map { "\($0.width)×\($0.height)" } ?? "—",
+                isSelected: target.isBluetooth ? bluetoothTargetID == target.id : selectedIDs.contains(target.resourceID),
+                transport: target.isBluetooth ? String(localized: "Bluetooth") : nil, isAvailable: available)
+        }
+        .buttonStyle(.plain)
+        .disabled(!didLoadPreferences || !available)
+        .accessibilityIdentifier("send-display-\(target.resourceID)")
+    }
+
+    private func select(_ target: ShareDisplayTarget) {
+        guard !isPreparing, didLoadPreferences, target.isAvailable else { return }
+        hapticEvent.trigger(.selection)
+        error = nil
+        savedDisplayWarning = nil
+        if target.isBluetooth {
+            guard recovery == nil, let bluetooth, let device = target.nearby else { return }
+            selectedIDs.removeAll()
+            if bluetoothTargetID == target.id && bluetooth.failure == nil {
+                bluetoothTargetID = nil
+                bluetooth.changeDisplay()
+            } else {
+                bluetoothTargetID = target.id
+                bluetooth.select(device)
+            }
+        } else {
+            if bluetoothTargetID != nil { bluetooth?.changeDisplay() }
+            bluetoothTargetID = nil
+            if !selectedIDs.insert(target.resourceID).inserted { selectedIDs.remove(target.resourceID) }
+            else { previewID = target.resourceID }
+        }
+    }
+
+    private func reconcileTargets() {
+        guard recovery == nil, !presentation.sendSubmission.isSubmitting else { return }
+        selectedIDs.subtract(targets.filter(\.isBluetooth).compactMap(\.cloudDeviceID))
+        for device in bluetooth?.devices ?? [] { nearby.dismissSuggestion(for: device) }
+        if bluetoothTargetID != nil, let id = bluetooth?.selectedDevice?.id {
+            bluetoothTargetID = targets.first { $0.nearby?.id == id }?.id
+        }
+    }
+
     private func send() {
-        guard !isPreparing, !isLoadingMedia, let still = media.output, !media.isBusy, !media.isScrubbing,
-              !reviewHasExpired, !selectedIDs.isEmpty, unavailableIDs.isEmpty else { return }
+        guard canSubmit, host.cloudPresentationContext == context, let still = media.output else { return }
+        if bluetoothTargetID != nil {
+            guard recovery == nil, let bluetooth, let target = bluetoothTarget,
+                  let device = bluetooth.selectedDevice, let deviceID = bluetooth.nearby.deviceInfo?.id,
+                  let panel = bluetooth.connectedPanel, let image = UIImage(data: still.data) else { return }
+            let photo = BluetoothPhotoDraft(device: device, deviceID: deviceID, name: target.name, panel: panel,
+                image: image, data: still.data, fit: fit, framing: framing.framing(for: PanelAspectRatio(panel: panel)))
+            guard presentation.sendSubmission.startBluetooth(nearby: bluetooth.nearby, photo: photo,
+                messageCenter: messageCenter) else { return }
+            framing.freeze()
+            nearby.dismissSuggestion(for: device)
+            dismiss()
+            return
+        }
         let draft = CloudPhotoSendDraft(media: still, selectedIDs: selectedIDs, fit: fit,
                                       framings: framing.framings, decision: decision)
         switch mode {

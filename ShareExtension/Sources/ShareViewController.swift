@@ -16,11 +16,17 @@ struct CloudShareSelection {
     let initialIDs: Set<String>
     let omittedPreferences: Bool
 
-    init(devices: [CloudDevice], preferredIDs: [String]) {
-        let available = devices.filter { $0.panel.compositionGeometry != nil }
-        availableIDs = Set(available.map(\.id))
+    init(devices: [CloudDevice], preferredIDs: [String], targets: [ShareDisplayTarget]? = nil) {
+        let compatible = devices.filter { $0.panel.compositionGeometry != nil }
+        let ids = Set(compatible.map(\.id))
+        availableIDs = targets.map { current in
+            ids.intersection(current.filter { !$0.isBluetooth && $0.isAvailable }.compactMap(\.cloudDeviceID))
+        } ?? ids
         let preferred = Set(preferredIDs)
-        initialIDs = preferred.isEmpty ? Set(available.prefix(1).map(\.id)) : preferred.intersection(availableIDs)
+        // Keep the original default or no selection. Never substitute another
+        // Cloud recipient when the first display is in manual Bluetooth mode.
+        let requested = preferred.isEmpty ? Set(compatible.prefix(1).map(\.id)) : preferred
+        initialIDs = requested.intersection(availableIDs)
         omittedPreferences = !preferred.isSubset(of: availableIDs)
     }
     var selectionWarning: String? {
@@ -197,22 +203,19 @@ private final class ShareComposerModel: ObservableObject {
             && (bluetoothTargetID != nil
                 ? bluetoothTarget?.isAvailable == true && bluetoothSession?.canSend == true
                 : !selectedDeviceIDs.isEmpty && (snapshot != nil || cloudSnapshot.map {
-                    CloudShareSelection(devices: $0.devices, preferredIDs: []).canSend(selectedDeviceIDs)
+                    CloudShareSelection(devices: $0.devices, preferredIDs: [], targets: sendTargets).canSend(selectedDeviceIDs)
                 } == true))
     }
 
     var sendTargets: [ShareDisplayTarget] {
-        let local = ShareDisplayTarget.catalog(displays: displays, serverID: snapshot?.activeInstance.storageID,
-            records: bluetoothSession?.nearby.displayRecords ?? bluetoothRecords,
-            nearby: bluetoothSession?.devices ?? [])
-        let cloud = (cloudSnapshot?.devices ?? []).map { device in
-            ShareDisplayTarget(id: "cloud:\(device.id)", name: device.name, display: nil, record: nil, nearby: nil,
-                cloudDeviceID: device.id,
-                cloudPanel: PanelProfile(width: device.panel.width, height: device.panel.height,
-                    gamut: device.panel.gamut ?? "", orientation: device.panel.width >= device.panel.height ? "landscape" : "portrait"),
-                cloudGeometryIsSupported: device.panel.compositionGeometry != nil)
+        let records = bluetoothSession?.nearby.displayRecords ?? bluetoothRecords
+        let nearby = bluetoothSession?.devices ?? []
+        if let cloudSnapshot, let selectedCloudID {
+            return ShareDisplayTarget.cloudCatalog(displays: cloudSnapshot.devices, connectionID: selectedCloudID,
+                records: records, nearby: nearby)
         }
-        return cloud + local
+        return ShareDisplayTarget.catalog(displays: displays, serverID: snapshot?.activeInstance.storageID,
+            records: records, nearby: nearby)
     }
 
     var bluetoothTarget: ShareDisplayTarget? { sendTargets.first { $0.id == bluetoothTargetID } }
@@ -270,7 +273,7 @@ private final class ShareComposerModel: ObservableObject {
     }
 
     func reconcileBluetoothSelection() {
-        selectedDeviceIDs.subtract(sendTargets.filter(\.isBluetooth).map(\.id))
+        selectedDeviceIDs.subtract(sendTargets.filter(\.isBluetooth).map(\.resourceID))
         guard let session = bluetoothSession, bluetoothTargetID != nil, !isBusy else { return }
         // Once authenticated info supplies a full identity, fold a discovery row into its saved row.
         if bluetoothTarget == nil, let id = session.selectedDevice?.id,
@@ -470,10 +473,11 @@ private final class ShareComposerModel: ObservableObject {
             if let cloud = cloudSnapshot, let id = selectedCloudID {
                 do {
                     let preferences = try await sendPreferences.preferences(for: id.rawValue)
-                    let selection = CloudShareSelection(devices: cloud.devices, preferredIDs: preferences?.deviceIDs ?? [])
+                    let selection = CloudShareSelection(devices: cloud.devices,
+                        preferredIDs: preferences?.deviceIDs ?? [], targets: sendTargets)
                     selectedDeviceIDs = selection.initialIDs
                     errorMessage = selection.selectionWarning
-                    previewDeviceID = cloud.devices.first { selectedDeviceIDs.contains($0.id) }?.id
+                    previewDeviceID = previewTargets.first?.resourceID
                     if let preferredFit = preferences?.imageFitMode, [.fill, .fit].contains(preferredFit) { fit = preferredFit }
                 } catch {
                     selectedDeviceIDs = []
@@ -813,6 +817,7 @@ private final class ShareComposerModel: ObservableObject {
 
     func savePreferences() async {
         guard bluetoothTargetID == nil, !selectedDeviceIDs.isEmpty,
+              cloudSnapshot == nil || errorMessage == nil,
               let storageID = selectedCloudID?.rawValue ?? snapshot?.activeInstance.storageID else { return }
         try? await sendPreferences.save(
             CompanionSendPreferences(

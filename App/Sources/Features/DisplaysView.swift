@@ -1400,13 +1400,6 @@ private extension DisplayFreshness {
     }
 }
 
-extension CloudDevice.Panel {
-    var displayProfile: PanelProfile {
-        let orientation = height > width ? "portrait" : width > height ? "landscape" : ""
-        return .init(width: width, height: height, gamut: gamut ?? "", orientation: orientation)
-    }
-}
-
 extension PanelProfile {
     var isFullColour: Bool {
         switch gamut.lowercased() {

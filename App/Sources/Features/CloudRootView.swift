@@ -8,6 +8,7 @@ struct CloudRootView: View {
     @Environment(CompanionPresentation.self) private var presentation
     @Environment(ConnectionHost.self) private var host
     @Environment(TesseraeMessageCenter.self) private var messageCenter
+    @Environment(NearbyDeviceManager.self) private var nearby
     @State private var tab: Tab = .displays
     @State private var dashboardRoute: DashboardSettingsRoute?
     @State private var activityResultToReveal: UUID?
@@ -76,8 +77,10 @@ struct CloudRootView: View {
     }
 
     private var canSend: Bool {
-        context != nil && !model.devices.isEmpty
-            && model.snapshot?.account.auth.scopes.contains("app:send") == true
+        guard context != nil else { return false }
+        return (model.canSendPhotos && !model.devices.isEmpty)
+            || nearby.displayRecords.records.contains { $0.mode == .bluetooth }
+            || nearby.nearbyDevices.contains { $0.mode == .photo }
     }
 
     private var feedbackPrefix: String { "cloud-send-\(feedbackScope.uuidString)-" }

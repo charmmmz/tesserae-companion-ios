@@ -70,6 +70,8 @@ final class CloudBrowseModel {
         dashboardOrderIDs = preferences.stringArray(forKey: dashboardOrderKey) ?? []
         collapsedDashboardSectionIDs = Set(preferences.stringArray(forKey: dashboardSectionsKey) ?? [])
     }
+    var canSendPhotos: Bool { snapshot?.account.auth.scopes.contains("app:send") == true }
+
     var devices: [CloudDevice] {
         snapshot?.devices ?? []
     }

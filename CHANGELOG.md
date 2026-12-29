@@ -13,6 +13,9 @@ capabilities.
 
 ### Added
 
+- Send a photo directly to a nearby Bluetooth display while using Cloud.
+  A linked display appears once. Choosing Bluetooth clears the Cloud targets
+  and keeps the photo on the local Bluetooth path.
 - Bluetooth Maintenance on reTerminal E1003 and Sticky now separates the
   Bluetooth/Wi-Fi connection from Wi-Fi content. Choose Photo Frame or Native
   Screen on compatible self-hosted servers. Maintenance also explains when

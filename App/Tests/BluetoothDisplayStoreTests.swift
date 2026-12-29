@@ -222,6 +222,54 @@ struct BluetoothDisplayStoreTests {
         #expect(separate.last?.isAvailable == true)
     }
 
+    @Test func cloudTargetsMergeOnlyVerifiedBluetoothLinksAndKeepPendingInputsCloudOnly() throws {
+        let store = BluetoothDisplayStore(fileURL: nil)
+        let connection = ConnectionID(rawValue: "cloud-a")
+        let peripheral = UUID()
+        let nearby = NearbyTesseraeDevice(id: peripheral, name: "Nearby", rssi: -45, mode: .photo,
+            hardware: .picPak42, hardwareSuffix: "A1B2C3", sessionID: Data([1, 2, 3, 4]))
+        let display = try JSONDecoder().decode(CloudDevice.self, from: Data("""
+        {"id":"kitchen","name":"Kitchen","kind":"picpak","panel":{"w":800,"h":480},
+         "format":"bin","dither":"none","sleep_interval_s":60}
+        """.utf8))
+        store.observe(deviceID: "saved", name: "Kitchen", mode: .bluetooth, batteryMillivolts: nil,
+                      peripheralID: peripheral)
+        store.link("saved", to: display.id, serverID: connection.rawValue)
+        let merged = ShareDisplayTarget.cloudCatalog(displays: [display], connectionID: connection,
+                                                     records: store, nearby: [nearby])
+        #expect(merged.count == 1)
+        #expect(merged.first?.isBluetooth == true)
+        #expect(merged.first?.resourceID == display.id)
+        #expect(merged.first?.nearby?.id == peripheral)
+        let second = try JSONDecoder().decode(CloudDevice.self, from: Data("""
+        {"id":"desk","name":"Desk","kind":"picpak","panel":{"w":800,"h":480},
+         "format":"bin","dither":"none","sleep_interval_s":60}
+        """.utf8))
+        let devices = [display, second]
+        let rows = ShareDisplayTarget.cloudCatalog(displays: devices, connectionID: connection,
+                                                   records: store, nearby: [nearby])
+        let defaults = CloudShareSelection(devices: devices, preferredIDs: [], targets: rows)
+        #expect(defaults.initialIDs.isEmpty)
+        #expect(!defaults.canSend([display.id]))
+        #expect(defaults.canSend([second.id]))
+        let mixed = CloudShareSelection(devices: devices, preferredIDs: devices.map(\.id), targets: rows)
+        #expect(mixed.initialIDs == [second.id])
+        #expect(mixed.selectionWarning != nil)
+        let offline = ShareDisplayTarget.cloudCatalog(displays: [display], connectionID: connection,
+                                                      records: store, nearby: [])
+        #expect(offline.first?.isAvailable == false)
+        #expect(offline.first?.isBluetooth == true)
+        let other = ShareDisplayTarget.cloudCatalog(displays: [display], connectionID: .init(rawValue: "cloud-b"),
+                                                    records: store, nearby: [nearby])
+        #expect(other.count == 2)
+        #expect(other.first?.isBluetooth == false)
+        #expect(other.last?.isBluetooth == true)
+        let pending = ShareDisplayTarget.cloudCatalog(displays: [display], connectionID: connection,
+                                                      records: nil, nearby: [nearby])
+        #expect(pending.count == 1)
+        #expect(pending.first?.isBluetooth == false)
+    }
+
     @Test func extensionReadsInventoryWithoutOverwritingIt() throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

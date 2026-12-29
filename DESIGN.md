@@ -520,6 +520,12 @@ connections, Data & Privacy shows Reminders, Health and local Activity.
 Clearing Activity requires confirmation on the Local Activity page.
 General contains haptics, app version and source information.
 
+Cloud Send and the Share Sheet match Bluetooth displays using the active
+connection's verified records. A linked display in manual mode remains a
+Bluetooth target even when unavailable. Choosing it clears Cloud selections.
+Only one Bluetooth display may receive a photo at a time. Pending Cloud inputs
+keep their original delivery method during review.
+
 On compact widths, the four areas use a native `TabView`. The app does not
 embed the entire admin UI in a persistent `WKWebView`; it opens the
 server's management pages in `SFSafariViewController` or the system
