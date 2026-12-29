@@ -13,6 +13,10 @@ capabilities.
 
 ### Added
 
+- Display cards now identify 17 more models, including the Fraimic canvases,
+  Joan and Visionect displays, LILYGO T5 boards and M5Stack PaperDIY. Avalue,
+  Fraimic, Huessen, LILYGO, Joan, Visionect, Samsung and NETGEAR have brand
+  artwork in light and dark appearances.
 - Send a photo directly to a nearby Bluetooth display while using Cloud.
   A linked display appears once. Choosing Bluetooth clears the Cloud targets
   and keeps the photo on the local Bluetooth path.

@@ -20,6 +20,12 @@ public enum DisplayHardwareBrand: String, CaseIterable, Hashable, Sendable {
     case guition
     case samsung
     case netgear
+    case avalue
+    case fraimic
+    case huessen
+    case lilygo
+    case joan
+    case visionect
 
     public var displayName: String {
         switch self {
@@ -61,6 +67,18 @@ public enum DisplayHardwareBrand: String, CaseIterable, Hashable, Sendable {
             "Samsung"
         case .netgear:
             "NETGEAR"
+        case .avalue:
+            "Avalue"
+        case .fraimic:
+            "Fraimic"
+        case .huessen:
+            "Huessen"
+        case .lilygo:
+            "LILYGO"
+        case .joan:
+            "Joan"
+        case .visionect:
+            "Visionect"
         }
     }
 }
@@ -94,10 +112,12 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: .seeedStudio, modelName: "reTerminal E1003")
         case "seeed_reterminal_e1004", "reterminal_e1004":
             self.init(brand: .seeedStudio, modelName: "reTerminal E1004")
-        case "seeed_reterminal_sticky":
+        case "seeed_reterminal_sticky", "reterminal_sticky":
             self.init(brand: .seeedStudio, modelName: "reTerminal Sticky")
         case "seeed_ee02", "seeed_xiao_ee02":
             self.init(brand: .seeedStudio, modelName: "XIAO ePaper EE02")
+        case "seeed_ee02_709":
+            self.init(brand: .seeedStudio, modelName: "XIAO ePaper EE02 · 7.09″")
         case "seeed_ee03":
             self.init(brand: .seeedStudio, modelName: "XIAO ePaper EE03 · 10.3″")
         case "seeed_ee04_75":
@@ -106,12 +126,18 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: .seeedStudio, modelName: "XIAO ePaper EE04 · 7.3″")
         case "seeed_ee05_213_bwry":
             self.init(brand: .seeedStudio, modelName: "XIAO ePaper EE05 · 2.13″ BWRY")
+        case "seeed_ee05_426":
+            self.init(brand: .seeedStudio, modelName: "XIAO ePaper EE05 · 4.26″ mono")
         case "seeed_xiao_75", "xiao_epaper_75", "xiao_epaper_display":
             self.init(brand: .seeedStudio, modelName: "XIAO 7.5″ ePaper")
         case "xiao_epaper_75_bwr":
             self.init(brand: .seeedStudio, modelName: "XIAO 7.5″ ePaper · B/W/R")
         case "xiao_epaper_panel_75_c3":
             self.init(brand: .seeedStudio, modelName: "XIAO 7.5″ ePaper · C3")
+        case "pimoroni_badger_2040_w":
+            self.init(brand: .pimoroni, modelName: "Badger 2040 W")
+        case "pimoroni_badger_2350":
+            self.init(brand: .pimoroni, modelName: "Badger 2350")
         case "pimoroni_inky_4":
             self.init(brand: .pimoroni, modelName: "Inky Impression 4″")
         case "pimoroni_inky_4_acep":
@@ -154,7 +180,9 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: .xteink, modelName: "X4 Pro · 4-level grayscale")
         case "m5stack_m5paper":
             self.init(brand: .m5stack, modelName: "M5Paper")
-        case "m5stack_papermono":
+        case "m5stack_paperdiy", "m5paperdiy":
+            self.init(brand: .m5stack, modelName: "PaperDIY")
+        case "m5stack_papermono", "papermono":
             self.init(brand: .m5stack, modelName: "PaperMono")
         case "m5stack_papers3":
             self.init(brand: .m5stack, modelName: "PaperS3")
@@ -204,6 +232,32 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: .guition, modelName: "JC8012P4A1")
         case "guition_esp32s3_4848s040":
             self.init(brand: .guition, modelName: "ESP32-S3-4848S040")
+        case "avalue_epd_42s":
+            self.init(brand: .avalue, modelName: "EPD-42S / EPD-42T")
+        case "fraimic_standard_canvas":
+            self.init(brand: .fraimic, modelName: "Standard Canvas · 13.3″")
+        case "fraimic_large_canvas":
+            self.init(brand: .fraimic, modelName: "Large Canvas · 31.5″")
+        case "huessen_epf1301":
+            self.init(brand: .huessen, modelName: "EPF1301 · 13.3″")
+        case "lilygo_t5s3_epd47":
+            self.init(brand: .lilygo, modelName: "T5 4.7″ E-Paper S3 · V2.4")
+        case "lilygo_t5s3_pro":
+            self.init(brand: .lilygo, modelName: "T5 E-Paper S3 Pro / Pro Lite")
+        case "visionect_joan_6":
+            self.init(brand: .joan, modelName: "Joan 6")
+        case "visionect_joan_13":
+            self.init(brand: .joan, modelName: "Joan 13")
+        case "visionect_place_and_play_13":
+            self.init(brand: .visionect, modelName: "Place & Play 13″")
+        case "visionect_place_and_play_32":
+            self.init(brand: .visionect, modelName: "Place & Play 32″")
+        case "visionect_v_tablet_9_7":
+            self.init(brand: .visionect, modelName: "V-Tablet · 9.7″")
+        case "fraimic":
+            self.init(brand: .fraimic, modelName: "Canvas")
+        case "visionect":
+            self.init(brand: .visionect, modelName: "Frame")
         case "samsung_frame":
             self.init(brand: .samsung, modelName: "The Frame")
         case "samsung_em32dx":
@@ -214,6 +268,8 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: nil, modelName: "ESP32-32E · Cheap Yellow Display")
         case "elecrow_crowpanel_advance_70":
             self.init(brand: .elecrow, modelName: "CrowPanel Advance 7.0")
+        case "elecrow_crowpanel_70":
+            self.init(brand: .elecrow, modelName: "CrowPanel 7.0 · Basic")
         case "elecrow_crowpanel_579":
             self.init(brand: .elecrow, modelName: "CrowPanel 5.79″")
         case "gooddisplay_esp32_133c02":
@@ -232,7 +288,7 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
             self.init(brand: nil, modelName: "ESP32")
         case "opendisplay", "opendisplay_ha":
             self.init(brand: nil, modelName: "OpenDisplay")
-        case "pi_bin_client", "pi_png_client":
+        case "pi_client", "pi_bin_client", "pi_png_client":
             self.init(brand: nil, modelName: "Raspberry Pi")
         case "pico_bin_client":
             self.init(brand: nil, modelName: "Pico")
@@ -295,6 +351,24 @@ public struct DisplayHardwarePresentation: Equatable, Hashable, Sendable {
         }
         if kind.hasPrefix("netgear_") {
             return .netgear
+        }
+        if kind.hasPrefix("avalue_") {
+            return .avalue
+        }
+        if kind.hasPrefix("fraimic_") {
+            return .fraimic
+        }
+        if kind.hasPrefix("huessen_") {
+            return .huessen
+        }
+        if kind.hasPrefix("lilygo_") {
+            return .lilygo
+        }
+        if kind.hasPrefix("visionect_joan_") {
+            return .joan
+        }
+        if kind.hasPrefix("visionect_") {
+            return .visionect
         }
         if kind.hasPrefix("elecrow_") {
             return .elecrow

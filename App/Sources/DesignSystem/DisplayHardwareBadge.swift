@@ -34,16 +34,29 @@ struct DisplayHardwareBadge: View {
     @ViewBuilder
     private var logo: some View {
         if let brand = presentation.brand {
-            if let asset = brand.assetName {
-                brandLogo(brand, asset: asset)
+            if brand == .huessen || brand == .lilygo {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) { symbolAndName(brand) }
+                    VStack(alignment: .leading, spacing: 3) { symbolAndName(brand) }
+                }
             } else {
-                Text(brand.displayName)
-                    .font(.caption.weight(.semibold))
-                    .accessibilityIdentifier("display-brand-\(brand.rawValue)")
+                brandLogo(brand)
             }
         } else {
             genericLogo
         }
+    }
+
+    @ViewBuilder
+    private func symbolAndName(_ brand: DisplayHardwareBrand) -> some View {
+        brandLogo(brand)
+            .background {
+                if brand == .lilygo && colorScheme == .dark {
+                    RoundedRectangle(cornerRadius: 4 * logoScale).fill(.white)
+                }
+            }
+        Text(brand.displayName)
+            .font(.caption.weight(.semibold))
     }
 
     private var modelLabel: some View {
@@ -52,12 +65,12 @@ struct DisplayHardwareBadge: View {
             .foregroundStyle(.secondary)
     }
 
-    private func brandLogo(_ brand: DisplayHardwareBrand, asset: String) -> some View {
+    private func brandLogo(_ brand: DisplayHardwareBrand) -> some View {
         let width = brand.logoWidth * logoScale
         let insets = DisplayHardwareLogoInsets.resolve(brand: brand, scheme: colorScheme)
         return DisplayHardwareLogoLayout(canvas: CGSize(width: width, height: logoHeight),
             leading: insets.leading * logoScale, trailing: insets.trailing * logoScale) {
-                Image(asset)
+                Image(brand.assetName)
                     .resizable()
                     .renderingMode(brand.renderingMode(for: colorScheme))
                     .foregroundStyle(brand.foregroundColor(for: colorScheme))
@@ -131,9 +144,8 @@ private struct DisplayHardwareLogoLayout: Layout {
 
     private static func measure(brand: DisplayHardwareBrand, style: UIUserInterfaceStyle) -> Self {
         let empty = Self(leading: 0, trailing: 0)
-        guard let asset = brand.assetName,
-              let image = UIImage(named: asset, in: .main,
-                                  compatibleWith: UITraitCollection(userInterfaceStyle: style)),
+        guard let image = UIImage(named: brand.assetName, in: .main,
+                                   compatibleWith: UITraitCollection(userInterfaceStyle: style)),
               image.size.width > 0, image.size.height > 0
         else { return empty }
         // An eight-times sampling canvas keeps edge rounding below 0.125 pt.
@@ -172,12 +184,26 @@ private struct DisplayHardwareLogoLayout: Layout {
 }
 
 extension DisplayHardwareBrand {
-    var assetName: String? {
+    var assetName: String {
         switch self {
         case .guition:
             "BrandGuition"
-        case .samsung, .netgear:
-            nil
+        case .samsung:
+            "BrandSamsung"
+        case .netgear:
+            "BrandNETGEAR"
+        case .avalue:
+            "BrandAvalue"
+        case .fraimic:
+            "BrandFraimic"
+        case .huessen:
+            "BrandHuessen"
+        case .lilygo:
+            "BrandLILYGO"
+        case .joan:
+            "BrandJoan"
+        case .visionect:
+            "BrandVisionect"
         case .seeedStudio:
             "BrandSeeedStudio"
         case .pimoroni:
@@ -217,11 +243,13 @@ extension DisplayHardwareBrand {
         switch (self, colorScheme) {
         case (.seeedStudio, .dark), (.pimoroni, _), (.trmnl, _),
             (.xteink, .dark), (.paperlesspaper, _), (.remarkable, _),
-            (.zectrix, _), (.bloomin8, _), (.goodDisplay, .dark), (.guition, .dark):
+            (.zectrix, _), (.bloomin8, _), (.goodDisplay, .dark), (.guition, .dark),
+            (.avalue, .dark), (.fraimic, .dark), (.joan, .dark), (.visionect, .dark), (.netgear, .dark):
             .template
         case (.seeedStudio, _), (.waveshare, _), (.picPak, _), (.xteink, _),
             (.m5stack, _), (.soldered, _), (.kobo, _), (.amazon, _),
-            (.elecrow, _), (.goodDisplay, _), (.guition, _), (.samsung, _), (.netgear, _):
+            (.elecrow, _), (.goodDisplay, _), (.guition, _), (.samsung, _), (.netgear, _),
+            (.avalue, _), (.fraimic, _), (.huessen, _), (.lilygo, _), (.joan, _), (.visionect, _):
             .original
         }
     }
@@ -263,12 +291,18 @@ extension DisplayHardwareBrand {
             80
         case .goodDisplay:
             94
-        case .zectrix, .bloomin8:
+        case .zectrix, .bloomin8, .huessen, .lilygo:
             20
         case .guition:
             40
         case .samsung, .netgear:
-            0
+            88
+        case .avalue:
+            76
+        case .fraimic, .joan:
+            56
+        case .visionect:
+            100
         }
     }
 

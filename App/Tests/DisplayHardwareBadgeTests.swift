@@ -10,14 +10,8 @@ import XCTest
 struct DisplayHardwareLogoTests {
     @Test(arguments: DisplayHardwareBrand.allCases, [UIUserInterfaceStyle.light, .dark])
     func brandAssetLoads(brand: DisplayHardwareBrand, style: UIUserInterfaceStyle) throws {
-        if [.samsung, .netgear].contains(brand) {
-            #expect(brand.assetName == nil)
-            #expect(!brand.displayName.isEmpty)
-            return
-        }
-        let asset = try #require(brand.assetName)
         let image = try #require(UIImage(
-            named: asset,
+            named: brand.assetName,
             in: .main,
             compatibleWith: UITraitCollection(userInterfaceStyle: style)
         ))
@@ -27,7 +21,7 @@ struct DisplayHardwareLogoTests {
 
     @Test("Good Display wordmark has transparent surroundings")
     func goodDisplayWordmarkHasTransparentSurroundings() throws {
-        let asset = try #require(DisplayHardwareBrand.goodDisplay.assetName)
+        let asset = DisplayHardwareBrand.goodDisplay.assetName
         let image = try #require(UIImage(named: asset)?.cgImage)
         let context = try #require(CGContext(
             data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -71,6 +65,10 @@ final class DisplayHardwareBadgeSnapshotTests: XCTestCase {
             "guition_jc8012p4a1_v1", "guition_esp32s3_4848s040", "elecrow_crowpanel_advance_70",
             "seeed_reterminal_d1001", "waveshare_esp32s3_touch_lcd_4", "waveshare_rlcd_42",
             "samsung_frame", "meural",
+            "avalue_epd_42s", "fraimic_standard_canvas", "huessen_epf1301",
+            "lilygo_t5s3_pro", "visionect_joan_13",
+            "visionect_place_and_play_32", "m5stack_paperdiy", "pimoroni_badger_2350",
+            "seeed_ee02_709", "reTerminal_Sticky",
         ]
         // Keep captures readable at the largest Dynamic Type sizes.
         for start in stride(from: 0, to: kinds.count, by: 5) {

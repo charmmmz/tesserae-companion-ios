@@ -187,6 +187,26 @@ date:
   136 × 43 PNG for the Xcode asset catalog. Light appearance preserves
   the original colours. Dark appearance uses the same shape in white.
 
+The following marks were retrieved on 2026-12-30.
+
+- Avalue uses the [official header SVG](https://www.avalue.com/dist/assets/img/LOGO.svg).
+  Fraimic uses the [horizontal wordmark](https://fraimic.com/cdn/shop/files/Fraimic-Txt-BLK_edit.png?v=1793151643&width=600)
+  from its [About page](https://fraimic.com/pages/about).
+- Huessen uses the [companion app icon](https://play.google.com/store/apps/details?id=com.kelement.xiaowooya.xiaowooya_eink)
+  from Sonicgrace, also shown on the [EPF1301 quick start guide](https://cdn.shopify.com/s/files/1/0075/5197/5491/files/EINK_HUESSEN_steps.pdf?v=1771898489).
+  LILYGO uses its [documentation icon](https://wiki.lilygo.cc/image/logo.png).
+  Both appear alongside their names. LILYGO has a light backing in dark mode.
+- Joan and Visionect use the respective official header artwork from
+  [Joan](https://getjoan.com/wp-content/themes/getjoan/assets/img/brand/logo.svg)
+  and [Visionect](https://www.visionect.com/wp-content/themes/visionect/assets/img/brand/logo.svg).
+- Samsung uses the blue and white RGB PNGs from the
+  [official lettermark archive](https://images.samsung.com/is/content/samsung/assets/global/about-us/resource/Samsung_lettermark.zip).
+  NETGEAR uses the inline `brand-logo` symbol from its
+  [pressroom](https://www.netgear.com/hub/pressroom/branding/), with the same
+  paths and viewBox in a standalone SVG.
+- Dark mode renders the Avalue, Fraimic, Joan, Visionect and NETGEAR marks
+  as light monochrome templates.
+
 These source links document provenance and rendering adaptations. Availability
 on an official site does not itself grant a general trademark licence or imply
 manufacturer approval of this app.
