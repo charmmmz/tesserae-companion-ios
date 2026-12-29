@@ -42,7 +42,7 @@ struct SendSubmissionTests {
         case success, jobFailure, pollingFailure, offline, expiredJob
     }
 
-    @Test("Only completed sends succeed", arguments: Outcome.allCases, ["groupedPhoto", "photo", "link"])
+    @Test("Only completed sends succeed", arguments: Outcome.allCases, ["groupedPhoto", "photo", "link", "dashboard"])
     func completion(outcome: Outcome, source: String) async throws {
         let fetchError: TesseraeClientError? = switch outcome {
         case .pollingFailure: .server(code: "temporary_error", message: "Polling failed", requestID: nil)
@@ -58,6 +58,14 @@ struct SendSubmissionTests {
         let model = await makeModel(client)
         let sent: Bool
         switch source {
+        case "dashboard":
+            let dashboard = try #require(model.dashboards.first { $0.id == "pantry" })
+            let result = await model.push(dashboard, deviceIDs: dashboard.deviceIDs)
+            sent = result.isReady
+            if outcome == .jobFailure { #expect(result == .retry("Rendering failed")) }
+            if outcome == .pollingFailure || outcome == .offline {
+                #expect(result == .review("Couldn’t confirm", jobID: model.jobs.first?.id))
+            }
         case "groupedPhoto":
             sent = await sendPhoto(model)
         case "photo":

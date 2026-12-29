@@ -235,7 +235,10 @@ struct DashboardSettingsView: View {
           .aspectRatio(display.map { CGFloat($0.panel.width) / CGFloat(max(1, $0.panel.height)) },
                        contentMode: .fit)
         } action: {
-          DashboardDetailPushButton(identifier: "dashboard-settings-push", isDisabled: dirty || isSaving) {
+          DashboardDetailPushButton(
+            identifier: "dashboard-settings-push",
+            isDisabled: dirty || isSaving || model.activeOperationIDs.contains(dashboard.id)
+          ) {
             pushTarget = dashboard
           }
         }

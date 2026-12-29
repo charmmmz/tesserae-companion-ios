@@ -260,8 +260,8 @@ Simple toolbar, modal and completion actions use SF Symbols with native button
 chrome: checkmark for Save/Done/confirming a new Lineup, xmark for Cancel/Close,
 and a chevron for Back. New Folder uses plus. Send and Share composers use a
 paper-plane action in the upper-right toolbar, with progress replacing the icon
-during submission. In-app Send closes immediately after submission. Its
-presentation-owned session keeps the foreground send alive. Self-hosted and
+during submission. In-app Send and self-hosted Dashboard Push close on submission. The
+shared session keeps the foreground send alive. Self-hosted and
 Cloud submissions without byte progress show a spinner. Tap to expand the
 destination or status to the left. Outcomes expand automatically. View opens
 the original Activity entry for an unconfirmed send. A confirmed retryable

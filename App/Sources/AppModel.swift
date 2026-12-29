@@ -2054,14 +2054,13 @@ final class AppModel {
         saveCollapsedDashboardSections()
     }
 
-    @discardableResult
     func push(
         _ dashboard: DashboardSummary,
         deviceIDs: [String]
-    ) async -> Bool {
+    ) async -> SendOutcome {
         let revision = connectionRevision
         let client = activeClient
-        guard let activeInstance, !deviceIDs.isEmpty else { return false }
+        guard let activeInstance, !deviceIDs.isEmpty else { return .cancelled }
         activeOperationIDs.insert(dashboard.id)
         defer {
             if connectionRevision == revision { activeOperationIDs.remove(dashboard.id) }
@@ -2077,17 +2076,19 @@ final class AppModel {
             )
             try checkConnectionRevision(revision)
             jobs.insert(job, at: 0)
-            await persistSnapshot()
+            await persistSnapshot(showErrors: false)
             try checkConnectionRevision(revision)
-            await updateUntilTerminal(job, instance: activeInstance)
+            let completed = await updateUntilTerminal(job, instance: activeInstance)
             try checkConnectionRevision(revision)
             await refreshDeviceUpcomingIfSupported(deviceIDs: deviceIDs)
             try checkConnectionRevision(revision)
-            return true
+            let outcome = SendOutcome.resolve(jobs: [completed ?? job], targets: deviceIDs)
+            recordSendError(outcome, revision: revision)
+            return outcome
         } catch {
-            guard connectionRevision == revision, !Task.isCancelled, !(error is CancellationError) else { return false }
+            guard connectionRevision == revision, !Task.isCancelled, !(error is CancellationError) else { return .cancelled }
             await presentOperationError(error)
-            return false
+            return SendOutcome.resolve(jobs: [], targets: deviceIDs, errors: [error])
         }
     }
 

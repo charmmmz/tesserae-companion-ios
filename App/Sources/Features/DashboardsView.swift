@@ -174,8 +174,8 @@ struct DashboardsView: View {
             PhosphorIcon(name: dashboard.canonicalIconName, size: 18, color: TesseraeTheme.accent)
         } push: {
             DashboardBrowsePushButton(
-                identifier: "dashboard-push-\(suffix)", isBusy: model.activeOperationIDs.contains(dashboard.id),
-                isDisabled: pushContext.initialDeviceIDs.isEmpty
+                identifier: "dashboard-push-\(suffix)",
+                isDisabled: pushContext.initialDeviceIDs.isEmpty || model.activeOperationIDs.contains(dashboard.id)
             ) {
                 dashboardToPush = pushContext
             }
@@ -222,6 +222,8 @@ enum DashboardPreviewAction {
 
 struct DashboardPreviewActionSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(CompanionPresentation.self) private var presentation
+    @Environment(TesseraeMessageCenter.self) private var messageCenter
     @Environment(\.dismiss) private var dismiss
 
     let dashboardID: String
@@ -262,12 +264,7 @@ struct DashboardPreviewActionSheet: View {
             isSubmitting: isSubmitting,
             isSubmitDisabled: selectedDeviceIDs.isEmpty || isOperating || isSelectedScheduleStepOnAllTargets || !canPerformAction
         ) {
-            guard !isSubmitting else { return }
-            isSubmitting = true
-            Task {
-                defer { isSubmitting = false }
-                await performAction()
-            }
+            performAction()
         }
         .onChange(of: boundDeviceIDs) { _, ids in selectedDeviceIDs.formIntersection(ids) }
         .task(id: taskID) {
@@ -346,7 +343,7 @@ struct DashboardPreviewActionSheet: View {
     private var isOperating: Bool {
         switch action {
         case let .push(dashboard):
-            model.activeOperationIDs.contains(dashboard.id)
+            presentation.sendSubmission.isSubmitting || model.activeOperationIDs.contains(dashboard.id)
         case let .playLineup(lineupID, _):
             model.isOperatingOnLineup(lineupID)
         }
@@ -372,14 +369,7 @@ struct DashboardPreviewActionSheet: View {
         if !canPerformAction {
             return String(localized: "Preview Only")
         }
-        if isOperating {
-            switch action {
-            case .push:
-                return String(localized: "Sending…")
-            case .playLineup:
-                return String(localized: "Sending…")
-            }
-        }
+        if isOperating { return String(localized: "Sending…") }
         if isSelectedScheduleStepOnAllTargets {
             return String(localized: "Selected schedule step")
         }
@@ -435,29 +425,33 @@ struct DashboardPreviewActionSheet: View {
         }
     }
 
-    @MainActor
-    private func performAction() async {
+    private func performAction() {
+        guard !isSubmitting, !isOperating, !selectedDeviceIDs.isEmpty else { return }
         let deviceIDs = Array(selectedDeviceIDs).sorted()
-        let succeeded: Bool
-
         switch action {
         case let .push(dashboard):
-            succeeded = await model.push(dashboard, deviceIDs: deviceIDs)
-        case let .playLineup(lineupID, pageID):
-            guard let lineup = model.lineups.first(where: { $0.id == lineupID })
-            else {
-                return
+            guard let session = model.connectionSession else { return }
+            let names = displays.filter { selectedDeviceIDs.contains($0.id) }.map(\.name)
+            let task = presentation.sendSubmission.submit(
+                messageCenter: messageCenter, targets: names,
+                isCurrent: { [model] in model.connectionSession == session }
+            ) { [model] in
+                guard model.connectionSession == session else { return .cancelled }
+                let outcome = await model.push(dashboard, deviceIDs: deviceIDs)
+                guard model.connectionSession == session else { return .cancelled }
+                model.lastError = nil
+                return outcome
             }
-            succeeded = await model.controlLineup(
-                lineup,
-                action: .play,
-                pageID: pageID,
-                deviceIDs: deviceIDs
-            )
-        }
-
-        if succeeded {
-            dismiss()
+            if task != nil { dismiss() }
+        case let .playLineup(lineupID, pageID):
+            guard let lineup = model.lineups.first(where: { $0.id == lineupID }) else { return }
+            isSubmitting = true
+            Task {
+                defer { isSubmitting = false }
+                if await model.controlLineup(lineup, action: .play, pageID: pageID, deviceIDs: deviceIDs) {
+                    dismiss()
+                }
+            }
         }
     }
 
@@ -820,15 +814,13 @@ struct DashboardBrowseCardDetails<Push: View>: View {
 struct DashboardBrowsePushButton: View {
     let identifier: String
     var label = String(localized: "Push")
-    var isBusy = false
     var isDisabled = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if isBusy { ProgressView().controlSize(.mini) }
-                else { Image(systemName: "paperplane.fill") }
+                Image(systemName: "paperplane.fill")
                 Text("Push")
             }
             .font(.caption.weight(.semibold))
@@ -840,7 +832,7 @@ struct DashboardBrowsePushButton: View {
         .fixedSize()
         .accessibilityLabel(label)
         .accessibilityIdentifier(identifier)
-        .disabled(isDisabled || isBusy)
+        .disabled(isDisabled)
     }
 }
 

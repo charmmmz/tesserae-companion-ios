@@ -6,11 +6,13 @@ final class DashboardSettingsUITests: XCTestCase {
 
   private func openDashboard(
     layout: String = "cards", chineseLargeText: Bool = false,
-    dashboardID: String = "pantry", displayID: String = "picpak-kitchen"
+    dashboardID: String = "pantry", displayID: String = "picpak-kitchen",
+    unconfirmedPush: Bool = false
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
     app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "0"
+    if unconfirmedPush { app.launchEnvironment["TESSERAE_UI_TEST_UNCONFIRMED_SEND"] = "1" }
     app.launchArguments += [
       "-dashboardLayoutMode", layout,
       "-AppleLanguages", chineseLargeText ? "(zh-Hans)" : "(en)",
@@ -278,6 +280,31 @@ final class DashboardSettingsUITests: XCTestCase {
       }
       navigateBack(in: app)
     }
+  }
+
+  func testUnconfirmedPushFromSettingsRevealsActivityWithoutRetry() {
+    let app = openDashboard(unconfirmedPush: true)
+    XCTAssertFalse(app.buttons["root-send-action"].exists)
+    app.buttons["dashboard-settings-push"].tap()
+    let submit = app.buttons["dashboard-push-submit"]
+    XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    submit.tap()
+    XCTAssertTrue(submit.waitForNonExistence(timeout: 3))
+    let review = app.buttons["send-review-capsule"]
+    XCTAssertTrue(review.waitForExistence(timeout: 5))
+    XCTAssertGreaterThan(review.frame.midY, app.frame.midY)
+    XCTAssertFalse(app.buttons["Retry"].exists)
+    XCTAssertFalse(app.buttons["root-send-action"].exists)
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "Unconfirmed Dashboard Push in settings"
+    shot.lifetime = .keepAlways
+    add(shot)
+    app.buttons["View"].tap()
+    XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 5))
+    let jobs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'activity-photo-card-job_'"))
+    XCTAssertTrue(jobs.firstMatch.waitForExistence(timeout: 4))
+    XCTAssertEqual(jobs.count, 1)
+    XCTAssertEqual(jobs.firstMatch.value as? String, "Expanded")
   }
 
   func testDetailSaveAndPush() {

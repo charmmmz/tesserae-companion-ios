@@ -2916,6 +2916,45 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["display-device-details-picpak-kitchen"].waitForExistence(timeout: 3))
     }
 
+    func testDashboardPushClosesSheetAndExpandsFromSendButton() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "1100"
+        app.launchArguments += ["-dashboardLayoutMode", "cards", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.onboardingShortcut("onboarding-demo").tap()
+        let dashboards = app.tabBars.buttons["Dashboards"].firstMatch
+        XCTAssertTrue(dashboards.waitForExistence(timeout: 12))
+        dashboards.tap()
+        let group = app.buttons["dashboard-section-toggle-display-e1004-desk"]
+        XCTAssertTrue(group.waitForExistence(timeout: 5))
+        if group.value as? String == "Collapsed" { group.tap() }
+        let push = app.buttons["dashboard-push-morning-display-e1004-desk"]
+        scrollToButton(push, app: app)
+        let sendFrame = app.buttons["root-send-action"].frame
+        push.tap()
+        let submit = app.buttons["dashboard-push-submit"]
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        submit.tap()
+        XCTAssertTrue(submit.waitForNonExistence(timeout: 2))
+        let progress = app.buttons["send-progress-button"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
+        XCTAssertEqual(progress.frame.midX, sendFrame.midX, accuracy: 1)
+        XCTAssertEqual(progress.frame.midY, sendFrame.midY, accuracy: 1)
+        XCTAssertFalse(progress.label.contains("%"))
+        let details = app.buttons["send-progress-details"]
+        XCTAssertFalse(details.exists)
+        progress.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 2))
+        XCTAssertTrue(details.label.contains("Desk"))
+        XCTAssertLessThanOrEqual(details.frame.maxX, progress.frame.minX + 1)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Dashboard Push status"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTAssertTrue(app.buttons["send-success-banner"].waitForExistence(timeout: 15))
+    }
+
     func testUnconfirmedLinkOpensActivityInsteadOfRetrying() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
