@@ -95,28 +95,28 @@ struct CloudRootView: View {
         activityResultToReveal = nil
     }
 
-    private func sendAccepted(_ id: UUID, context acceptedContext: CloudPresentationContext) {
+    private func sendAccepted(_ id: UUID, context acceptedContext: CloudPresentationContext, selectedIDs: Set<String>) {
         guard context == acceptedContext else { return }
         presentation.sheet = nil
-        trackSend(id, context: acceptedContext) { id }
+        trackSend(id, context: acceptedContext, selectedIDs: selectedIDs) { id }
     }
 
     private func sendPhoto(_ draft: CloudPhotoSendDraft, context acceptedContext: CloudPresentationContext) {
         guard context == acceptedContext else { return }
         presentation.sheet = nil
-        trackSend(draft.decision, context: acceptedContext) {
+        trackSend(draft.decision, context: acceptedContext, selectedIDs: draft.selectedIDs) {
             try await host.submitCloudPhoto(media: draft.media, selectedIDs: draft.selectedIDs, fit: draft.fit,
                 framings: draft.framings, decision: draft.decision, context: acceptedContext)
         }
     }
 
     private func trackSend(_ decision: UUID, context acceptedContext: CloudPresentationContext,
+                           selectedIDs: Set<String>,
                            submit: @escaping @MainActor () async throws -> UUID) {
         guard context == acceptedContext, feedbackTasks[decision] == nil else { return }
         let messageID = feedbackPrefix + decision.uuidString
-        messageCenter.post(.init(id: messageID, text: String(localized: "Sending…"),
-            kind: .progress(fraction: nil), lifetime: .persistent, survivesPresentationChange: true,
-            accessibilityIdentifier: "cloud-send-progress"))
+        let targets = model.devices.filter { selectedIDs.contains($0.id) }.map(\.name)
+        messageCenter.post(.sending(id: messageID, targets: targets, identifier: "cloud-send-progress"))
         feedbackTasks[decision] = Task {
             defer { if !Task.isCancelled { feedbackTasks[decision] = nil } }
             let id: UUID
@@ -125,10 +125,10 @@ struct CloudRootView: View {
             } catch {
                 guard !Task.isCancelled, context == acceptedContext else { return }
                 messageCenter.post(.init(id: messageID, text: error.localizedDescription,
-                    kind: .error, lifetime: .persistent, survivesPresentationChange: true,
+                    kind: .error, lifetime: .persistent, survivesPresentationChange: true, usesSendButton: true,
                     accessibilityIdentifier: "cloud-send-error", haptic: .error,
-                    action: .init(title: String(localized: "Retry")) {
-                        trackSend(decision, context: acceptedContext, submit: submit)
+                    action: .init(title: String(localized: "Retry"), allowsDismissal: true) {
+                        trackSend(decision, context: acceptedContext, selectedIDs: selectedIDs, submit: submit)
                     }))
                 return
             }
@@ -147,7 +147,7 @@ struct CloudRootView: View {
                             : String(localized: "Photo ready for \(ready) displays")
                     }
                     messageCenter.post(.init(id: messageID, text: text, kind: .success,
-                        lifetime: .automatic(seconds: 4), survivesPresentationChange: true,
+                        lifetime: .automatic(seconds: 4), survivesPresentationChange: true, usesSendButton: true,
                         accessibilityIdentifier: "cloud-send-ready"))
                 } else {
                     let text = ready == 0 ? String(localized: "Check this send")
@@ -163,7 +163,7 @@ struct CloudRootView: View {
 
     private func postResultLink(_ id: UUID, messageID: String, text: String, context acceptedContext: CloudPresentationContext) {
         messageCenter.post(.init(id: messageID, text: text, kind: .warning,
-            lifetime: .automatic(seconds: 8), survivesPresentationChange: true, priority: .high,
+            lifetime: .automatic(seconds: 8), survivesPresentationChange: true, usesSendButton: true, priority: .high,
             accessibilityIdentifier: "cloud-send-attention",
             action: .init(title: String(localized: "View")) {
                 guard context == acceptedContext else { return }

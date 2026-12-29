@@ -2931,7 +2931,9 @@ final class TesseraeCompanionUITests: XCTestCase {
         let send = app.buttons["send-submit"]
         scrollToButton(send, app: app)
         send.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["send-review-capsule"].firstMatch.waitForExistence(timeout: 5))
+        let review = app.buttons["send-review-capsule"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(review.frame.midY, app.frame.midY)
         XCTAssertFalse(app.buttons["Retry"].exists)
         app.buttons["View"].tap()
         XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 5))
@@ -2947,14 +2949,18 @@ final class TesseraeCompanionUITests: XCTestCase {
     func testDemoSendSupportsLinkActions() {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
-        app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "1000"
+        app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "1700"
         app.launch()
 
         XCTAssertTrue(
             app.segmentedControls["connection-type"].waitForExistence(timeout: 3)
         )
         app.onboardingShortcut("onboarding-demo").tap()
-        app.buttons["root-send-action"].tap()
+        let send = app.buttons["root-send-action"]
+        XCTAssertTrue(send.waitForExistence(timeout: 8))
+        let originalSend = send.frame
+        let navigation = app.navigationBars["Displays"].frame
+        send.tap()
 
         XCTAssertTrue(app.buttons["Link"].waitForExistence(timeout: 2))
         app.buttons["Link"].tap()
@@ -2971,19 +2977,30 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(sendButton.isEnabled)
         sendButton.tap()
 
-        let progressCapsule = app.descendants(matching: .any)[
-            "send-progress-capsule"
-        ]
-        XCTAssertTrue(progressCapsule.waitForExistence(timeout: 2))
+        let progress = app.buttons["send-progress-button"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 2))
-        XCTAssertFalse(
-            sendButton.descendants(matching: .activityIndicator).firstMatch.exists
-        )
+        XCTAssertFalse(send.exists)
+        XCTAssertFalse(progress.label.contains("%"))
+        XCTAssertEqual(progress.frame.midX, originalSend.midX, accuracy: 1)
+        XCTAssertEqual(progress.frame.midY, originalSend.midY, accuracy: 1)
+        let details = app.buttons["send-progress-details"]
+        XCTAssertFalse(details.exists)
+        let spinner = XCTAttachment(screenshot: app.screenshot())
+        spinner.name = "Self-host send spinner"; spinner.lifetime = .keepAlways; add(spinner)
+        progress.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 2))
+        XCTAssertTrue(details.label.contains("Sending to"))
+        XCTAssertLessThanOrEqual(details.frame.maxX, progress.frame.minX + 1)
+        XCTAssertEqual(app.navigationBars["Displays"].frame.minY, navigation.minY, accuracy: 1)
+        let expanded = XCTAttachment(screenshot: app.screenshot())
+        expanded.name = "Self-host send details"; expanded.lifetime = .keepAlways; add(expanded)
 
         let sentBanner = app.descendants(matching: .any)[
             "send-success-banner"
         ]
-        XCTAssertTrue(sentBanner.waitForExistence(timeout: 10))
+        XCTAssertTrue(sentBanner.waitForExistence(timeout: 15))
+        XCTAssertEqual(sentBanner.frame.midY, originalSend.midY, accuracy: 1)
         XCTAssertTrue(
             sentBanner.label.contains("Ready for next wake") || sentBanner.label.contains("displays ready")
         )
@@ -2997,7 +3014,7 @@ final class TesseraeCompanionUITests: XCTestCase {
             XCTWaiter.wait(for: [transientMessageDismissed], timeout: 4),
             .completed
         )
-        app.tabBars.firstMatch.buttons["Activity"].tap()
+        app.buttons["Activity"].firstMatch.tap()
         XCTAssertTrue(
             app.staticTexts["example.com/news"].waitForExistence(timeout: 3)
         )
@@ -3915,12 +3932,15 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 3))
         let failure = app.descendants(matching: .any)["send-error-capsule"].firstMatch
         XCTAssertTrue(failure.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Test send failed. Try again."].exists)
+        XCTAssertEqual(failure.label, "Test send failed. Try again.")
+        XCTAssertGreaterThan(failure.frame.midY, app.frame.midY)
+        XCTAssertTrue(app.buttons["send-dismiss-error"].isHittable)
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any)["send-success-banner"].exists)
         app.buttons["Retry"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["send-success-banner"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["root-send-close"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["root-send-action"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["root-send-action"].isHittable)
         app.buttons["root-send-action"].tap()
         XCTAssertTrue(app.buttons["Use Sample"].waitForExistence(timeout: 3))

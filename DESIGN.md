@@ -243,12 +243,13 @@ navigation and sheets; touches outside an actionable capsule pass through.
 The independent Send button keeps a fixed position when messages appear.
 Display details scroll behind Send. Reserve space at the end of the content
 so the last row can scroll clear of the button. Dashboard editing
-and Cloud Dashboard details with Push hide the global Send button until
-returning to the list or switching tabs. Transient confirmations do not move
+and Cloud Dashboard details with Push hide the composer shortcut but can
+still show an active submission's status. Transient confirmations do not move
 content. Persistent/actionable messages reserve only their measured overlap with
-page content. Keep navigation titles and toolbars fixed. Bluetooth photo
-feedback uses the floating Send button position and never reserves a top
-inset. Outside the tabs, Nearby Devices and Settings show the same control
+page content. Keep navigation titles and toolbars fixed. Send feedback uses
+the floating Send button position and never reserves a top inset. Page notices
+and send feedback have independent timers, so an upload notice cannot hide
+a send. Outside the tabs, Nearby Devices and Settings show the same control
 above the bottom safe area only while there is transfer feedback.
 Gallery density follows the available width without
 overwriting the saved preference. Resizing cancels an unfinished display
@@ -260,11 +261,12 @@ chrome: checkmark for Save/Done/confirming a new Lineup, xmark for Cancel/Close,
 and a chevron for Back. New Folder uses plus. Send and Share composers use a
 paper-plane action in the upper-right toolbar, with progress replacing the icon
 during submission. In-app Send closes immediately after submission. Its
-presentation-owned session keeps the foreground send alive. The message
-shows progress and the reported outcome. A self-hosted send that cannot
-be confirmed opens Activity through View. Retry is available only for a
-confirmed retryable failure. The progress ring
-uses the theme accent. Display choices use compact rows, smaller trailing selection
+presentation-owned session keeps the foreground send alive. Self-hosted and
+Cloud submissions without byte progress show a spinner. Tap to expand the
+destination or status to the left. Outcomes expand automatically. View opens
+the original Activity entry for an unconfirmed send. A confirmed retryable
+failure offers Retry and a separate way to dismiss the error.
+Display choices use compact rows, smaller trailing selection
 marks and a subtle selected background. The localized action title remains
 the accessibility name when the visible label is icon-only. Connect, Review,
 Select All and destructive confirmations retain descriptive text.

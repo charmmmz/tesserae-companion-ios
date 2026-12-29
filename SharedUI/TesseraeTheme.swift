@@ -461,6 +461,7 @@ enum TesseraeMessagePriority: Int {
 
 struct TesseraeMessageAction {
     let title: String
+    var allowsDismissal = false
     let perform: @MainActor () -> Void
 }
 

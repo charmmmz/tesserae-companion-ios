@@ -68,17 +68,13 @@ final class SendSubmissionSession {
     @discardableResult
     func submit(
         messageCenter: TesseraeMessageCenter,
+        targets: [String] = [],
         isCurrent: @escaping @MainActor () -> Bool = { true },
         operation: @escaping @MainActor () async -> SendOutcome
     ) -> Task<Void, Never>? {
         guard !isSubmitting, isCurrent() else { return nil }
         isSubmitting = true
-        messageCenter.post(TesseraeMessage(
-            id: "send.submission", text: String(localized: "Sending…"),
-            kind: .progress(fraction: nil), lifetime: .persistent,
-            survivesPresentationChange: true,
-            accessibilityIdentifier: "send-progress-capsule"
-        ))
+        messageCenter.post(.sending(id: "send.submission", targets: targets, identifier: "send-progress-button"))
         let task = Task { @MainActor [self, messageCenter] in
             let outcome = await operation()
             self.isSubmitting = false
@@ -93,7 +89,7 @@ final class SendSubmissionSession {
             case let .review(text, jobID):
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: text, kind: .warning, lifetime: .persistent,
-                    survivesPresentationChange: true, accessibilityIdentifier: "send-review-capsule",
+                    survivesPresentationChange: true, usesSendButton: true, accessibilityIdentifier: "send-review-capsule",
                     action: TesseraeMessageAction(title: String(localized: "View")) {
                         [weak self, weak messageCenter] in
                         guard isCurrent() else { return }
@@ -104,25 +100,26 @@ final class SendSubmissionSession {
             case .rejected(let text):
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: text, kind: .error, lifetime: .automatic(seconds: 8),
-                    survivesPresentationChange: true, accessibilityIdentifier: "send-error-capsule", haptic: .error
+                    survivesPresentationChange: true, usesSendButton: true,
+                    accessibilityIdentifier: "send-error-capsule", haptic: .error
                 ))
             case .retry(let failure):
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: failure,
                     kind: .error, lifetime: .persistent,
-                    survivesPresentationChange: true,
+                    survivesPresentationChange: true, usesSendButton: true,
                     accessibilityIdentifier: "send-error-capsule", haptic: .error,
-                    action: TesseraeMessageAction(title: String(localized: "Retry")) {
+                    action: TesseraeMessageAction(title: String(localized: "Retry"), allowsDismissal: true) {
                         [weak self, weak messageCenter] in
                         guard let self, let messageCenter else { return }
-                        self.submit(messageCenter: messageCenter, isCurrent: isCurrent, operation: operation)
+                        self.submit(messageCenter: messageCenter, targets: targets, isCurrent: isCurrent, operation: operation)
                     }
                 ))
             case .ready(let confirmation):
                 messageCenter.post(TesseraeMessage(
                     id: "send.submission", text: confirmation,
                     kind: .success, lifetime: .automatic(seconds: 3),
-                    survivesPresentationChange: true,
+                    survivesPresentationChange: true, usesSendButton: true,
                     accessibilityIdentifier: "send-success-banner", haptic: .success
                 ))
             }
@@ -493,7 +490,7 @@ struct SendView: View {
             let submittedLinkKind = linkKind
             let submittedIDs = Array(selectedDeviceIDs)
             let submittedConnection = model.connectionSession
-            submission.submit(messageCenter: messageCenter, isCurrent: { [model] in
+            submission.submit(messageCenter: messageCenter, targets: selectedDisplays.map(\.name), isCurrent: { [model] in
                 submittedConnection != nil && model.connectionSession == submittedConnection
             }) { [model] in
                 let outcome: SendOutcome

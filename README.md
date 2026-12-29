@@ -145,9 +145,13 @@ its address and device pairing code. PicPak uses its saved Wi-Fi and switches
 after the server confirms pairing. PicPak requires its assigned hardware code
 **20**. Update older firmware that reports code 11.
 
+On self-hosted servers and Tesserae Cloud, the floating Send button shows a
+spinner while a submission is in progress. Tap it to view the status. If the
+result is uncertain, choose **View** to check Activity before sending again.
+
 **Manual (Bluetooth)** hides Wi-Fi and server controls on all supported
 displays. Switch back to **Automatic (Wi-Fi)** to manage the network.
-Sending a photo from Send or Nearby Devices closes the editor immediately.
+Sending a Bluetooth photo from Send or Nearby Devices closes the editor immediately.
 The Send button becomes a progress ring in the bottom corner. Tap it to see
 the receiving display and a progress bar. The percentage tracks bytes
 acknowledged by the display. Companion waits for a separate receipt before

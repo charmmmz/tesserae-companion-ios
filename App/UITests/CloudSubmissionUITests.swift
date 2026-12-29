@@ -114,7 +114,9 @@ import XCTest
     func testMarkerSendScreenPreviewsAndDurableResult() async throws {
         let app = launch()
         try await authorize(app)
-        app.buttons["root-send-action"].firstMatch.tap()
+        let send = app.buttons["root-send-action"].firstMatch
+        let originalSend = send.frame
+        send.tap()
         let land = app.buttons["send-display-a3_land"], portrait = app.buttons["send-display-a3_portrait"]
         XCTAssertTrue(land.waitForExistence(timeout: 8))
         let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'send-display-'"))
@@ -153,10 +155,16 @@ import XCTest
         submit.tap()
         let close = app.buttons["root-send-close"]
         XCTAssertTrue(close.waitForNonExistence(timeout: 2))
-        if app.descendants(matching: .any)["cloud-send-progress"].firstMatch.exists {
+        let spinner = app.buttons["cloud-send-progress"]
+        if spinner.exists {
+            XCTAssertEqual(spinner.frame.midX, originalSend.midX, accuracy: 1)
+            XCTAssertEqual(spinner.frame.midY, originalSend.midY, accuracy: 1)
             capture(app, "cloud-send-progress-after-dismissal")
         }
-        XCTAssertTrue(app.descendants(matching: .any)["cloud-send-ready"].firstMatch.waitForExistence(timeout: 20))
+        let readyStatus = app.buttons["cloud-send-ready"]
+        XCTAssertTrue(readyStatus.waitForExistence(timeout: 20))
+        XCTAssertEqual(readyStatus.frame.midX, originalSend.midX, accuracy: 1)
+        XCTAssertEqual(readyStatus.frame.midY, originalSend.midY, accuracy: 1)
         XCTAssertTrue(app.buttons["cloud-device-a3_land"].exists)
         XCTAssertFalse(app.navigationBars["Photo Details"].exists)
         capture(app, "cloud-send-ready-feedback")
@@ -392,8 +400,11 @@ import XCTest
         XCTAssertGreaterThanOrEqual(submit.frame.height, 44)
         capture(app, "cloud-dashboard-target-selection")
         submit.tap()
-        let feedback = app.descendants(matching: .any)["cloud-send-ready"].firstMatch
+        let feedback = app.buttons["cloud-send-ready"]
         XCTAssertTrue(feedback.waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(feedback.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(feedback.frame.midY, app.frame.midY)
+        XCTAssertFalse(app.buttons["root-send-action"].exists)
         XCTAssertTrue(feedback.label.contains("Portrait board A"))
         XCTAssertTrue(feedback.label.contains("No assigned page A"))
         openLatestResult(app)
@@ -530,8 +541,9 @@ import XCTest
     }
 
     private func openAttentionResult(_ app: XCUIApplication) {
-        let feedback = app.descendants(matching: .any)["cloud-send-attention"].firstMatch
+        let feedback = app.buttons["cloud-send-attention"]
         XCTAssertTrue(feedback.waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(feedback.frame.midY, app.frame.midY)
         app.buttons["View"].firstMatch.tap()
     }
 

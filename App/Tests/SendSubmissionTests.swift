@@ -109,17 +109,18 @@ struct SendSubmissionTests {
         })
         #expect(submission.isSubmitting)
         #expect(center.currentMessage?.kind == .progress(fraction: nil))
-        #expect(center.sendButtonMessage == nil)
-        #expect(center.pageMessage?.kind == .progress(fraction: nil))
+        #expect(center.sendButtonMessage?.kind == .progress(fraction: nil))
+        #expect(center.pageMessage == nil)
         center.deactivateHost(id: composer)
-        #expect(center.currentMessage?.accessibilityIdentifier == "send-progress-capsule")
+        #expect(center.sendButtonMessage?.accessibilityIdentifier == "send-progress-button")
         #expect(submission.start(messageCenter: center, confirmation: "Duplicate", operation: { nil }) == nil)
         gate.continuation.yield(())
         gate.continuation.finish()
         await task.value
         #expect(!submission.isSubmitting)
-        #expect(center.currentMessage?.kind == .success)
-        #expect(center.currentMessage?.text == "Sent")
+        #expect(center.sendButtonMessage?.kind == .success)
+        #expect(center.sendButtonMessage?.text == "Sent")
+        #expect(center.pageMessage == nil)
     }
 
     @Test("A failed submission retains its operation for an explicit capsule retry")
@@ -137,8 +138,10 @@ struct SendSubmissionTests {
         })
         await task.value
         #expect(!submission.isSubmitting)
-        #expect(center.currentMessage?.kind == .error)
-        let retry = try #require(center.currentMessage?.action)
+        #expect(center.sendButtonMessage?.kind == .error)
+        #expect(center.pageMessage == nil)
+        let retry = try #require(center.sendButtonMessage?.action)
+        #expect(retry.allowsDismissal)
         retry.perform()
         #expect(submission.isSubmitting)
         for await _ in retried.stream { break }
@@ -161,7 +164,8 @@ struct SendSubmissionTests {
         })
         await task.value
         let job = try #require(model.jobs.first)
-        let action = try #require(center.currentMessage?.action)
+        #expect(center.pageMessage == nil)
+        let action = try #require(center.sendButtonMessage?.action)
         #expect(action.title == "View")
         action.perform()
         #expect(submission.activityRequest?.jobID == job.id)

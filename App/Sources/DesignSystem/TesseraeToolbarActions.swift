@@ -26,6 +26,10 @@ private final class TesseraeTabSendPosition {
     var contentBottom: CGFloat?
 }
 
+private extension EnvironmentValues {
+    @Entry var reservesSendButtonSpace = false
+}
+
 private enum TesseraeFloatingSendMetrics {
     static let size: CGFloat = 56
     static let horizontalPadding: CGFloat = 16
@@ -35,11 +39,12 @@ private enum TesseraeFloatingSendMetrics {
 
 private struct TesseraeTabSendViewport: ViewModifier {
     @Environment(TesseraeTabSendPosition.self) private var position: TesseraeTabSendPosition?
+    @Environment(\.reservesSendButtonSpace) private var reservesSpace
     let isSelected: Bool
 
     func body(content: Content) -> some View {
         content
-            .safeAreaPadding(.bottom, position == nil ? 0 : TesseraeFloatingSendMetrics.reservedHeight)
+            .safeAreaPadding(.bottom, reservesSpace ? TesseraeFloatingSendMetrics.reservedHeight : 0)
             .overlay(alignment: .bottom) {
                 if isSelected, let position {
                     Color.clear.frame(height: 0)
@@ -58,15 +63,15 @@ private struct TesseraeTabSendChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(isEnabled ? position : nil)
+            // A Dashboard with Push hides the composer but still needs its submission status.
+            .environment(position)
+            .environment(\.reservesSendButtonSpace, isEnabled)
             .overlay {
-                if isEnabled {
-                    GeometryReader { geometry in
-                        if let contentBottom = position.contentBottom {
-                            TesseraeFloatingSendAction()
-                                .padding(.bottom, max(0, geometry.frame(in: .global).maxY - contentBottom))
-                                .frame(maxHeight: .infinity, alignment: .bottom)
-                        }
+                GeometryReader { geometry in
+                    if let contentBottom = position.contentBottom {
+                        TesseraeFloatingSendAction(showsComposerButton: isEnabled)
+                            .padding(.bottom, max(0, geometry.frame(in: .global).maxY - contentBottom))
+                            .frame(maxHeight: .infinity, alignment: .bottom)
                     }
                 }
             }
@@ -74,13 +79,13 @@ private struct TesseraeTabSendChrome: ViewModifier {
 }
 
 private struct TesseraeFloatingSendClearance: ViewModifier {
-    @Environment(TesseraeTabSendPosition.self) private var position: TesseraeTabSendPosition?
+    @Environment(\.reservesSendButtonSpace) private var reservesSpace
 
     func body(content: Content) -> some View {
         // A split-view detail can consume the tab's safe-area padding. Reserve
         // space at the end of its scroll content and keep the full viewport.
         content.contentMargins(
-            .bottom, position == nil ? nil : TesseraeFloatingSendMetrics.reservedHeight, for: .scrollContent
+            .bottom, reservesSpace ? TesseraeFloatingSendMetrics.reservedHeight : nil, for: .scrollContent
         )
     }
 }
@@ -93,7 +98,8 @@ struct TesseraeFloatingSendAction: View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             if let message = messages.sendButtonMessage {
-                BluetoothTransferButton(message: message)
+                SendStatusButton(message: message)
+                    .id(message.id)
             } else if showsComposerButton {
                 TesseraeSendButton()
                     .buttonStyle(TesseraeFloatingSendButtonStyle())
@@ -104,8 +110,9 @@ struct TesseraeFloatingSendAction: View {
     }
 }
 
-private struct BluetoothTransferButton: View {
+private struct SendStatusButton: View {
     let message: TesseraeMessage
+    @Environment(TesseraeMessageCenter.self) private var messages
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isExpanded = false
@@ -126,6 +133,7 @@ private struct BluetoothTransferButton: View {
                 isExpanded.toggle()
             } label: {
                 indicator
+                    .allowsHitTesting(false)
             }
             .buttonStyle(TesseraeFloatingSendButtonStyle(fill: fill))
             .accessibilityLabel(Text(label))
@@ -148,6 +156,7 @@ private struct BluetoothTransferButton: View {
         .onChange(of: message.kind, initial: true) { _, kind in
             // Acknowledgements change the percentage, never the user's disclosure choice.
             switch kind {
+            case .progress: isExpanded = false
             case .photoTransfer(.preparing), .photoTransfer(.sending): break
             default: isExpanded = true
             }
@@ -157,20 +166,29 @@ private struct BluetoothTransferButton: View {
     @ViewBuilder
     private var details: some View {
         if let action = message.action {
-            Button(action: action.perform) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(message.text).font(.caption)
-                    Text(action.title).font(.subheadline.bold()).foregroundStyle(TesseraeTheme.accent)
+            HStack(spacing: 0) {
+                Button(action: action.perform) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(message.text).font(.caption)
+                        Text(action.title).font(.subheadline.bold()).foregroundStyle(TesseraeTheme.accent)
+                    }
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: size, alignment: .leading)
+                    .padding(.leading, 20)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: size, alignment: .leading)
-                .padding(.leading, 20)
-                .padding(.trailing, 8)
-                .contentShape(Rectangle())
+                .accessibilityLabel(Text(action.title))
+                .accessibilityHint(Text(label))
+                if action.allowsDismissal {
+                    Button("Dismiss send status", systemImage: "xmark") {
+                        messages.dismiss(id: message.id)
+                    }
+                    .tesseraeIconActionLabel()
+                    .accessibilityIdentifier("send-dismiss-error")
+                }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(action.title))
-            .accessibilityHint(Text(label))
+            .padding(.trailing, 8)
         } else {
             Button {
                 isExpanded = false
@@ -227,25 +245,28 @@ private struct BluetoothTransferButton: View {
                     .padding(.horizontal, 3)
             }
             .frame(width: size - 11, height: size - 11)
-        case .photoTransfer(.waitingForReceipt):
+        case .progress, .photoTransfer(.preparing), .photoTransfer(.waitingForReceipt):
+            let waiting = message.kind.photoProgress == .waitingForReceipt
+            let diameter = waiting ? size - 11 : 30
             ZStack {
                 Circle().stroke(.white.opacity(0.25), lineWidth: 3)
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-                    let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.5) / 1.5
+                    let period = waiting ? 1.5 : 1.0
+                    let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
                     Circle()
                         .trim(from: 0, to: 0.27)
                         .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(reduceMotion ? -90 : 360 * turn))
                 }
-                Image(systemName: "clock")
+                if waiting { Image(systemName: "clock") }
             }
-            .frame(width: size - 11, height: size - 11)
+            .frame(width: diameter, height: diameter)
         case .success:
             Image(systemName: "checkmark")
         case .warning, .error:
             Image(systemName: "exclamationmark")
-        default:
-            ProgressView().tint(.white)
+        case .info:
+            Image(systemName: "info")
         }
     }
 }

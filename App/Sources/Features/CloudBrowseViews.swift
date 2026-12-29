@@ -29,7 +29,7 @@ struct CloudResourceList: View {
     @State private var previewTransition = PreviewTransition()
     let isActive: Bool
     let showResult: (UUID) -> Void
-    let onDashboardAccepted: (UUID, CloudPresentationContext) -> Void
+    let onDashboardAccepted: (UUID, CloudPresentationContext, Set<String>) -> Void
     @Environment(ConnectionHost.self) private var host
     @Environment(NearbyDeviceManager.self) private var nearby
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -67,9 +67,9 @@ struct CloudResourceList: View {
         }
         .sheet(isPresented: $connectionsPresented) { OnboardingView(isChoosingServer: true) }
         .sheet(item: $pushTarget) { target in
-            CloudDashboardPushSheet(model: model, target: target) { id in
+            CloudDashboardPushSheet(model: model, target: target) { id, selectedIDs in
                 pushTarget = nil
-                onDashboardAccepted(id, target.context)
+                onDashboardAccepted(id, target.context, selectedIDs)
             }
         }
     }
@@ -851,7 +851,7 @@ private func cloudDashboardURL(_ page: CloudPage, issuer: URL) -> URL? {
 private struct CloudDashboardPushSheet: View {
     let model: CloudBrowseModel
     let target: CloudDashboardPushTarget
-    let onAccepted: (UUID) -> Void
+    let onAccepted: (UUID, Set<String>) -> Void
     @Environment(ConnectionHost.self) private var host
     @State private var selected: Set<String> = []
     @State private var decision = UUID()
@@ -926,7 +926,7 @@ private struct CloudDashboardPushSheet: View {
             do {
                 let id = try await host.pushCloudDashboard(pageID: target.page.id, deviceIDs: deviceIDs,
                     decision: decision, context: target.context)
-                host.withCurrentCloudPresentation(target.context) { onAccepted(id) }
+                host.withCurrentCloudPresentation(target.context) { onAccepted(id, deviceIDs) }
             } catch {
                 host.withCurrentCloudPresentation(target.context) { self.error = error.localizedDescription }
             }

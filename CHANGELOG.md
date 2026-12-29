@@ -53,6 +53,10 @@ capabilities.
 
 ### Changed
 
+- Self-hosted and Cloud sends now show a spinner in the bottom-right Send
+  button when no percentage is available. Tap it to expand the status to the
+  left. Results, Retry and View in Activity appear there too, leaving the
+  navigation bar clear.
 - Bluetooth photo transfers to reTerminal E1001, E1003, E1004 and Sticky can
   use lossless compression and a larger send window when the experimental
   firmware advertises support. Older firmware keeps the original transfer path.

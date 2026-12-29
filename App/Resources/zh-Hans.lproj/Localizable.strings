@@ -1598,6 +1598,8 @@
 "Show transfer details" = "展开传输详情";
 "Hide transfer details" = "收起传输详情";
 "Sending to %@" = "正在发送到%@";
+"Sending to %lld displays" = "正在发送到 %lld 台显示屏";
+"Dismiss send status" = "关闭发送状态";
 "Waiting for %@ to confirm…" = "等待%@确认…";
 "%@ received the photo" = "%@已接收";
 "Receipt not confirmed" = "尚未确认接收";
