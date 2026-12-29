@@ -4,6 +4,26 @@ import Testing
 
 @MainActor
 final class MessageCenterTests: XCTestCase {
+    func testPageNoticesAndSendStatusHaveIndependentLifetimes() async throws {
+        let center = TesseraeMessageCenter()
+        center.activateHost(id: UUID())
+        center.post(.init(id: "gallery.uploads", text: "Uploading", lifetime: .persistent, priority: .critical))
+        center.post(.sending(id: "cloud-send-1", targets: ["Desk", "Kitchen"], identifier: "cloud-send-progress"))
+        XCTAssertEqual(center.pageMessage?.id, "gallery.uploads")
+        XCTAssertEqual(center.sendButtonMessage?.text, "Sending to 2 displays")
+        XCTAssertEqual(center.sendButtonMessage?.kind, .progress(fraction: nil))
+        center.post(.init(id: "cloud-send-1", text: "Ready", kind: .success,
+                          lifetime: .automatic(seconds: 0.04), usesSendButton: true))
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertNil(center.sendButtonMessage)
+        XCTAssertEqual(center.pageMessage?.id, "gallery.uploads")
+        center.post(.sending(id: "send.submission", targets: ["Desk"], identifier: "send-progress-button"))
+        center.post(.init(id: "gallery.uploads", text: "Uploaded", lifetime: .automatic(seconds: 0.04)))
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertNil(center.pageMessage)
+        XCTAssertEqual(center.sendButtonMessage?.text, "Sending to Desk")
+    }
+
     func testHapticEventAdvancesForRepeatedSemanticFeedback() {
         var event = TesseraeHapticEvent()
 

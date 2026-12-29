@@ -525,27 +525,26 @@ final class TesseraeMessageCenter {
     private var entries: [Entry] = []
     private var nextSequence = 0
     private var activeHostIDs: [UUID] = []
-    @ObservationIgnored private var dismissalTask: Task<Void, Never>?
-    @ObservationIgnored private var dismissalMarker: String?
-    @ObservationIgnored private var automaticMessageHostID: UUID?
+    private struct Dismissal {
+        let sequence: Int
+        let revision: Int
+        let hostID: UUID
+        let task: Task<Void, Never>
+    }
+
+    @ObservationIgnored private var pageDismissal: Dismissal?
+    @ObservationIgnored private var sendDismissal: Dismissal?
     var windowMessageFrame: CGRect = .zero
 
     var hasActiveHost: Bool { !activeHostIDs.isEmpty }
 
-    var currentMessage: TesseraeMessage? {
-        currentEntry?.message
-    }
+    var currentMessage: TesseraeMessage? { orderedEntries.first?.message }
 
-    // Share the normal message lifetime and haptics, but only one surface draws each message.
-    var pageMessage: TesseraeMessage? {
-        guard let message = currentMessage, !message.usesSendButton else { return nil }
-        return message
-    }
-
-    var sendButtonMessage: TesseraeMessage? {
-        guard let message = currentMessage, message.usesSendButton else { return nil }
-        return message
-    }
+    // A persistent upload or connection notice must not hide the send button's status.
+    private var pageEntry: Entry? { orderedEntries.first { !$0.message.usesSendButton } }
+    private var sendEntry: Entry? { orderedEntries.first { $0.message.usesSendButton } }
+    var pageMessage: TesseraeMessage? { pageEntry?.message }
+    var sendButtonMessage: TesseraeMessage? { sendEntry?.message }
 
     var queuedCount: Int {
         entries.count
@@ -588,8 +587,8 @@ final class TesseraeMessageCenter {
 
         if let previousHostID,
            previousHostID != id,
-           automaticMessageHostID == previousHostID,
-           let message = currentMessage,
+           pageDismissal?.hostID == previousHostID,
+           let message = pageMessage,
            !message.survivesPresentationChange,
            case .automatic = message.lifetime
         {
@@ -602,8 +601,8 @@ final class TesseraeMessageCenter {
     func deactivateHost(id: UUID) {
         activeHostIDs.removeAll { $0 == id }
 
-        if automaticMessageHostID == id,
-           let message = currentMessage,
+        if pageDismissal?.hostID == id,
+           let message = pageMessage,
            !message.survivesPresentationChange,
            case .automatic = message.lifetime
         {
@@ -627,48 +626,28 @@ final class TesseraeMessageCenter {
         }
     }
 
-    private var currentEntry: Entry? {
-        orderedEntries.first
+    private func scheduleCurrentDismissal() {
+        pageDismissal = scheduleDismissal(for: pageEntry, replacing: pageDismissal)
+        sendDismissal = scheduleDismissal(for: sendEntry, replacing: sendDismissal)
     }
 
-    private func scheduleCurrentDismissal() {
-        guard let entry = currentEntry,
-              case let .automatic(seconds) = entry.message.lifetime
-        else {
-            dismissalTask?.cancel()
-            dismissalTask = nil
-            dismissalMarker = nil
-            automaticMessageHostID = nil
-            return
+    private func scheduleDismissal(for entry: Entry?, replacing previous: Dismissal?) -> Dismissal? {
+        guard let entry, let hostID = activeHostIDs.last,
+              case let .automatic(seconds) = entry.message.lifetime else {
+            previous?.task.cancel()
+            return nil
         }
+        if let previous, previous.sequence == entry.sequence, previous.revision == entry.revision,
+           previous.hostID == hostID { return previous }
 
-        guard let hostID = activeHostIDs.last else {
-            dismissalTask?.cancel()
-            dismissalTask = nil
-            dismissalMarker = nil
-            automaticMessageHostID = nil
-            return
+        previous?.task.cancel()
+        let id = entry.message.id
+        let task = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.dismiss(id: id)
         }
-
-        let marker = "\(entry.sequence)|\(entry.revision)|\(hostID.uuidString)"
-        guard dismissalMarker != marker else { return }
-
-        dismissalTask?.cancel()
-        dismissalMarker = marker
-        automaticMessageHostID = hostID
-        let message = entry.message
-
-        dismissalTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(seconds))
-            } catch {
-                return
-            }
-            guard !Task.isCancelled,
-                  self?.currentMessage?.id == message.id
-            else { return }
-            self?.dismiss(id: message.id)
-        }
+        return Dismissal(sequence: entry.sequence, revision: entry.revision, hostID: hostID, task: task)
     }
 }
 
@@ -693,7 +672,7 @@ private struct TesseraeMessageCenterHost: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: !windowMessagesEnabled && center.isActiveHost(id: hostID) && center.pageMessage != nil ? nil : 0)
-        .animation(.easeOut(duration: 0.18), value: center.currentMessage?.id)
+        .animation(.easeOut(duration: 0.18), value: center.pageMessage?.id)
         .tesseraeHapticFeedback(trigger: hapticEvent)
         .onAppear {
             center.activateHost(id: hostID)
@@ -701,18 +680,21 @@ private struct TesseraeMessageCenterHost: View {
         .onDisappear {
             center.deactivateHost(id: hostID)
         }
-        .onChange(of: presentationRevision) { _, _ in
-            guard center.isActiveHost(id: hostID),
-                  let haptic = center.currentMessage?.haptic
-            else {
-                return
-            }
-            hapticEvent.trigger(haptic)
+        .onChange(of: presentationRevision(center.pageMessage)) { _, _ in
+            triggerHaptic(for: center.pageMessage)
+        }
+        .onChange(of: presentationRevision(center.sendButtonMessage)) { _, _ in
+            triggerHaptic(for: center.sendButtonMessage)
         }
     }
 
-    private var presentationRevision: String {
-        guard let message = center.currentMessage else { return "none" }
+    private func triggerHaptic(for message: TesseraeMessage?) {
+        guard center.isActiveHost(id: hostID), let haptic = message?.haptic else { return }
+        hapticEvent.trigger(haptic)
+    }
+
+    private func presentationRevision(_ message: TesseraeMessage?) -> String? {
+        guard let message, message.haptic != nil else { return nil }
         return "\(message.id)|\(message.text)|\(String(describing: message.kind))"
     }
 

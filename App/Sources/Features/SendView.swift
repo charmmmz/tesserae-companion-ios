@@ -22,6 +22,21 @@ extension AppModel {
     }
 }
 
+extension TesseraeMessage {
+    static func sending(id: String, targets: [String], identifier: String) -> Self {
+        let text: String
+        if targets.count == 1, let name = targets.first {
+            text = String(localized: "Sending to \(name)")
+        } else if targets.count > 1 {
+            text = String(localized: "Sending to \(targets.count) displays")
+        } else {
+            text = String(localized: "Sending…")
+        }
+        return Self(id: id, text: text, kind: .progress(fraction: nil), lifetime: .persistent,
+                    survivesPresentationChange: true, usesSendButton: true, accessibilityIdentifier: identifier)
+    }
+}
+
 @MainActor @Observable
 final class SendSubmissionSession {
     struct ActivityRequest: Identifiable {
