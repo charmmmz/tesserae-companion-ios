@@ -418,6 +418,39 @@ final class CloudConnectionTests: XCTestCase {
             XCTAssertTrue(model.deviceCardFrames.isEmpty)
         }
     }
+    func testCloudDisplayOrderSurvivesRefreshAndReopeningWithinTheConnection() async throws {
+        let suite = "cloud-displays-\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let (model, _) = try await fixture(preferences: preferences)
+        await model.refresh()
+        let original = model.sortedDisplays.map(\.id)
+        XCTAssertEqual(original.count, 2)
+        let first = try XCTUnwrap(original.first)
+        model.moveDisplay(first, to: 1)
+        let reordered = Array(original.reversed())
+        XCTAssertEqual(model.sortedDisplays.map(\.id), reordered)
+        let orders = DisplayOrderPreferences(defaults: preferences)
+        XCTAssertEqual(orders.load(for: model.fence.connectionID.rawValue), reordered)
+        XCTAssertEqual(orders.load(for: "another-workspace"), [])
+        await model.refresh()
+        XCTAssertEqual(model.sortedDisplays.map(\.id), reordered)
+        let reopened = CloudBrowseModel(client: model.client, preferences: preferences)
+        await reopened.refresh()
+        XCTAssertEqual(reopened.sortedDisplays.map(\.id), reordered)
+    }
+
+    func testCloudDisplayFreshnessUsesReportedWakeCycleAndUnknownState() async throws {
+        let (model, _) = try await fixture()
+        await model.refresh()
+        let device = try XCTUnwrap(model.devices.first { $0.lastSeenAt != nil })
+        let last = try XCTUnwrap(device.lastSeenAt)
+        XCTAssertEqual(device.freshness(at: last.addingTimeInterval(2700)), .fresh)
+        XCTAssertEqual(device.freshness(at: last.addingTimeInterval(2701)), .stale)
+        let missing = try XCTUnwrap(model.devices.first { $0.lastSeenAt == nil })
+        XCTAssertEqual(missing.freshness(at: last), .unknown)
+    }
+
     func testCloudDashboardGroupingAndSavedOrderUseTheSharedBrowserRules() async throws {
         let suite = "cloud-dashboards-\(UUID())"
         let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -426,7 +459,7 @@ final class CloudConnectionTests: XCTestCase {
         await http.assignFirstPageToAllDisplays()
         await model.refresh()
         let page = try XCTUnwrap(model.pages.first)
-        let devices = model.sortedDashboardDisplays
+        let devices = model.sortedDisplays
         let displays = devices.map {
             DashboardBrowseDisplay(id: $0.id, name: $0.name, panel: $0.panel.displayProfile)
         }

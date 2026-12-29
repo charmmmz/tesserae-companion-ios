@@ -23,23 +23,14 @@ struct DisplaySelection {
 
 struct DisplaysView: View {
     @Environment(NearbyDeviceManager.self) private var nearby
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var draggedDisplayID: String?
-    @State private var reorderMotion = DisplayReorderMotion()
-    @State private var transientDisplayOrderIDs: [String]?
-    @State private var displayCardSizes: [String: CGSize] = [:]
-    @State private var dragStartFrames: [String: CGRect] = [:]
-    @State private var dragStartOrderIDs: [String] = []
-    @State private var lastReorderedIndex: Int?
     @State private var selection: DisplaySelection?
     @State private var previewTransition = PreviewTransition()
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
     @State private var lineupsPresented = false
-    @State private var hapticEvent = TesseraeHapticEvent()
-    private let displayCardSpacing: CGFloat = 14
 
     let isActive: Bool
 
@@ -49,19 +40,6 @@ struct DisplaysView: View {
 
     private var usesCompactOfflineHeader: Bool {
         model.connectionHealth == .restoring || model.connectionHealth == .offline
-    }
-
-    private var displayedDisplays: [DisplaySummary] {
-        guard let transientDisplayOrderIDs else {
-            return model.sortedDisplays
-        }
-
-        let displaysByID = Dictionary(
-            uniqueKeysWithValues: model.displays.map { ($0.id, $0) }
-        )
-        let ordered = transientDisplayOrderIDs.compactMap { displaysByID[$0] }
-        let orderedIDs = Set(ordered.map(\.id))
-        return ordered + model.sortedDisplays.filter { !orderedIDs.contains($0.id) }
     }
 
     var body: some View {
@@ -90,44 +68,14 @@ struct DisplaysView: View {
         .tesseraeScreenBackground()
     }
 
-    @ViewBuilder
     private var displayList: some View {
-        let displays = displayedDisplays
-        let displayOrder = displays.map(\.id)
-
-        ScrollView {
-            LazyVStack(spacing: displayCardSpacing) {
-                ForEach(displays) { display in
-                    displayRow(display, displayOrder: displayOrder)
-                }
-            }
-            .padding(16)
-            .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.18),
-                value: displayOrder
-            )
-        }
-        .coordinateSpace(name: "displays-scroll")
-        .scrollDisabled(draggedDisplayID != nil)
-        .overlay {
-            GeometryReader { _ in
-                if
-                    let draggedDisplayID,
-                    let display = model.displays.first(
-                        where: { $0.id == draggedDisplayID }
-                    ),
-                    let origin = dragStartFrames[draggedDisplayID]
-                {
-                    LiftedDisplayCard(
-                        display: display,
-                        preview: model.displayPreviews[display.id],
-                        origin: origin,
-                        motion: reorderMotion
-                    )
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-                }
-            }
+        ReorderableDisplayList(
+            displays: model.sortedDisplays, name: { $0.name }, move: model.moveDisplay,
+            draggedDisplayID: $draggedDisplayID
+        ) {
+            EmptyView()
+        } row: { display, lifted in
+            displayRow(display, lifted: lifted)
         }
         .overlay {
             if model.displays.isEmpty &&
@@ -186,10 +134,6 @@ struct DisplaysView: View {
                 )
             }
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
-            cancelDisplayDrag()
-        }
-        .onDisappear { cancelDisplayDrag() }
         .toolbar {
             TesseraeRootToolbar(
                 showsGlobalActions: horizontalSizeClass == .compact || selection == nil
@@ -200,7 +144,6 @@ struct DisplaysView: View {
             }
         }
         .tesseraeScreenBackground()
-        .tesseraeHapticFeedback(trigger: hapticEvent)
     }
 
     private var manageLineupsButton: some View {
@@ -218,20 +161,18 @@ struct DisplaysView: View {
         .accessibilityHint("Opens Lineups and controls.")
     }
 
-    private func displayCardButton(
-        _ display: DisplaySummary,
-        displayOrder: [String]
-    ) -> some View {
-        Button {
+    private func displayRow(_ display: DisplaySummary, lifted: Bool) -> some View {
+        let local = nearby.displayRecords.presentation(for: display, serverID: model.activeStorageID)
+        return Button {
             lineupsPresented = false
-            let preview = localState(display).preview ?? model.displayPreviews[display.id]
+            let preview = local.preview ?? model.displayPreviews[display.id]
             selection = DisplaySelection(id: display.id, sizeClass: horizontalSizeClass, preview: preview?.data)
             preferredColumn = .detail
         } label: {
             DisplayCard(
                 display: display,
                 preview: model.displayPreviews[display.id],
-                previewTransition: previewTransition
+                previewTransition: lifted ? nil : previewTransition
             )
             .contentShape(Rectangle())
         }
@@ -239,91 +180,104 @@ struct DisplaysView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("display-card-\(display.id)")
         .accessibilityAddTraits(.isButton)
-        // Reordering needs size only; the recognizer supplies the current origin.
-        // Tracking scroll-relative frames here invalidated the list on every scroll tick.
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            displayCardSizes[display.id] = size
-        }
-        .opacity(draggedDisplayID == display.id ? 0 : 1)
-        .overlay {
-            if draggedDisplayID == display.id {
-                RoundedRectangle(
-                    cornerRadius: 16,
-                    style: .continuous
-                )
-                .fill(TesseraeTheme.accent.opacity(0.07))
-                .overlay {
-                    RoundedRectangle(
-                        cornerRadius: 16,
-                        style: .continuous
-                    )
-                    .stroke(
-                        TesseraeTheme.accent.opacity(0.4),
-                        style: StrokeStyle(
-                            lineWidth: 1.5,
-                            dash: [6, 5]
-                        )
-                    )
-                }
-                .allowsHitTesting(false)
-            }
-        }
-        .gesture(
-            DisplayReorderLongPressGesture(
-                onBegan: { currentOrigin in
-                    beginDisplayDrag(
-                        displayID: display.id,
-                        displayOrder: displayOrder,
-                        currentOrigin: currentOrigin
-                    )
-                },
-                onChanged: { translation in
-                    guard draggedDisplayID == display.id else {
-                        return
-                    }
-                    reorderMotion.translation = translation
-                    reorderMotion.didMove = reorderMotion.didMove
-                        || abs(translation.height) > 2
-                    updateLiveReorder(translation: translation)
-                },
-                onEnded: endDisplayDrag
-            )
+        .displayCardAccessibility(
+            name: display.name, hardware: display.hardwarePresentation, panel: display.panel,
+            local: local, freshness: display.freshness, waiting: display.isWaitingForFrame
         )
+        .task(id: display.previewRefreshID(generation: model.displayPreviewGeneration)) {
+            if !lifted { await model.loadDisplayPreview(display) }
+        }
     }
+}
 
-    private func localState(_ display: DisplaySummary) -> DisplayBluetoothPresentation {
-        nearby.displayRecords.presentation(for: display, serverID: model.activeStorageID)
-    }
-
-    private func displayRow(
-        _ display: DisplaySummary,
-        displayOrder: [String]
+extension View {
+    func displayCardAccessibility(
+        name: String, hardware: DisplayHardwarePresentation, panel: PanelProfile,
+        local: DisplayBluetoothPresentation, freshness: DisplayFreshness, waiting: Bool = false
     ) -> some View {
-        displayCardButton(display, displayOrder: displayOrder)
-            .accessibilityHint(
-                "Tap for details. Long press and drag to reorder."
-            )
-            .accessibilityLabel(Text("\(display.name), \(localState(display).isBluetooth ? String(localized: "Bluetooth Mode") : display.freshnessLabel)"))
-            .accessibilityValue(
-                Text("Display \((displayOrder.firstIndex(of: display.id) ?? 0) + 1) of \(displayOrder.count)")
-            )
+        let status = local.isBluetooth ? String(localized: "Bluetooth Mode") : freshness.label
+        return self
+            .accessibilityLabel(Text("\(name), \(status)"))
             .accessibilityCustomContent(
                 "Hardware",
-                Text([display.hardwarePresentation.brand?.displayName,
-                      display.hardwarePresentation.modelName].compactMap { $0 }.joined(separator: ", "))
+                Text([hardware.brand?.displayName, hardware.modelName].compactMap { $0 }.joined(separator: ", "))
             )
             .accessibilityCustomContent(
                 AccessibilityCustomContentKey("Battery"),
-                display.panel.isFullColour && !localState(display).hasBatteryReading
-                    ? nil : Text(localState(display).batteryText)
+                panel.isFullColour && !local.hasBatteryReading ? nil : Text(local.batteryText)
             )
-            .accessibilityCustomContent("Connection", Text(localState(display).isBluetooth
-                ? String(localized: "Bluetooth") : "Wi-Fi"))
-            .accessibilityCustomContent(
-                "Status",
-                Text(localState(display).isBluetooth ? String(localized: "Bluetooth Mode") : display.isWaitingForFrame
-                     ? String(localized: "Waiting for display refresh")
-                     : display.freshnessLabel)
+            .accessibilityCustomContent("Connection", Text(local.isBluetooth ? String(localized: "Bluetooth") : "Wi-Fi"))
+            .accessibilityCustomContent("Status", Text(!local.isBluetooth && waiting
+                ? String(localized: "Waiting for display refresh") : status))
+    }
+}
+
+struct ReorderableDisplayList<Item: Identifiable, Header: View, Row: View>: View where Item.ID == String {
+    let displays: [Item]
+    let name: (Item) -> String
+    let move: (String, Int) -> Void
+    @Binding var draggedDisplayID: String?
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let row: (Item, Bool) -> Row
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var reorderMotion = DisplayReorderMotion()
+    @State private var transientDisplayOrderIDs: [String]?
+    @State private var displayCardSizes: [String: CGSize] = [:]
+    @State private var dragStartFrames: [String: CGRect] = [:]
+    @State private var dragStartOrderIDs: [String] = []
+    @State private var lastReorderedIndex: Int?
+    @State private var hapticEvent = TesseraeHapticEvent()
+    private let displayCardSpacing: CGFloat = 14
+
+    private var displayedDisplays: [Item] {
+        guard let transientDisplayOrderIDs else {
+            return displays
+        }
+
+        let displaysByID = Dictionary(
+            uniqueKeysWithValues: displays.map { ($0.id, $0) }
+        )
+        let ordered = transientDisplayOrderIDs.compactMap { displaysByID[$0] }
+        let orderedIDs = Set(ordered.map(\.id))
+        return ordered + displays.filter { !orderedIDs.contains($0.id) }
+    }
+
+    var body: some View {
+        let items = displayedDisplays
+        let order = items.map(\.id)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: displayCardSpacing) {
+                header()
+                ForEach(items) { display in
+                    displayRow(display, displayOrder: order)
+                }
+            }
+            .padding(16)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: order)
+        }
+        .coordinateSpace(name: "displays-scroll")
+        .scrollDisabled(draggedDisplayID != nil)
+        .overlay {
+            GeometryReader { _ in
+                if let draggedDisplayID, let display = displays.first(where: { $0.id == draggedDisplayID }),
+                   let origin = dragStartFrames[draggedDisplayID] {
+                    LiftedDisplayCard(origin: origin, motion: reorderMotion) { row(display, true) }
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in cancelDisplayDrag() }
+        .onChange(of: displays.map(\.id)) { cancelDisplayDrag() }
+        .onDisappear { cancelDisplayDrag() }
+        .tesseraeHapticFeedback(trigger: hapticEvent)
+    }
+
+    private func displayRow(_ display: Item, displayOrder: [String]) -> some View {
+        row(display, false)
+            .accessibilityHint("Tap for details. Long press and drag to reorder.")
+            .accessibilityValue(
+                Text("Display \((displayOrder.firstIndex(of: display.id) ?? 0) + 1) of \(displayOrder.count)")
             )
             .accessibilityActions {
                 if let index = displayOrder.firstIndex(of: display.id) {
@@ -339,22 +293,65 @@ struct DisplaysView: View {
                     }
                 }
             }
-            .task(
-                id: display.previewRefreshID(
-                    generation: model.displayPreviewGeneration
-                )
-            ) {
-                await model.loadDisplayPreview(display)
+            // Reordering needs size only; the recognizer supplies the current origin.
+            // Tracking scroll-relative frames here invalidated the list on every scroll tick.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                displayCardSizes[display.id] = size
             }
+            .opacity(draggedDisplayID == display.id ? 0 : 1)
+            .overlay {
+                if draggedDisplayID == display.id {
+                    RoundedRectangle(
+                        cornerRadius: 16,
+                        style: .continuous
+                    )
+                    .fill(TesseraeTheme.accent.opacity(0.07))
+                    .overlay {
+                        RoundedRectangle(
+                            cornerRadius: 16,
+                            style: .continuous
+                        )
+                        .stroke(
+                            TesseraeTheme.accent.opacity(0.4),
+                            style: StrokeStyle(
+                                lineWidth: 1.5,
+                                dash: [6, 5]
+                            )
+                        )
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .gesture(
+                DisplayReorderLongPressGesture(
+                    onBegan: { currentOrigin in
+                        beginDisplayDrag(
+                            displayID: display.id,
+                            displayOrder: displayOrder,
+                            currentOrigin: currentOrigin
+                        )
+                    },
+                    onChanged: { translation in
+                        guard draggedDisplayID == display.id else {
+                            return
+                        }
+                        reorderMotion.translation = translation
+                        reorderMotion.didMove = reorderMotion.didMove
+                            || abs(translation.height) > 2
+                        updateLiveReorder(translation: translation)
+                    },
+                    onEnded: endDisplayDrag, onCancelled: cancelDisplayDrag
+                )
+            )
     }
 
-    private func moveDisplayForAccessibility(_ display: DisplaySummary, to index: Int) {
+    private func moveDisplayForAccessibility(_ display: Item, to index: Int) {
         guard draggedDisplayID == nil else { return }
-        model.moveDisplay(display.id, to: index)
+        move(display.id, index)
         hapticEvent.trigger(.selection)
         UIAccessibility.post(
             notification: .announcement,
-            argument: String(localized: "\(display.name), display \(index + 1) of \(model.displays.count)")
+            argument: String(localized: "\(name(display)), display \(index + 1) of \(displays.count)")
         )
     }
 
@@ -450,13 +447,11 @@ struct DisplaysView: View {
     }
 
     private func endDisplayDrag() {
-        if let sourceID = draggedDisplayID,
+        if reorderMotion.didMove, let sourceID = draggedDisplayID,
            let finalIndex = transientDisplayOrderIDs?.firstIndex(of: sourceID)
         {
-            model.moveDisplay(sourceID, to: finalIndex)
-            if reorderMotion.didMove {
-                hapticEvent.trigger(.rigidImpact)
-            }
+            move(sourceID, finalIndex)
+            hapticEvent.trigger(.rigidImpact)
         }
         cancelDisplayDrag()
     }
@@ -482,14 +477,13 @@ private final class DisplayReorderMotion {
     }
 }
 
-private struct LiftedDisplayCard: View {
-    let display: DisplaySummary
-    let preview: PreviewImageState?
+private struct LiftedDisplayCard<Card: View>: View {
     let origin: CGRect
     let motion: DisplayReorderMotion
+    @ViewBuilder let card: () -> Card
 
     var body: some View {
-        DisplayCard(display: display, preview: preview)
+        card()
             .frame(width: origin.width, height: origin.height)
             .drawingGroup()
             .scaleEffect(1.015)
@@ -529,6 +523,7 @@ private struct DisplayReorderLongPressGesture: UIGestureRecognizerRepresentable 
     let onBegan: (CGPoint) -> Void
     let onChanged: (CGSize) -> Void
     let onEnded: () -> Void
+    let onCancelled: () -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
         Coordinator()
@@ -578,11 +573,11 @@ private struct DisplayReorderLongPressGesture: UIGestureRecognizerRepresentable 
                     height: location.y - startLocation.y
                 )
             )
-        case .ended, .cancelled:
+        case .ended, .cancelled, .failed:
             guard context.coordinator.didBegin else { return }
             context.coordinator.startLocation = nil
             context.coordinator.didBegin = false
-            onEnded()
+            if recognizer.state == .ended { onEnded() } else { onCancelled() }
         default:
             break
         }
@@ -657,8 +652,7 @@ struct DisplayCardDetails: View {
     let metricsIdentifier: String
     let fallbackIcon: String
     var canonicalIcon: String?
-    var freshness: DisplayFreshness?
-    var lastSeenAt: Date?
+    let freshness: DisplayFreshness
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -684,15 +678,8 @@ struct DisplayCardDetails: View {
                 }
                 if local.isBluetooth {
                     BluetoothModeLabel(compact: true)
-                } else if freshness != nil {
+                } else {
                     Label("Wi-Fi", systemImage: "wifi").labelStyle(.titleAndIcon)
-                } else if let lastSeenAt {
-                    Label {
-                        Text(lastSeenAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                    } icon: {
-                        Image(systemName: "clock")
-                    }
-                    .labelStyle(.titleAndIcon)
                 }
             }
             .font(.caption)
@@ -702,22 +689,19 @@ struct DisplayCardDetails: View {
     }
 
     private var identityIcon: some View {
-        let status = local.isBluetooth ? String(localized: "Bluetooth Mode") : freshness?.label
-        let statusColor = local.isBluetooth ? TesseraeTheme.info : freshness?.color
+        let status = local.isBluetooth ? String(localized: "Bluetooth Mode") : freshness.label
+        let statusColor = local.isBluetooth ? TesseraeTheme.info : freshness.color
         return ZStack(alignment: .bottomTrailing) {
             PhosphorIcon(name: canonicalIcon, size: 19, fallbackSystemName: fallbackIcon)
-            if let statusColor {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                    .overlay { Circle().stroke(TesseraeTheme.surface, lineWidth: 1.5) }
-                    .offset(x: 2, y: 2)
-            }
+            Circle()
+                .fill(statusColor)
+                .frame(width: 8, height: 8)
+                .overlay { Circle().stroke(TesseraeTheme.surface, lineWidth: 1.5) }
+                .offset(x: 2, y: 2)
         }
         .frame(width: 24, height: 24)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(status ?? "")
-        .accessibilityHidden(status == nil)
+        .accessibilityLabel(status)
     }
 }
 

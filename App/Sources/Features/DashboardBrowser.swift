@@ -162,7 +162,7 @@ struct DashboardBrowseNavigation<Content: View, Detail: View>: View {
 
     private var title: String {
         let name = String(localized: "Dashboards")
-        return showsCloudBadge ? name + " ☁︎" : name
+        return showsCloudBadge ? cloudNavigationTitle(name) : name
     }
 
     var body: some View {

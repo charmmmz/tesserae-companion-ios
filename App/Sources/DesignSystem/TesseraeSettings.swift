@@ -116,6 +116,36 @@ struct TesseraeSettingsLabel: View {
     }
 }
 
+struct ConnectionActionLabel: View {
+    let title: LocalizedStringKey
+    let icon: String
+    @ScaledMetric(relativeTo: .body) private var actionIconSize: CGFloat = 22
+
+    var body: some View {
+        HStack(spacing: 13) {
+            PhosphorIcon(name: icon, size: actionIconSize, color: TesseraeTheme.accent)
+            Text(title).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(TesseraeTheme.accent)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(.rect)
+    }
+}
+
+struct ConnectionActions<Actions: View>: View {
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        TesseraeSettingsSection {
+            VStack(spacing: 8) {
+                Divider()
+                actions()
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 struct TesseraeSettingsIdentity: View {
     let title: String
     let subtitle: String

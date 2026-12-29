@@ -503,7 +503,10 @@ The iPhone app uses four top-level areas:
 
 Settings opens full screen from the root toolbar. Use Done to close it and
 Back to return from a detail page. A downward drag leaves Settings open.
-Settings and Server Details scroll only when their content needs more room.
+Settings, Server Details and Cloud Account scroll only when their content
+needs more room. Both detail pages put Connection above server or workspace
+information. Use matching icon sizes, accent and divider for the final actions.
+Keep confirmation for Unpair and Sign Out.
 Tap the current connection for server or Cloud account details. Switch opens
 saved servers and workspaces with a checkmark on the active connection and
 an option to add another.
@@ -626,6 +629,13 @@ omit the battery indicator. Report the RGB bit depth in Device Details.
 
 ### 5.4 Component language
 
+- Displays, Dashboards and Activity use native navigation titles that
+  collapse on scroll. Cloud adds the same cloud mark to each title.
+- Both connection types support display reordering by drag and VoiceOver.
+  Keep the order on this device, scoped to the server or Cloud connection.
+  Cloud uses the last reported contact and a window of three wake cycles
+  (at least five minutes) to estimate freshness. A stale report overrides
+  that window. Without a contact time the status is unknown.
 - Displays home cards show battery and connection type, using a Wi-Fi or
   Bluetooth icon with its label. Signal values belong to device details;
   VoiceOver connection content reports the same type as the visible card.

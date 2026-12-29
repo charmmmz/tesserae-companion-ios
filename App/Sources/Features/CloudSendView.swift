@@ -54,7 +54,7 @@ struct CloudSendSheet: View {
     private var reviewHasExpired: Bool { recoveryExpired || recovery.map { $0.input.expiresAt <= Date() } == true }
     private var unavailableIDs: [String] { selectedIDs.subtracting(devices.map(\.id)).sorted() }
 
-    private var devices: [CloudDevice] { (recovery?.read.devices ?? model.devices).filter { $0.panel.compositionGeometry != nil } }
+    private var devices: [CloudDevice] { (recovery?.read.devices ?? model.sortedDisplays).filter { $0.panel.compositionGeometry != nil } }
     private var selected: [CloudDevice] { devices.filter { selectedIDs.contains($0.id) } }
     private var preview: CloudDevice? { selected.first { $0.id == previewID } ?? selected.first ?? devices.first }
     private var aspect: PanelAspectRatio? {
@@ -223,7 +223,8 @@ struct CloudSendSheet: View {
         do {
             let preferences = try await host.cloudSendPreferences(context: context)
             guard !Task.isCancelled else { return }
-            let selection = CloudShareSelection(devices: devices, preferredIDs: preferences?.deviceIDs ?? [])
+            // Reordering the list must not silently change the default recipient.
+            let selection = CloudShareSelection(devices: model.devices, preferredIDs: preferences?.deviceIDs ?? [])
             selectedIDs = selection.initialIDs
             savedDisplayWarning = selection.selectionWarning
             if let savedFit = preferences?.imageFitMode, [.fit, .fill].contains(savedFit) { fit = savedFit }

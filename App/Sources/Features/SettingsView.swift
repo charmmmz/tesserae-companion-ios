@@ -311,7 +311,6 @@ private struct ServerDetailsView: View {
     @Environment(ConnectionHost.self) private var connectionHost
     @State private var confirmsUnpair = false
     @State private var unpairingSession: CompanionConnectionSession?
-    @ScaledMetric(relativeTo: .body) private var actionIconSize: CGFloat = 22
     let onChooseConnection: () -> Void
 
     var body: some View {
@@ -328,7 +327,7 @@ private struct ServerDetailsView: View {
                         valueColor: model.connectionHealth == .connected ? TesseraeTheme.success : .secondary
                     )
                     Button(action: onChooseConnection) {
-                        actionLabel("Choose Connection", icon: "arrows-left-right")
+                        ConnectionActionLabel(title: "Choose Connection", icon: "arrows-left-right")
                     }
                     .buttonStyle(.plain)
                     .disabled(connectionHost.isSwitching)
@@ -347,14 +346,8 @@ private struct ServerDetailsView: View {
                     }
                 }
 
-                TesseraeSettingsSection {
-                    VStack(spacing: 8) {
-                        Divider()
-                        connectionActions
-                    }
-                    .buttonStyle(.plain)
+                ConnectionActions { connectionActions }
                     .disabled(actionsDisabled)
-                }
             }
         }
         .tesseraeSettingsLayout()
@@ -376,7 +369,7 @@ private struct ServerDetailsView: View {
             Button(role: .destructive) {
                 if let session = model.connectionSession { signOut(session) }
             } label: {
-                actionLabel("Exit Demo", icon: "x")
+                ConnectionActionLabel(title: "Exit Demo", icon: "x")
             }
         } else {
             if model.activeConnectionFence != nil {
@@ -387,7 +380,7 @@ private struct ServerDetailsView: View {
                         if model.activeInstance == nil { dismiss() }
                     }
                 } label: {
-                    actionLabel("Disconnect", icon: "x")
+                    ConnectionActionLabel(title: "Disconnect", icon: "x")
                 }
                 .accessibilityHint("Keep this pairing so you can reconnect later.")
                 .accessibilityIdentifier("disconnect-local-server")
@@ -397,21 +390,11 @@ private struct ServerDetailsView: View {
                 unpairingSession = session
                 confirmsUnpair = true
             } label: {
-                actionLabel("Unpair", icon: "link-break")
+                ConnectionActionLabel(title: "Unpair", icon: "link-break")
             }
             .accessibilityHint("You’ll need a new pairing code to connect again.")
             .accessibilityIdentifier("unpair-local-server")
         }
-    }
-
-    private func actionLabel(_ title: LocalizedStringKey, icon: String) -> some View {
-        HStack(spacing: 13) {
-            PhosphorIcon(name: icon, size: actionIconSize, color: TesseraeTheme.accent)
-            Text(title).fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(TesseraeTheme.accent)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(.rect)
     }
 
     private var actionsDisabled: Bool {

@@ -65,7 +65,7 @@ struct CloudRootView: View {
                     description: Text(model.problem ?? String(localized: "Connect to Tesserae Cloud to see your activity.")))
                     .tesseraeScreenBackground()
                     .toolbar { TesseraeRootToolbar { EmptyView() } }
-                    .navigationTitle("Activity")
+                    .navigationTitle(cloudNavigationTitle(String(localized: "Activity")))
             }
         }
     }
@@ -190,7 +190,7 @@ struct CloudAccountSettings: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if model.needsSignIn || model.isRestricted {
-                        Button("Choose Connection", systemImage: "arrow.triangle.swap", action: onChooseConnection)
+                        chooseConnection
                     } else if let retryAfter = model.retryAfter {
                         TimelineView(.periodic(from: .now, by: 1)) { clock in
                             retryButton.disabled(clock.date < retryAfter)
@@ -209,20 +209,13 @@ struct CloudAccountSettings: View {
                     )
                 }
 
-                TesseraeSettingsSection("Workspace") {
-                    LabeledContent("Role", value: String(localized: account.role == "owner" ? "Owner" : "Member"))
-                    if let context = appleLinkContext { appleLinkRows(context) }
-                    NavigationLink {
-                        CloudUsageSettings(model: model)
-                    } label: {
-                        TesseraeSettingsLabel(title: "Cloud Usage & Features", symbol: "chart.bar")
-                    }
-                }
-
-                TesseraeSettingsSection("Manage") {
+                TesseraeSettingsSection("Connection") {
                     if !model.needsSignIn && !model.isRestricted {
-                        Button("Choose Connection", systemImage: "arrow.left.arrow.right", action: onChooseConnection)
-                            .disabled(host.isSwitching || host.isSigningIn)
+                        if model.problem == nil {
+                            TesseraeSettingsLabel(title: "Status", symbol: "checkmark.circle",
+                                value: String(localized: "Connected"), valueColor: TesseraeTheme.success)
+                        }
+                        chooseConnection
                     }
                     TesseraeSettingsWebLink(
                         title: "Cloud Settings in Browser", symbol: "safari", destination: accountWebURL
@@ -232,23 +225,36 @@ struct CloudAccountSettings: View {
                         destination: AppConfiguration.cloudSetupURL(issuer: model.client.issuer)
                     )
                 }
+
+                TesseraeSettingsSection("Workspace") {
+                    LabeledContent("Role", value: String(localized: account.role == "owner" ? "Owner" : "Member"))
+                    if let context = appleLinkContext { appleLinkRows(context) }
+                    NavigationLink {
+                        CloudUsageSettings(model: model)
+                    } label: {
+                        TesseraeSettingsLabel(title: "Cloud Usage & Features", symbol: "chart.bar")
+                    }
+                }
             } else if model.problem == nil {
                 TesseraeSettingsSection {
                     ProgressView("Loading Cloud…")
                 }
             }
 
-            TesseraeSettingsSection {
-                Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+            ConnectionActions {
+                Button(role: .destructive) {
                     guard host.cloud === model, let context = host.cloudPresentationContext else { return }
                     signOutContext = context
                     confirmsSignOut = true
+                } label: {
+                    ConnectionActionLabel(title: "Sign Out", icon: "sign-out")
                 }
                 .accessibilityIdentifier("cloud-sign-out")
                 .disabled(signingOut || host.isSwitching || host.isSigningIn)
             }
         }
         .tesseraeSettingsLayout()
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         .tesseraeScreenBackground()
         .navigationTitle("Cloud Account")
         .navigationBarTitleDisplayMode(.inline)
@@ -269,6 +275,14 @@ struct CloudAccountSettings: View {
     private var retryButton: some View {
         Button("Retry", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
             .disabled(model.isLoading)
+    }
+
+    private var chooseConnection: some View {
+        Button(action: onChooseConnection) {
+            ConnectionActionLabel(title: "Choose Connection", icon: "arrows-left-right")
+        }
+        .buttonStyle(.plain)
+        .disabled(signingOut || host.isSwitching || host.isSigningIn)
     }
 
     private var appleLinkContext: CloudPresentationContext? {
@@ -423,6 +437,7 @@ private struct CloudUsageSettings: View {
             }
         }
         .tesseraeSettingsLayout()
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         .tesseraeScreenBackground()
         .navigationTitle("Cloud Usage & Features")
         .navigationBarTitleDisplayMode(.inline)

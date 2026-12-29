@@ -53,6 +53,9 @@ capabilities.
 
 ### Changed
 
+- Cloud now uses the same connection controls, scrolling titles and display
+  cards as self-hosted servers. Long-press and drag displays or use VoiceOver
+  to reorder them. Each Cloud workspace remembers its order on this device.
 - Self-hosted and Cloud sends now show a spinner in the bottom-right Send
   button when no percentage is available. Tap it to expand the status to the
   left. Results, Retry and View in Activity appear there too, leaving the

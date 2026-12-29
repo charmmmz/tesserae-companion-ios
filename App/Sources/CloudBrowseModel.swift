@@ -39,6 +39,7 @@ final class CloudBrowseModel {
     private(set) var dashboardThumbnailRevision = 0
     private(set) var collapsedDashboardSectionIDs: Set<String>
     private var dashboardOrderIDs: [String]
+    private var displayOrderIDs: [String]
     private(set) var previews: [String: Preview] = [:]
     private(set) var verifiedDetails: Set<String> = []
     private var previewDates: [String: Date] = [:]
@@ -61,6 +62,7 @@ final class CloudBrowseModel {
         self.preferences = preferences
         self.now = now
         let storageID = client.fence.connectionID.rawValue
+        displayOrderIDs = DisplayOrderPreferences(defaults: preferences).load(for: storageID)
         dashboardOrderKey = "dashboard-order." + storageID
         dashboardSectionsKey = "dashboard-collapsed-sections." + storageID
         dashboardOrderIDs = preferences.stringArray(forKey: dashboardOrderKey) ?? []
@@ -77,8 +79,15 @@ final class CloudBrowseModel {
         DashboardBrowseOrder.sorted(pages, preferredIDs: dashboardOrderIDs) { $0.name }
     }
 
-    var sortedDashboardDisplays: [CloudDevice] {
-        DashboardBrowseOrder.sorted(devices, preferredIDs: []) { $0.name }
+    var sortedDisplays: [CloudDevice] {
+        DashboardBrowseOrder.sorted(devices, preferredIDs: displayOrderIDs) { $0.name }
+    }
+
+    func moveDisplay(_ id: String, to index: Int) {
+        guard let order = DashboardBrowseOrder.moving(id, in: sortedDisplays.map(\.id), to: index),
+              order != displayOrderIDs else { return }
+        displayOrderIDs = order
+        DisplayOrderPreferences(defaults: preferences).save(order, for: fence.connectionID.rawValue)
     }
 
     func assignedDisplayIDs(for page: CloudPage) -> Set<String> {
@@ -355,5 +364,16 @@ final class CloudBrowseModel {
             String(localized: "Access to this Cloud tenant is unavailable. Choose another connection or sign in again.")
         default: error.localizedDescription
         }
+    }
+}
+
+extension CloudDevice {
+    // Cloud reports wake cadence and last contact, but no Companion freshness enum.
+    // Match the self-hosted heartbeat window of three cycles, with a five-minute floor.
+    func freshness(at date: Date) -> DisplayFreshness {
+        guard let lastSeenAt else { return .unknown }
+        if let staleSince, staleSince >= lastSeenAt, staleSince <= date { return .stale }
+        let window = max(300, TimeInterval(sleepInterval) * 3)
+        return date.timeIntervalSince(lastSeenAt) <= window ? .fresh : .stale
     }
 }

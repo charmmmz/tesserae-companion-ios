@@ -1,25 +1,12 @@
 import SwiftUI
 import TesseraeKit
 
-struct CloudNavigationTitle: View {
-    let title: String
-    var compact = false
-    var tenant: String? = nil
+func cloudNavigationTitle(_ title: String) -> String {
+    title + " ☁︎"
+}
 
-    var body: some View {
-        let context = tenant.map { String(localized: "Tesserae Cloud, \($0)") } ?? String(localized: "Tesserae Cloud")
-        HStack(spacing: compact ? 6 : 9) {
-            Text(title)
-                .font(compact ? .headline : .largeTitle.bold())
-                .lineLimit(compact ? 1 : nil)
-            Image(systemName: "cloud")
-                .font(compact ? .subheadline : .title3)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(title), \(context)"))
-        .accessibilityAddTraits(.isHeader)
-    }
+func cloudWorkspaceLabel(_ tenant: String?) -> String {
+    tenant.map { String(localized: "Tesserae Cloud, \($0)") } ?? String(localized: "Tesserae Cloud")
 }
 
 struct CloudResourceList: View {
@@ -34,13 +21,13 @@ struct CloudResourceList: View {
     @Environment(NearbyDeviceManager.self) private var nearby
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selectedDisplay: DisplaySelection?
+    @State private var draggedDisplayID: String?
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
     @State private var connectionsPresented = false
     @State private var pushTarget: CloudDashboardPushTarget?
     @AppStorage("dashboardLayoutMode") private var layoutMode = DashboardLayoutMode.cards
     @State private var query = ""
 
-    private var title: String { isDevice ? String(localized: "Displays") : String(localized: "Dashboards") }
     private var icon: String { isDevice ? "display" : "rectangle.stack" }
     private var ids: [String] { isDevice ? model.devices.map(\.id) : model.pages.map(\.id) }
     private var canPushDashboard: Bool {
@@ -76,8 +63,12 @@ struct CloudResourceList: View {
 
     private var displayNavigation: some View {
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
-            browseContent
-                .navigationBarTitleDisplayMode(.inline)
+            VStack(spacing: 0) { browseContent }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text(cloudWorkspaceLabel(model.snapshot?.account.tenant.name)))
+                .accessibilityIdentifier("cloud-current-tenant")
+                .navigationTitle(cloudNavigationTitle(String(localized: "Displays")))
+                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
                 .toolbar {
                     TesseraeRootToolbar(showsGlobalActions: horizontalSizeClass == .compact || selectedDisplay == nil) {
                         EmptyView()
@@ -119,24 +110,27 @@ struct CloudResourceList: View {
     }
 
     private var browseContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if isDevice {
-                    CloudNavigationTitle(title: title, tenant: model.snapshot?.account.tenant.name)
-                        .accessibilityIdentifier("cloud-current-tenant")
+        Group {
+            if isDevice {
+                ReorderableDisplayList(
+                    displays: model.sortedDisplays, name: { $0.name }, move: model.moveDisplay,
+                    draggedDisplayID: $draggedDisplayID
+                ) {
+                    if let problem = model.problem { readProblem(problem) }
+                    if ids.isEmpty { emptyState }
+                } row: { device, lifted in
+                    displayRow(device, lifted: lifted)
                 }
-                if let problem = model.problem { readProblem(problem) }
-                if ids.isEmpty {
-                    emptyState
-                } else if isDevice {
-                    displays
-                } else {
-                    dashboards
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let problem = model.problem { readProblem(problem) }
+                        if ids.isEmpty { emptyState } else { dashboards }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .frame(maxWidth: isDevice ? 820 : .infinity, alignment: .leading)
-            .padding(16)
-            .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.always)
         .scrollDismissesKeyboard(.interactively)
@@ -161,27 +155,28 @@ struct CloudResourceList: View {
         pushTarget = .init(page: page, context: context, scope: scope, deviceIDs: initialIDs)
     }
 
-    private var displays: some View {
-        LazyVStack(spacing: 14) {
-            ForEach(model.devices) { device in
-                Button {
-                    openDisplay(device)
-                } label: {
-                    CloudDisplayCard(model: model, device: device, loadsPreview: loadsPreviews, previewTransition: previewTransition)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("cloud-device-\(device.id)")
-            }
+    private func displayRow(_ device: CloudDevice, lifted: Bool) -> some View {
+        let local = nearby.displayRecords.presentation(for: device, connectionID: model.fence.connectionID)
+        let freshness = device.freshness(at: .now)
+        return Button {
+            openDisplay(device)
+        } label: {
+            CloudDisplayCard(model: model, device: device, local: local, freshness: freshness,
+                loadsPreview: !lifted && loadsPreviews, previewTransition: lifted ? nil : previewTransition)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("cloud-device-\(device.id)")
+        .displayCardAccessibility(name: device.name, hardware: .init(kind: device.kind),
+            panel: device.panel.displayProfile, local: local, freshness: freshness)
     }
 
     private var loadsPreviews: Bool { isActive && (horizontalSizeClass != .compact || preferredColumn == .sidebar) }
 
     private var dashboards: some View {
         let pages = model.sortedDashboards
-        let displays = model.sortedDashboardDisplays
+        let displays = model.sortedDisplays
         let sections = DashboardBrowseSection.sections(
             items: pages,
             displays: displays.map {
@@ -260,17 +255,17 @@ struct CloudResourceList: View {
 private struct CloudDisplayCard: View {
     let model: CloudBrowseModel
     let device: CloudDevice
+    let local: DisplayBluetoothPresentation
+    let freshness: DisplayFreshness
     let loadsPreview: Bool
-    let previewTransition: PreviewTransition
-    @Environment(NearbyDeviceManager.self) private var nearby
+    let previewTransition: PreviewTransition?
 
     var body: some View {
         let panel = device.panel.displayProfile
-        let local = nearby.displayRecords.presentation(for: device, connectionID: model.fence.connectionID)
         DisplayCardLayout {
             DisplayCardDetails(name: device.name, hardware: DisplayHardwarePresentation(kind: device.kind), panel: panel, local: local,
                 metricsIdentifier: "display-metrics-\(device.id)", fallbackIcon: panel.cardPreviewSymbol,
-                lastSeenAt: local.lastSeenAt(fallback: device.lastSeenAt))
+                freshness: freshness)
         } preview: { canvasSize in
             DisplayCardPreview(displayID: device.id, panel: panel, canvasSize: canvasSize, previewTransition: previewTransition,
                                previewData: local.preview?.data ?? model.deviceCardFrames[device.id]) {
@@ -437,12 +432,9 @@ private struct CloudResourceDetail: View {
         .accessibilityIdentifier("cloud-resource-detail")
         .refreshable { await reloadPreview() }
         .accessibilityAction(named: Text("Reload Preview")) { Task { await reloadPreview() } }
-        .navigationTitle(name)
+        .navigationTitle(cloudNavigationTitle(name))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(id: "cloud-detail-title", placement: .principal) {
-                CloudNavigationTitle(title: name, compact: true)
-            }
             TesseraeRootToolbar(showsGlobalActions: isDevice || horizontalSizeClass != .compact) {
                 if let page, model.verifiedDetails.contains(key), let url = cloudDashboardURL(page, issuer: model.client.issuer) {
                     Link(destination: url) {
@@ -499,7 +491,7 @@ private struct CloudResourceDetail: View {
                     displayPreviewCard(device)
                     if !bluetooth.isBluetooth { nextInLine }
                     DisplayConnectionPowerCard(deviceID: device.id, panel: device.panel.displayProfile,
-                        bluetooth: bluetooth, freshness: .unknown,
+                        bluetooth: bluetooth, freshness: device.freshness(at: .now),
                         lastSeenAt: device.lastSeenAt,
                         signal: device.rssi.map { "\($0.formatted(.number.precision(.fractionLength(0)))) dBm" })
                     DisplayDeviceDetails(deviceID: device.id, kind: device.kind,
@@ -686,7 +678,7 @@ private struct CloudResourceDetail: View {
 
     private func dashboardDetails(_ page: CloudPage) -> some View {
         let assigned = model.assignedDisplayIDs(for: page)
-        let names = model.sortedDashboardDisplays.filter { assigned.contains($0.id) }.map(\.name)
+        let names = model.sortedDisplays.filter { assigned.contains($0.id) }.map(\.name)
         return TesseraeSettingsSection("General") {
             LabeledContent("Name", value: page.name)
             LabeledContent("Type", value: page.kind.capitalized)
@@ -859,7 +851,7 @@ private struct CloudDashboardPushSheet: View {
     @State private var error: String?
 
     private var displays: [DashboardActionTarget] {
-        let available = model.sortedDashboardDisplays.compactMap { device -> DashboardActionTarget? in
+        let available = model.sortedDisplays.compactMap { device -> DashboardActionTarget? in
             guard device.panel.compositionGeometry != nil else { return nil }
             return .init(id: device.id, name: device.name, width: device.panel.width, height: device.panel.height)
         }

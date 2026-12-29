@@ -53,7 +53,6 @@ struct CloudSubmissionActivity: View {
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        CloudNavigationTitle(title: String(localized: "Activity"), tenant: tenant)
                         if let error {
                             Label(error, systemImage: "exclamationmark.circle")
                                 .font(.subheadline).foregroundStyle(.secondary)
@@ -74,6 +73,7 @@ struct CloudSubmissionActivity: View {
                     .padding(16)
                     .frame(maxWidth: .infinity)
                 }
+                .accessibilityLabel(Text(cloudWorkspaceLabel(tenant)))
                 .accessibilityIdentifier("cloud-activity-list")
                 .task(id: revealID) {
                     guard let revealID else { return }
@@ -86,7 +86,7 @@ struct CloudSubmissionActivity: View {
             }
             .tesseraeScreenBackground()
             .tesseraeMessageCenter()
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(cloudNavigationTitle(String(localized: "Activity")))
             .refreshable { requestReload() }
             .toolbar { TesseraeRootToolbar { ActivityFilterMenu(filter: $filter) } }
         }
