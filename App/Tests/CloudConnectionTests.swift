@@ -440,6 +440,71 @@ final class CloudConnectionTests: XCTestCase {
         XCTAssertEqual(reopened.sortedDisplays.map(\.id), reordered)
     }
 
+    func testStatusPollUsesOnlyDevicesAndPreservesDashboardPreviews() async throws {
+        let (model, http) = try await fixture()
+        await model.refresh()
+        let revision = model.dashboardThumbnailRevision
+        let pageIDs = model.pages.map(\.id)
+        await http.reviseDevice()
+        await model.refreshDisplayStatus()
+        XCTAssertEqual(model.devices.first?.name, "Latest device name")
+        XCTAssertEqual(model.pages.map(\.id), pageIDs)
+        XCTAssertEqual(model.dashboardThumbnailRevision, revision)
+        let requests = await http.requests
+        XCTAssertEqual(requests, ["/api/t/bootstrap", "/api/t/devices"])
+        await http.configure(status: -1)
+        await model.refreshDisplayStatus()
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(model.devices.first?.name, "Latest device name")
+    }
+
+    func testStatusPollRespectsRateLimitAndLosingAccessClearsPrivateData() async throws {
+        let clock = CloudTestClock()
+        let (model, http) = try await fixture(clock: clock)
+        await model.refresh()
+        await http.configure(status: 429)
+        await model.refreshDisplayStatus()
+        XCTAssertNotNil(model.retryAfter)
+        await http.configure(status: 200)
+        await model.refreshDisplayStatus()
+        let count = await http.count("/api/t/devices")
+        XCTAssertEqual(count, 1)
+        clock.advance(18)
+        await model.refreshDisplayStatus()
+        XCTAssertNil(model.retryAfter)
+        XCTAssertNil(model.problem)
+        await http.configure(status: 403)
+        await model.refreshDisplayStatus()
+        XCTAssertTrue(model.isRestricted)
+        XCTAssertNil(model.snapshot)
+        await model.refreshDisplayStatus()
+        let finalCount = await http.count("/api/t/devices")
+        XCTAssertEqual(finalCount, 3)
+    }
+
+    func testLateStatusPollCannotOverwriteManualRefreshOrReviveAnOldWorkspace() async throws {
+        for invalidate in [false, true] {
+            let (model, http) = try await fixture()
+            await model.refresh()
+            let path = "/api/t/devices"
+            await http.configure(status: 403)
+            await http.block(path)
+            let poll = Task { await model.refreshDisplayStatus() }
+            try await waitForRequest(http, path: path)
+            await http.configure(status: 200)
+            if invalidate {
+                model.invalidate()
+            } else {
+                await http.reviseDevice()
+                await model.refresh()
+            }
+            await http.release(path)
+            await poll.value
+            XCTAssertFalse(model.isRestricted)
+            XCTAssertEqual(model.devices.first?.name, invalidate ? nil : "Latest device name")
+        }
+    }
+
     func testCloudDisplayFreshnessUsesReportedWakeCycleAndUnknownState() async throws {
         let (model, _) = try await fixture()
         await model.refresh()

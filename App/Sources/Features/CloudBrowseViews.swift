@@ -20,6 +20,7 @@ struct CloudResourceList: View {
     @Environment(ConnectionHost.self) private var host
     @Environment(NearbyDeviceManager.self) private var nearby
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedDisplay: DisplaySelection?
     @State private var draggedDisplayID: String?
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
@@ -61,6 +62,12 @@ struct CloudResourceList: View {
         }
     }
 
+    private var pollsDisplays: Bool {
+        isActive && scenePhase == .active && draggedDisplayID == nil && !connectionsPresented
+            && host.cloud === model && !host.isSwitching && !host.isSigningIn
+            && model.snapshot != nil && !model.needsSignIn && !model.isRestricted
+    }
+
     private var displayNavigation: some View {
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
             VStack(spacing: 0) { browseContent }
@@ -91,6 +98,14 @@ struct CloudResourceList: View {
             )
         }
         .navigationSplitViewStyle(.balanced)
+        .task(id: pollsDisplays) {
+            guard pollsDisplays else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                guard pollsDisplays else { return }
+                await model.refreshDisplayStatus()
+            }
+        }
     }
 
     private var dashboardNavigation: some View {

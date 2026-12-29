@@ -48,6 +48,8 @@ final class CloudBrowseModel {
     private var generation = UUID()
     private var isActive = true
     private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var deviceReadRevision = 0
+    @ObservationIgnored private var pollingDevices = false
     private var previewTasks: [String: Task<Void, Never>] = [:]
     private var dashboardThumbnailTasks: [DashboardThumbnailRequest: Task<Void, Never>] = [:]
     private(set) var retryAfter: Date?
@@ -126,6 +128,7 @@ final class CloudBrowseModel {
         guard isActive else { return }
         guard retryAfter.map({ $0 <= now() }) != false else { return }
         if let refreshTask { await refreshTask.value; return }
+        deviceReadRevision &+= 1
         let generation = generation
         isLoading = true
         let task = Task { [weak self] in
@@ -157,6 +160,32 @@ final class CloudBrowseModel {
         refreshTask = task
         await task.value
     }
+    // Poll only the device projection. A manual reload or a detail read takes
+    // precedence, even if the older response arrives last.
+    func refreshDisplayStatus() async {
+        guard isActive, snapshot != nil, !needsSignIn, !isRestricted, !Task.isCancelled,
+              !pollingDevices, refreshTask == nil, !previewTasks.keys.contains(where: { $0.hasPrefix("device:") }),
+              retryAfter.map({ $0 <= now() }) != false else { return }
+        pollingDevices = true
+        defer { pollingDevices = false }
+        let revision = deviceReadRevision
+        let generation = generation
+        do {
+            let devices = try await client.devices()
+            guard !Task.isCancelled, self.generation == generation, deviceReadRevision == revision,
+                  let current = snapshot else { return }
+            snapshot = CloudBootstrap(account: current.account, devices: devices, pages: current.pages)
+            if hasRateLimitProblem, retryAfter.map({ $0 <= now() }) != false {
+                problem = nil
+                retryAfter = nil
+                hasRateLimitProblem = false
+            }
+        } catch {
+            guard !Task.isCancelled, self.generation == generation, deviceReadRevision == revision else { return }
+            handleCardPreviewError(error)
+        }
+    }
+
     func loadDisplayCardFrame(id: String, version: String) async -> Data? {
         guard isActive, !needsSignIn, !isRestricted,
               retryAfter.map({ $0 <= now() }) != false,
@@ -226,6 +255,7 @@ final class CloudBrowseModel {
         guard isActive else { return }
         let key = Self.key(id, isDevice)
         if let task = previewTasks[key] { await task.value; return }
+        if isDevice { deviceReadRevision &+= 1 }
         visibleDetails.insert(key)
         trimPageCache()
         if let retryAfter, retryAfter > now() {
