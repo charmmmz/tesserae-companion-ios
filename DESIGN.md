@@ -275,8 +275,10 @@ and a chevron for Back. New Folder uses plus. Send and Share composers use a
 paper-plane action in the upper-right toolbar, with progress replacing the icon
 during submission. In-app Send and self-hosted Dashboard Push close on submission. The
 shared session keeps the foreground send alive. Self-hosted and
-Cloud submissions without byte progress show a spinner. Tap to expand the
-destination or status to the left. Outcomes expand automatically. Keep the
+Cloud submissions without byte progress show a spinner. Rotate only the arc
+at a constant speed using a native SwiftUI loop. Keep it turning through
+expansion and collapse, and keep the arc still with Reduce Motion enabled.
+Tap to expand the destination or status to the left. Outcomes expand automatically. Keep the
 circle fixed as the capsule expands and contracts. Fade the details in
 after expansion starts and out before the capsule closes, including on expiry.
 With Reduce Motion, use only the fade. View opens the original Activity
@@ -293,7 +295,9 @@ session owns the authenticated connection until receipt or failure. Replace
 the paper plane with a preparation spinner, then a ring and percentage for
 acknowledged bytes. Tap the ring to expand the display name and progress bar
 to the left without moving the button or page. Tap either to collapse.
-Show a clock while awaiting receipt. Only a confirmed receipt reports success.
+While awaiting receipt, slow the arc from one turn per second to one turn
+every 1.5 seconds and keep the clock inside it still. Only a confirmed receipt
+reports success.
 Screen refresh remains unconfirmed. Keep local storage warnings visible and
 let users reopen a failed still with its crop before explicitly reconnecting.
 The Share extension stays open until receipt.

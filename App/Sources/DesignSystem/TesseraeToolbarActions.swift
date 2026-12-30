@@ -347,13 +347,15 @@ private struct SendStatusButton: View {
             let diameter = waiting ? size - 11 : 30
             ZStack {
                 Circle().stroke(.white.opacity(0.25), lineWidth: 3)
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-                    let period = waiting ? 1.5 : 1.0
-                    let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
-                    Circle()
-                        .trim(from: 0, to: 0.27)
-                        .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(reduceMotion ? -90 : 360 * turn))
+                let arc = Circle()
+                    .trim(from: 0, to: 0.27)
+                    .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                if reduceMotion {
+                    arc
+                } else {
+                    arc.modifier(SendSpinnerRotation(secondsPerTurn: waiting ? 1.5 : 1))
+                        .id(waiting)
                 }
                 if waiting { Image(systemName: "clock") }
             }
@@ -365,6 +367,21 @@ private struct SendStatusButton: View {
         case .info:
             Image(systemName: "info")
         }
+    }
+}
+
+/// Keep the loop on the arc alone. Removing the modifier stops it immediately for Reduce Motion.
+private struct SendSpinnerRotation: ViewModifier {
+    let secondsPerTurn: TimeInterval
+    @State private var spinning = false
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(spinning ? 360 : 0))
+            .animation(spinning ? .linear(duration: secondsPerTurn).repeatForever(autoreverses: false) : nil,
+                       value: spinning)
+            .onAppear { spinning = true }
+            .onDisappear { spinning = false }
     }
 }
 
