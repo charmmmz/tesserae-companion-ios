@@ -28,13 +28,14 @@ struct ActivityView: View {
             supportsHistory: model.supportsHistory,
             filter: visibleFilter
         )
+        let issues = model.activityIssues
         let queuedImages = model.queuedImageRequests.filter {
-            visibleFilter.includesQueuedImage(
+            issues.images[$0.id] != nil || visibleFilter.includesQueuedImage(
                 $0, isActive: model.activeQueuedImageRequestIDs.contains($0.id)
             )
         }
         let queuedLinks = model.queuedLinkRequests.filter {
-            visibleFilter.includesQueuedLink(
+            issues.links[$0.id] != nil || visibleFilter.includesQueuedLink(
                 $0, isActive: model.activeQueuedLinkRequestIDs.contains($0.id)
             )
         }
@@ -44,7 +45,19 @@ struct ActivityView: View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    if isEmpty {
+                    if let reason = issues.sharedState {
+                        ActivityReadIssue(title: "Couldn’t load shared activity", reason: reason)
+                            .accessibilityIdentifier("activity-shared-error")
+                    }
+                    if let reason = issues.imageQueue {
+                        ActivityReadIssue(title: "Couldn’t load queued photos", reason: reason)
+                            .accessibilityIdentifier("activity-photos-error")
+                    }
+                    if let reason = issues.linkQueue {
+                        ActivityReadIssue(title: "Couldn’t load queued links", reason: reason)
+                            .accessibilityIdentifier("activity-links-error")
+                    }
+                    if isEmpty && !issues.hasLoadError {
                         ActivityEmptyState(filter: $filter, description: "Dashboard, photo, and link sends will appear here.")
                     }
                     ForEach(queuedImages) { request in
@@ -137,7 +150,8 @@ struct ActivityView: View {
             title: request.url.host() ?? request.url.absoluteString,
             targets: model.displayNames(for: request.deviceIDs),
             createdAt: request.createdAt,
-            status: ActivityStatusPresentation(queuedLink: request, isActive: busy)
+            status: ActivityStatusPresentation(queuedLink: request, isActive: busy),
+            dataError: model.activityIssues.links[request.id]
         ) {
             cardPreview(
                 image: nil,
@@ -172,7 +186,8 @@ struct ActivityView: View {
             title: String(localized: "Photo"),
             targets: model.displayNames(for: request.deviceIDs),
             createdAt: request.createdAt,
-            status: ActivityStatusPresentation(queuedImage: request, isActive: busy)
+            status: ActivityStatusPresentation(queuedImage: request, isActive: busy),
+            dataError: model.activityIssues.images[request.id]
         ) {
             cardPreview(
                 image: thumbnail,
@@ -354,6 +369,7 @@ struct ActivityView: View {
         targets: String,
         createdAt: Date,
         status: ActivityStatusPresentation,
+        dataError: String? = nil,
         @ViewBuilder artwork: () -> Artwork,
         @ViewBuilder details: @escaping (ActivityDetailMetadata) -> Details
     ) -> some View {
@@ -367,7 +383,7 @@ struct ActivityView: View {
                 statusIdentifier: "\(section.rawValue)-status-\(id)",
                 summaryIdentifier: "\(section.rawValue)-summary-\(id)"
             ),
-            identifier: identifier, isExpanded: expandedEntries.contains(entry),
+            identifier: identifier, dataError: dataError, isExpanded: expandedEntries.contains(entry),
             kind: section == .job ? .preview : .actions,
             onToggle: { expandedEntries.formSymmetricDifference([entry]) }
         ) {

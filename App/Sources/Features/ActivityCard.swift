@@ -17,6 +17,22 @@ struct ActivityCard<Content: View>: View {
     }
 }
 
+/// A queue-wide read can fail before there are any individual cards to annotate.
+struct ActivityReadIssue: View {
+    let title: LocalizedStringKey
+    let reason: String
+
+    var body: some View {
+        ActivityCard {
+            Label(title, systemImage: "exclamationmark.circle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(TesseraeTheme.danger)
+            Text(reason).font(.footnote).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 enum ActivityCardMetrics {
     static let previewSize = CGSize(width: 64, height: 64)
 }
@@ -173,6 +189,7 @@ struct ActivityDisclosureCard<Artwork: View, Details: View>: View {
 
     let summary: ActivitySummary
     let identifier: String
+    var dataError: String? = nil
     let isExpanded: Bool
     let kind: DetailKind
     let onToggle: () -> Void
@@ -198,6 +215,12 @@ struct ActivityDisclosureCard<Artwork: View, Details: View>: View {
             .accessibilityHint(isExpanded ? Text("Collapse activity details") : Text("Expand activity details"))
             .accessibilityIdentifier(identifier)
 
+            if let dataError {
+                Label(dataError, systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(TesseraeTheme.danger)
+                    .accessibilityIdentifier("\(identifier)-error")
+            }
             if kind != .preview { panel }
         }
     }

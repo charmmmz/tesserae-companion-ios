@@ -152,7 +152,9 @@ final class AppModel {
     private let activityThumbnails: any ActivityThumbnailStoring
     private let discovery: any TesseraeDiscovering
     private let connectionTimeout: Duration
-    private(set) var connectionRevision = UUID()
+    private(set) var connectionRevision = UUID() {
+        didSet { activityIssues = ActivityIssues() }
+    }
     private var didAttemptRestore = false
     private var isDisconnecting = false
     private var isSynchronizingSharedState = false
@@ -304,6 +306,19 @@ final class AppModel {
     var historyNextBeforeID: String?
     var activityClearedBefore: Date?
     var activityThumbnailData: [String: Data] = [:]
+    // Queue storage failures describe local actions, not server delivery.
+    // Keep them separate from the persisted request and its duplicate safeguards.
+    struct ActivityIssues {
+        var images: [String: String] = [:]
+        var links: [String: String] = [:]
+        var imageQueue: String?
+        var linkQueue: String?
+        var sharedState: String?
+
+        var hasLoadError: Bool { imageQueue != nil || linkQueue != nil || sharedState != nil }
+    }
+
+    private(set) var activityIssues = ActivityIssues()
     var queuedImageRequests: [SharedImageRequest] = []
     var queuedLinkRequests: [SharedLinkRequest] = []
     var queuedImagePreviewData: [String: Data] = [:]
@@ -1111,8 +1126,8 @@ final class AppModel {
             if connectionRevision == revision { isRefreshing = false }
         }
 
-        await reloadQueuedImages(showErrors: showErrors)
-        await reloadQueuedLinks(showErrors: showErrors)
+        await reloadQueuedImages()
+        await reloadQueuedLinks()
 
         do {
             if supportsHistory {
@@ -2562,7 +2577,7 @@ final class AppModel {
         defer { if retryingImageRevision == revision { retryingImageRevision = nil } }
 
         await reloadQueuedImages()
-        guard connectionRevision == revision else { return }
+        guard connectionRevision == revision, activityIssues.imageQueue == nil else { return }
         for request in queuedImageRequests {
             guard connectionRevision == revision else { return }
             _ = await submitQueuedImage(
@@ -2587,7 +2602,7 @@ final class AppModel {
         defer { if retryingLinkRevision == revision { retryingLinkRevision = nil } }
 
         await reloadQueuedLinks()
-        guard connectionRevision == revision else { return }
+        guard connectionRevision == revision, activityIssues.linkQueue == nil else { return }
         for request in queuedLinkRequests {
             guard connectionRevision == revision else { return }
             _ = await submitQueuedLink(
@@ -2597,7 +2612,7 @@ final class AppModel {
         }
     }
 
-    func reloadQueuedImages(showErrors: Bool = false) async {
+    func reloadQueuedImages() async {
         guard let activeInstance else {
             queuedImageRequests = []
             queuedImagePreviewData = [:]
@@ -2620,20 +2635,21 @@ final class AppModel {
                     return $0.id < $1.id
                 }
             guard connectionRevision == revision, activeStorageID == instanceID else { return }
+            activityIssues.imageQueue = nil
             queuedImageRequests = requests
             let retainedIDs = Set(requests.map(\.id))
+            activityIssues.images = activityIssues.images.filter { retainedIDs.contains($0.key) }
             queuedImagePreviewData = queuedImagePreviewData.filter {
                 retainedIDs.contains($0.key)
             }
         } catch {
             guard connectionRevision == revision, activeStorageID == instanceID else { return }
-            if showErrors {
-                connectionNotice = error.localizedDescription
-            }
+            guard !Task.isCancelled else { return }
+            activityIssues.imageQueue = error.localizedDescription
         }
     }
 
-    func reloadQueuedLinks(showErrors: Bool = false) async {
+    func reloadQueuedLinks() async {
         guard let activeInstance else {
             queuedLinkRequests = []
             return
@@ -2655,12 +2671,14 @@ final class AppModel {
                     return $0.id < $1.id
                 }
             guard connectionRevision == revision, activeStorageID == instanceID else { return }
+            activityIssues.linkQueue = nil
             queuedLinkRequests = requests
+            let retainedIDs = Set(requests.map(\.id))
+            activityIssues.links = activityIssues.links.filter { retainedIDs.contains($0.key) }
         } catch {
             guard connectionRevision == revision, activeStorageID == instanceID else { return }
-            if showErrors {
-                connectionNotice = error.localizedDescription
-            }
+            guard !Task.isCancelled else { return }
+            activityIssues.linkQueue = error.localizedDescription
         }
     }
 
@@ -2696,15 +2714,18 @@ final class AppModel {
             return
         }
 
+        let revision = connectionRevision
         var authorized = request
         if let fence = activeConnectionFence, request.connectionEpoch != fence.epoch {
             do {
                 authorized = try await shareQueue.authorizeLocalRetry(request, instance: activeInstance, fence: fence)
             } catch {
-                connectionNotice = error.localizedDescription
+                guard connectionRevision == revision, !Task.isCancelled else { return }
+                activityIssues.images[request.id] = String(localized: "Couldn’t retry this photo. \(error.localizedDescription)")
                 return
             }
         }
+        guard connectionRevision == revision, !Task.isCancelled else { return }
         _ = await submitQueuedImage(authorized, instance: activeInstance)
     }
 
@@ -2716,11 +2737,14 @@ final class AppModel {
             return
         }
 
+        let revision = connectionRevision
         do {
             try await shareQueue.remove(request)
+            guard connectionRevision == revision else { return }
             removeQueuedImageFromView(request.id)
         } catch {
-            connectionNotice = error.localizedDescription
+            guard connectionRevision == revision, !Task.isCancelled else { return }
+            activityIssues.images[request.id] = String(localized: "Couldn’t discard this photo. \(error.localizedDescription)")
         }
     }
 
@@ -2733,15 +2757,18 @@ final class AppModel {
             return
         }
 
+        let revision = connectionRevision
         var authorized = request
         if let fence = activeConnectionFence, request.connectionEpoch != fence.epoch {
             do {
                 authorized = try await linkShareQueue.authorizeLocalRetry(request, instance: activeInstance, fence: fence)
             } catch {
-                connectionNotice = error.localizedDescription
+                guard connectionRevision == revision, !Task.isCancelled else { return }
+                activityIssues.links[request.id] = String(localized: "Couldn’t retry this link. \(error.localizedDescription)")
                 return
             }
         }
+        guard connectionRevision == revision, !Task.isCancelled else { return }
         _ = await submitQueuedLink(authorized, instance: activeInstance)
     }
 
@@ -2753,11 +2780,15 @@ final class AppModel {
             return
         }
 
+        let revision = connectionRevision
         do {
             try await linkShareQueue.remove(request)
+            guard connectionRevision == revision else { return }
+            activityIssues.links[request.id] = nil
             queuedLinkRequests.removeAll { $0.id == request.id }
         } catch {
-            connectionNotice = error.localizedDescription
+            guard connectionRevision == revision, !Task.isCancelled else { return }
+            activityIssues.links[request.id] = String(localized: "Couldn’t discard this link. \(error.localizedDescription)")
         }
     }
 
@@ -2777,6 +2808,7 @@ final class AppModel {
             return false
         }
 
+        activityIssues.images[request.id] = nil
         activeQueuedImageRequestIDs.insert(request.id)
         defer { activeQueuedImageRequestIDs.remove(request.id) }
 
@@ -2860,6 +2892,7 @@ final class AppModel {
             return false
         }
 
+        activityIssues.links[request.id] = nil
         activeQueuedLinkRequestIDs.insert(request.id)
         defer { activeQueuedLinkRequestIDs.remove(request.id) }
 
@@ -2968,6 +3001,7 @@ final class AppModel {
     }
 
     private func removeQueuedImageFromView(_ requestID: String) {
+        activityIssues.images[requestID] = nil
         queuedImageRequests.removeAll { $0.id == requestID }
         queuedImagePreviewData.removeValue(forKey: requestID)
         ActivityPhotoCache.shared.remove(
@@ -2985,12 +3019,16 @@ final class AppModel {
             return
         }
 
+        let revision = connectionRevision
         isSynchronizingSharedState = true
         defer { isSynchronizingSharedState = false }
 
         do {
+            let loaded = try await stateStore.load()
+            guard connectionRevision == revision, !Task.isCancelled else { return }
+            activityIssues.sharedState = nil
             guard
-                let snapshot = try await stateStore.load(),
+                let snapshot = loaded,
                 snapshot.activeInstance.connectionIdentity.id == activeInstance.connectionIdentity.id,
                 snapshot.connectionFence == activeConnectionFence
             else {
@@ -3007,15 +3045,22 @@ final class AppModel {
                 incoming: retainedActivityJobs(snapshot.jobs)
             )
             await reloadActivityThumbnails(instanceID: storageID(for: activeInstance))
+            try checkConnectionRevision(revision)
             await persistSnapshot(showErrors: false)
 
             for job in jobs where incomingNonterminalIDs.contains(job.id) {
+                try checkConnectionRevision(revision)
                 await updateUntilTerminal(job, instance: activeInstance)
             }
+            try checkConnectionRevision(revision)
             await retryPendingSharedImages()
+            try checkConnectionRevision(revision)
             await retryPendingSharedLinks()
+        } catch is CancellationError {
+            return
         } catch {
-            connectionNotice = error.localizedDescription
+            guard connectionRevision == revision else { return }
+            activityIssues.sharedState = error.localizedDescription
         }
     }
 

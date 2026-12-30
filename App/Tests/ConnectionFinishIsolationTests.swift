@@ -34,8 +34,14 @@ private actor FinishQueue: ShareQueueStoring, LinkShareQueueStoring {
     func imageData(for request: SharedImageRequest) -> Data { Data([1]) }
     func update(_ request: SharedImageRequest) { }
     func update(_ request: SharedLinkRequest) { }
-    func remove(_ request: SharedImageRequest) { }
-    func remove(_ request: SharedLinkRequest) { }
+    func remove(_ request: SharedImageRequest) throws {
+        if failOld { throw ConnectionError.unavailable }
+        images.removeAll { $0.id == request.id }
+    }
+    func remove(_ request: SharedLinkRequest) throws {
+        if failOld { throw ConnectionError.unavailable }
+        links.removeAll { $0.id == request.id }
+    }
     func purge(expiredBefore date: Date) { }
 }
 
@@ -84,6 +90,61 @@ private actor PairPreparationHTTP: TesseraeHTTPTransporting {
         for _ in 0..<1000 { if await predicate() { return }; try await Task.sleep(for: .milliseconds(1)) }
         Issue.record("Did not reach held queue/credential boundary"); throw CancellationError()
     }
+    @Test func failedActionsBelongToTheirTaskAndClearOnRemovalOrSwitch() async {
+        let queue = FinishQueue()
+        let bound = self.model(queue: queue)
+        bound.activeInstance = instance("A")
+        bound.connectionMode = .live
+        let image = SharedImageRequest(id: "same", instanceID: "A", fileName: "a.png", contentType: "image/png",
+                                       fit: .fit, deviceIDs: ["desk"])
+        let link = SharedLinkRequest(id: "same", instanceID: "A", url: URL(string: "https://a.invalid")!,
+                                     kind: .webpage, fit: .fit, deviceIDs: ["desk"])
+        bound.queuedImageRequests = [image]
+        bound.queuedLinkRequests = [link]
+        await queue.configure(images: [image], links: [link], fail: true)
+        await bound.discardQueuedImage(image)
+        #expect(bound.activityIssues.images[image.id] != nil)
+        #expect(bound.activityIssues.links.isEmpty)
+        await bound.discardQueuedLink(link)
+        #expect(bound.activityIssues.links[link.id] != nil)
+        #expect(!bound.activityIssues.hasLoadError)
+        #expect(bound.connectionNotice == nil)
+        await queue.configure(images: [image], links: [link])
+        await bound.discardQueuedImage(image)
+        #expect(bound.queuedImageRequests.isEmpty)
+        #expect(bound.activityIssues.images.isEmpty)
+        #expect(bound.activityIssues.links[link.id] != nil)
+        bound.suspendForConnectionSwitch()
+        #expect(bound.activityIssues.links.isEmpty)
+    }
+
+    @Test func failedQueueReadsClearIndependentlyOnRecovery() async throws {
+        let queue = FinishQueue()
+        let bound = self.model(queue: queue)
+        bound.activeInstance = instance("A")
+        bound.connectionMode = .live
+        await queue.configure(images: [], links: [], fail: true)
+        let images = Task { await bound.reloadQueuedImages() }
+        let links = Task { await bound.reloadQueuedLinks() }
+        try await wait {
+            let image = await queue.imageWaiting
+            let link = await queue.linkWaiting
+            return image && link
+        }
+        await queue.release()
+        await images.value
+        await links.value
+        #expect(bound.activityIssues.imageQueue != nil)
+        #expect(bound.activityIssues.linkQueue != nil)
+        #expect(bound.connectionNotice == nil)
+        await queue.configure(images: [], links: [])
+        await bound.reloadQueuedImages()
+        #expect(bound.activityIssues.imageQueue == nil)
+        #expect(bound.activityIssues.linkQueue != nil)
+        await bound.reloadQueuedLinks()
+        #expect(!bound.activityIssues.hasLoadError)
+    }
+
     @Test(arguments: [false, true])
     func oldQueueLoadCannotReplaceNewConnectionCardsOrError(fail: Bool) async throws {
         let queue = FinishQueue()
@@ -95,18 +156,19 @@ private actor PairPreparationHTTP: TesseraeHTTPTransporting {
         let linkB = SharedLinkRequest(id: "link-B", instanceID: b.id, url: URL(string: "https://b.invalid")!, kind: .webpage, fit: .fit, deviceIDs: ["same"])
         await queue.configure(images: [imageA], links: [linkA], fail: fail)
         bound.activeInstance = a; bound.connectionMode = .live
-        let oldImages = Task { await bound.reloadQueuedImages(showErrors: true) }
-        let oldLinks = Task { await bound.reloadQueuedLinks(showErrors: true) }
+        let oldImages = Task { await bound.reloadQueuedImages() }
+        let oldLinks = Task { await bound.reloadQueuedLinks() }
         try await wait { let image = await queue.imageWaiting; let link = await queue.linkWaiting; return image && link }
         bound.suspendForConnectionSwitch(); bound.activeInstance = b; bound.connectionMode = .live
         bound.connectionNotice = "B notice"; bound.queuedImagePreviewData = [imageB.id: Data([8])]
         await queue.configure(images: [imageB], links: [linkB])
-        await bound.reloadQueuedImages(showErrors: true); await bound.reloadQueuedLinks(showErrors: true)
+        await bound.reloadQueuedImages(); await bound.reloadQueuedLinks()
         await queue.release(); await oldImages.value; await oldLinks.value
         #expect(bound.queuedImageRequests.map(\.id) == [imageB.id])
         #expect(bound.queuedLinkRequests.map(\.id) == [linkB.id])
         #expect(bound.queuedImagePreviewData[imageB.id] == Data([8]))
         #expect(bound.connectionNotice == "B notice")
+        #expect(!bound.activityIssues.hasLoadError)
     }
     @Test func oldPrepareCleanupCannotClearNewPrepareBusyState() async throws {
         let http = PairPreparationHTTP(), credentials = InMemoryCredentialStore(), queue = FinishQueue()

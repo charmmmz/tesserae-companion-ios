@@ -147,6 +147,15 @@
 "Displays" = "显示屏";
 "Refresh Displays before sending an image." = "发送图片前，请先刷新显示屏。";
 "No Activity Yet" = "暂无活动";
+"Couldn’t retry this photo. %@" = "无法重试这张照片。%@";
+"Couldn’t retry this link. %@" = "无法重试这个链接。%@";
+"Couldn’t discard this photo. %@" = "无法移除这张照片。%@";
+"Couldn’t discard this link. %@" = "无法移除这个链接。%@";
+"Couldn’t load shared activity" = "无法读取分享活动";
+"Couldn’t load queued photos" = "无法读取待发送照片";
+"Couldn’t load queued links" = "无法读取待发送链接";
+"Couldn’t load send results" = "无法读取发送结果";
+"Couldn’t load pending items" = "无法读取待处理任务";
 "Dashboard and photo sends will appear here." = "发送仪表盘和照片的记录会显示在这里。";
 "Dashboard, photo, and link sends will appear here." = "发送仪表盘、照片和链接的记录会显示在这里。";
 "Photo" = "照片";

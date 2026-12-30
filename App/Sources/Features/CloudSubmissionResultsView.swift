@@ -32,6 +32,9 @@ struct CloudSubmissionActivity: View {
     @State private var pendingPresentation = CloudPendingPresentationState()
     @State private var historyError: String?
     @State private var pendingError: String?
+    @State private var pendingIssues: [UUID: String] = [:]
+    @State private var resultIssues: [UUID: String] = [:]
+    @State private var resultReadIssues: [UUID: String] = [:]
     @State private var didLoadResults = false
 
     private var error: String? { historyError ?? pendingError }
@@ -41,7 +44,10 @@ struct CloudSubmissionActivity: View {
     }
 
     private var visibleHistory: [CloudSubmissionBatch] {
-        history.filter { filter.includes(needsAttention: CloudBatchStatus.needsAttention($0)) }
+        history.filter {
+            resultIssues[$0.id] != nil || resultReadIssues[$0.id] != nil
+                || filter.includes(needsAttention: CloudBatchStatus.needsAttention($0))
+        }
     }
 
     var body: some View {
@@ -53,10 +59,13 @@ struct CloudSubmissionActivity: View {
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        if let error {
-                            Label(error, systemImage: "exclamationmark.circle")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                        if let historyError {
+                            ActivityReadIssue(title: "Couldn’t load send results", reason: historyError)
                                 .accessibilityIdentifier("cloud-results-error")
+                        }
+                        if let pendingError {
+                            ActivityReadIssue(title: "Couldn’t load pending items", reason: pendingError)
+                                .accessibilityIdentifier("cloud-pending-load-error")
                         }
                         ForEach(pending) { input in
                             pendingCard(input)
@@ -91,7 +100,8 @@ struct CloudSubmissionActivity: View {
             .toolbar { TesseraeRootToolbar { ActivityFilterMenu(filter: $filter) } }
         }
         .sheet(item: $pendingPresentation.item, onDismiss: requestReload) { selection in
-            CloudPendingInputSheet(input: selection.input, context: context) { id in
+            CloudPendingInputSheet(input: selection.input, context: context,
+                                   actionError: $pendingIssues[selection.input.id]) { id in
                 if let accepted = pendingPresentation.accept(id, from: selection.id) { resultToReveal = accepted }
             }
         }
@@ -155,6 +165,9 @@ struct CloudSubmissionActivity: View {
             guard !Task.isCancelled else { return }
             host.withCurrentCloudPresentation(context) {
                 history = results
+                let retained = Set(results.map(\.id))
+                resultIssues = resultIssues.filter { retained.contains($0.key) }
+                resultReadIssues = resultReadIssues.filter { retained.contains($0.key) }
                 didLoadResults = true
                 historyError = nil
                 expandedIDs.formIntersection(results.lazy.map(\.id))
@@ -178,6 +191,8 @@ struct CloudSubmissionActivity: View {
             guard !Task.isCancelled else { return }
             host.withCurrentCloudPresentation(context) {
                 pending = inputs
+                let retained = Set(inputs.map(\.id))
+                pendingIssues = pendingIssues.filter { retained.contains($0.key) }
                 pendingError = nil
             }
         } catch {
@@ -211,6 +226,11 @@ struct CloudSubmissionActivity: View {
                         .frame(width: ActivityCardMetrics.previewSize.width, height: ActivityCardMetrics.previewSize.height)
                         .background(TesseraeTheme.surfaceInset, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityHidden(true)
+                }
+                if let issue = pendingIssues[input.id] {
+                    Label(issue, systemImage: "exclamationmark.circle")
+                        .font(.footnote).foregroundStyle(TesseraeTheme.danger)
+                        .accessibilityIdentifier("cloud-pending-issue-\(input.id.uuidString)")
                 }
             }
         }
@@ -251,13 +271,16 @@ struct CloudSubmissionActivity: View {
                 allowsStatusWrap: attention
             ),
             identifier: "cloud-result-\(batch.id.uuidString)",
+            dataError: expandedIDs.contains(batch.id) ? nil : resultReadIssues[batch.id] ?? resultIssues[batch.id],
             isExpanded: expandedIDs.contains(batch.id), kind: .perDisplay,
             onToggle: { expandedIDs.formSymmetricDifference([batch.id]) }
         ) {
             CloudActivityThumbnail(batch: batch, context: context)
         } details: { metadata in
             metadata
-            CloudSubmissionResultView(historyBatch: batch, context: context, isActive: isActive, onChanged: requestReload) {
+            CloudSubmissionResultView(historyBatch: batch, context: context, isActive: isActive,
+                                      error: $resultReadIssues[batch.id], actionError: $resultIssues[batch.id],
+                                      onChanged: requestReload) {
                 resultToReveal = $0
             }
         }
@@ -330,6 +353,8 @@ private struct CloudSubmissionResultView: View {
     private var id: UUID { historyBatch.id }
     let context: CloudPresentationContext
     let isActive: Bool
+    @Binding var error: String?
+    @Binding var actionError: String?
     let onChanged: () -> Void
     let onResent: (UUID) -> Void
     @Environment(ConnectionHost.self) private var host
@@ -342,8 +367,6 @@ private struct CloudSubmissionResultView: View {
     @State private var mediaHidden = false
     @State private var selectedIDs: Set<String> = []
     @State private var decision = UUID()
-    @State private var error: String?
-    @State private var actionError: String?
     @State private var isResending = false
     @State private var confirmResend = false
     @State private var confirmDeleteMedia = false
@@ -772,13 +795,13 @@ private func nextCloudResultUpdate(_ batches: [CloudSubmissionBatch]) -> TimeInt
 private struct CloudPendingInputSheet: View {
     let input: CloudPendingInput
     let context: CloudPresentationContext
+    @Binding var actionError: String?
     let onAccepted: (UUID) -> Void
     @Environment(ConnectionHost.self) private var host
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var review: CloudPendingReview?
     @State private var preview: UIImage?
-    @State private var actionError: String?
     @State private var completion: CloudEntryCompletion?
     @State private var isBusy = false
     @State private var showReview = false
@@ -904,7 +927,7 @@ private struct CloudPendingInputSheet: View {
         Task {
             defer { isBusy = false }
             do { try await host.discardCloudPending(input, context: context); dismiss() }
-            catch { actionError = error.localizedDescription; revision = UUID() }
+            catch { actionError = error.localizedDescription }
         }
     }
 }

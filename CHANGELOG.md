@@ -67,6 +67,9 @@ capabilities.
 
 ### Changed
 
+- Activity now shows data errors on the affected task, even when it is
+  collapsed. If an entire queue cannot load, Activity names the affected
+  queue without interrupting other screens.
 - While Displays is active, Companion checks Cloud display status every
   15 seconds. The Share Sheet follows the saved display order for each
   Cloud workspace without changing the default recipient.

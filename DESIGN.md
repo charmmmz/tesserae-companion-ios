@@ -251,6 +251,10 @@ the floating Send button position and never reserves a top inset. Page notices
 and send feedback have independent timers, so an upload notice cannot hide
 a send. Outside the tabs, Nearby Devices and Settings show the same control
 above the bottom safe area only while there is transfer feedback.
+Keep data errors with the affected Activity entry, including in its collapsed
+state and the Needs Attention filter. If a whole queue or shared history is
+unreadable, show the issue inside Activity until that source loads again.
+
 Gallery density follows the available width without
 overwriting the saved preference. Resizing cancels an unfinished display
 reorder without committing it. BLE connection ownership remains in NearbyDeviceManager;

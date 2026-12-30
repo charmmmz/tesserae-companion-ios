@@ -149,6 +149,9 @@ On self-hosted servers and Tesserae Cloud, the floating Send button shows a
 spinner while a submission is in progress. Tap it to view the status. If the
 result is uncertain, choose **View** to check Activity before sending again.
 
+Activity shows data errors
+on the affected task, or in the list when an entire queue cannot load.
+
 **Manual (Bluetooth)** hides Wi-Fi and server controls on all supported
 displays. Switch back to **Automatic (Wi-Fi)** to manage the network.
 Sending a Bluetooth photo from Send or Nearby Devices closes the editor immediately.
