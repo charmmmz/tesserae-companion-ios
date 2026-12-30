@@ -24,16 +24,6 @@ struct DisplayNextUpdateContent: View {
     private var accent: Color { certainty == .scheduled ? TesseraeTheme.info : TesseraeTheme.warning }
 
     var body: some View {
-        if let scheduledAt {
-            TimelineView(.animation) { context in
-                content(now: context.date, scheduledAt: scheduledAt)
-            }
-        } else {
-            content(now: .now, scheduledAt: nil)
-        }
-    }
-
-    private func content(now: Date, scheduledAt: Date?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -51,7 +41,7 @@ struct DisplayNextUpdateContent: View {
 
                 if let scheduledAt {
                     VStack(alignment: .trailing, spacing: 2) {
-                        timing(scheduledAt, now: now)
+                        timing(scheduledAt)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(accent)
                         Text(scheduledAt, format: .dateTime.weekday(.abbreviated).hour().minute())
@@ -63,10 +53,14 @@ struct DisplayNextUpdateContent: View {
             }
 
             if let progress {
-                let total = max(progress.end.timeIntervalSince(progress.start), 1)
-                ProgressView(value: min(max(now.timeIntervalSince(progress.start), 0), total), total: total)
-                    .tint(accent)
-                    .accessibilityLabel("Time until next update")
+                let end = max(progress.end, progress.start.addingTimeInterval(1))
+                ProgressView(timerInterval: progress.start...end, countsDown: false) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .tint(accent)
+                .accessibilityLabel("Time until next update")
             }
 
             HStack(spacing: 8) {
@@ -82,11 +76,13 @@ struct DisplayNextUpdateContent: View {
         }
     }
 
-    @ViewBuilder private func timing(_ scheduledAt: Date, now: Date) -> some View {
-        if scheduledAt <= now.addingTimeInterval(10) {
-            Text("Waiting for display…")
-        } else {
-            Text(scheduledAt, style: .relative)
+    private func timing(_ scheduledAt: Date) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            if scheduledAt <= context.date.addingTimeInterval(10) {
+                Text("Waiting for display…")
+            } else {
+                Text(scheduledAt, style: .relative)
+            }
         }
     }
 }

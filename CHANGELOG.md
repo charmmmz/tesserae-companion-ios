@@ -42,7 +42,8 @@ capabilities.
 ### Fixed
 
 - The Send spinner now turns smoothly on self-hosted servers and Cloud,
-  including while waiting for a Bluetooth receipt.
+  including while waiting for a Bluetooth receipt. Display details update
+  the Next in Line countdown without redrawing the entire card each frame.
 - The floating Send button expands and contracts smoothly while the text
   and progress bar fade in and out, including when a result expires.
   With Reduce Motion enabled, only the fade remains.
