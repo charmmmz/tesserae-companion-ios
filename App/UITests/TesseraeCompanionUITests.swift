@@ -220,23 +220,29 @@ final class TesseraeCompanionUITests: XCTestCase {
         app.launchEnvironment["TESSERAE_SERVER_URL"] = "http://127.0.0.1:9"
         app.launchEnvironment["TESSERAE_PAIRING_CODE"] = "123456"
         app.launch()
-        XCTAssertTrue(app.buttons["offline-nearby-devices"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["Server unavailable"].waitForExistence(timeout: 10))
-        let recoveryShot = XCTAttachment(screenshot: app.screenshot())
-        recoveryShot.name = "Offline recovery and cached displays"
-        recoveryShot.lifetime = .keepAlways
-        add(recoveryShot)
-        app.buttons["offline-nearby-devices"].tap()
+        let send = app.buttons["root-send-action"]
+        let offline = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Server connection issue"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [offline], timeout: 10), .completed)
+        XCTAssertEqual(send.frame.width, 56, accuracy: 1)
+        XCTAssertFalse(app.descendants(matching: .any)["connection-recovery"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["connection-message-capsule"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Retry"].exists)
+        readabilityAttachment(app, "Offline recovery and cached displays")
+        send.tap()
+        let server = app.buttons["send-display-e1004-desk"]
+        XCTAssertTrue(server.waitForExistence(timeout: 5))
+        XCTAssertFalse(server.isEnabled)
+        XCTAssertFalse(server.isSelected)
+        XCTAssertFalse(app.buttons["send-submit"].isEnabled)
+        app.buttons["root-send-close"].tap()
+        app.buttons["root-settings"].tap()
+        let nearby = app.buttons["Nearby Setup & Maintenance"]
+        XCTAssertTrue(nearby.waitForExistence(timeout: 5))
+        nearby.tap()
         XCTAssertTrue(app.navigationBars["Nearby Displays"].waitForExistence(timeout: 3))
-        let nearbyDone = app.buttons["nearby-displays-done"]
-        XCTAssertTrue(nearbyDone.isHittable)
-        XCTAssertGreaterThan(nearbyDone.frame.midX, app.frame.midX)
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Offline Bluetooth maintenance"
-        shot.lifetime = .keepAlways
-        add(shot)
-        app.buttons["Done"].tap()
-        app.buttons["choose-server"].tap()
+        readabilityAttachment(app, "Offline Bluetooth maintenance")
+        app.navigationBars["Nearby Displays"].buttons.element(boundBy: 0).tap()
+        app.buttons["choose-connection"].tap()
         XCTAssertTrue(app.navigationBars["Tesserae Connections"].waitForExistence(timeout: 3))
         app.segmentedControls["connection-type"].buttons["Self-Hosted"].tap()
         XCTAssertTrue(app.staticTexts["self-hosted-discovery-empty"].waitForExistence(timeout: 3))
@@ -249,7 +255,37 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Connect"].isEnabled)
         app.navigationBars["Connect Manually"].buttons["Cancel"].tap()
         app.navigationBars["Tesserae Connections"].buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["choose-server"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["choose-connection"].waitForExistence(timeout: 3))
+    }
+
+    func testOfflineSendDiscoversBluetoothInTheComposer() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_OFFLINE_RESTORE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_BLE"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_PICPAK_PHOTO"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_SEND_BLUETOOTH"] = "1"
+        app.launchEnvironment["TESSERAE_UI_TEST_COLOR_SCHEME"] = "dark"
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let send = app.buttons["root-send-action"]
+        let offline = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "服务器连接异常"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [offline], timeout: 10), .completed)
+        let frame = send.frame
+        readabilityAttachment(app, "Server connection issue in Chinese")
+        send.tap()
+        let target = app.buttons["send-display-picpak-kitchen"]
+        XCTAssertTrue(target.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        scrollToButton(target, app: app)
+        XCTAssertFalse(target.isSelected)
+        target.tap()
+        XCTAssertTrue(target.isSelected)
+        XCTAssertFalse(app.buttons["send-display-e1004-desk"].isEnabled)
+        readabilityAttachment(app, "Offline Bluetooth selection in Chinese")
+        app.buttons["root-send-close"].tap()
+        XCTAssertTrue(send.waitForExistence(timeout: 3))
+        XCTAssertEqual(send.frame, frame)
+        readabilityAttachment(app, "Offline badge on the Send button")
     }
 
     func testOnboardingOffersBluetoothWithoutPairing() {
@@ -1701,8 +1737,8 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Displays"].waitForExistence(timeout: 5))
         let originalNavigationFrame = app.navigationBars["Displays"].frame
         let originalSendFrame = app.buttons["root-send-action"].frame
-        let originalLayout = XCTAttachment(screenshot: app.screenshot())
-        originalLayout.name = "Gallery Layout Without Message"; originalLayout.lifetime = .keepAlways; add(originalLayout)
+        let originalCardFrame = app.buttons["display-card-e1004-desk"].frame
+        readabilityAttachment(app, "Gallery Layout Without Message")
         app.terminate()
         app.launchEnvironment["TESSERAE_UI_TEST_GALLERY_UPLOAD_CAPSULE"] = "1"
         app.launch()
@@ -1712,37 +1748,33 @@ final class TesseraeCompanionUITests: XCTestCase {
         )
         app.onboardingShortcut("onboarding-demo").tap()
 
-        let capsule = app.buttons["gallery-upload-capsule"]
-        XCTAssertTrue(capsule.waitForExistence(timeout: 3))
-        XCTAssertEqual(capsule.label, "Uploading 2 of 5")
-        XCTAssertGreaterThanOrEqual(capsule.frame.height, 44)
+        let upload = app.buttons["gallery-upload-button"]
+        XCTAssertTrue(upload.waitForExistence(timeout: 3))
+        XCTAssertEqual(upload.label, "Uploading 2 of 5")
+        XCTAssertFalse(app.buttons["gallery-upload-capsule"].exists)
         XCTAssertFalse(app.navigationBars["Upload Details"].exists)
         let sendAction = app.buttons["root-send-action"]
-        XCTAssertTrue(sendAction.exists)
-        XCTAssertGreaterThan(sendAction.frame.midX, app.frame.midX)
         XCTAssertTrue(sendAction.isHittable)
-        XCTAssertFalse(capsule.frame.intersects(sendAction.frame))
-        XCTAssertLessThanOrEqual(capsule.frame.maxY, sendAction.frame.minY)
+        XCTAssertEqual(upload.frame.maxX, sendAction.frame.minX - 10, accuracy: 1)
+        XCTAssertEqual(upload.frame.midY, sendAction.frame.midY, accuracy: 1)
+        readabilityAttachment(app, "Gallery Upload Preview")
+        XCTAssertTrue(upload.wait(for: \.frame.size.width, toEqual: 48, timeout: 5))
+        XCTAssertEqual(upload.frame.height, 48, accuracy: 1)
+        XCTAssertEqual(upload.frame.maxX, sendAction.frame.minX - 10, accuracy: 1)
+        XCTAssertEqual(upload.frame.midY, sendAction.frame.midY, accuracy: 1)
         XCTAssertEqual(sendAction.frame.minY, originalSendFrame.minY, accuracy: 1)
         XCTAssertEqual(sendAction.frame.minX, originalSendFrame.minX, accuracy: 1)
         let navigationFrame = app.navigationBars["Displays"].frame
         XCTAssertEqual(navigationFrame.minY, originalNavigationFrame.minY, accuracy: 1)
         XCTAssertEqual(navigationFrame.height, originalNavigationFrame.height, accuracy: 1)
-        XCTAssertEqual(capsule.frame.minY, navigationFrame.minY + 8, accuracy: 2)
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertTrue(tabBar.exists)
-        XCTAssertLessThan(capsule.frame.midY, app.frame.midY)
-        XCTAssertLessThanOrEqual(capsule.frame.maxY, tabBar.frame.minY)
-        XCTAssertGreaterThanOrEqual(app.buttons["display-card-e1004-desk"].frame.minY, capsule.frame.maxY)
-        let geometry = XCTAttachment(string: "capsule=\(capsule.frame)\nnavigationBefore=\(originalNavigationFrame)\nnavigationDuring=\(navigationFrame)")
-        geometry.name = "Gallery Upload Capsule Geometry"; geometry.lifetime = .keepAlways; add(geometry)
-
-        let capsuleScreenshot = XCTAttachment(screenshot: app.screenshot())
-        capsuleScreenshot.name = "Gallery Upload Capsule"
-        capsuleScreenshot.lifetime = .keepAlways
-        add(capsuleScreenshot)
-
-        capsule.tap()
+        XCTAssertEqual(app.buttons["display-card-e1004-desk"].frame.minY, originalCardFrame.minY, accuracy: 1)
+        XCTAssertLessThanOrEqual(upload.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        readabilityAttachment(app, "Gallery Upload Circles")
+        sendAction.tap()
+        XCTAssertTrue(app.buttons["root-send-close"].waitForExistence(timeout: 3))
+        app.buttons["root-send-close"].tap()
+        XCTAssertTrue(upload.waitForExistence(timeout: 2))
+        upload.tap()
 
         XCTAssertTrue(
             app.navigationBars["Upload Details"].waitForExistence(timeout: 3)
@@ -1754,7 +1786,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         detailsScreenshot.lifetime = .keepAlways
         add(detailsScreenshot)
         app.buttons["Done"].tap()
-        XCTAssertTrue(capsule.waitForExistence(timeout: 2))
+        XCTAssertTrue(upload.waitForExistence(timeout: 2))
         app.buttons["root-settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
         app.buttons["Done"].tap()
@@ -2940,6 +2972,7 @@ final class TesseraeCompanionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["TESSERAE_USE_IN_MEMORY_CREDENTIALS"] = "1"
         app.launchEnvironment["TESSERAE_UI_TEST_DEMO_LATENCY_MS"] = "1100"
+        app.launchEnvironment["TESSERAE_UI_TEST_GALLERY_UPLOAD_CAPSULE"] = "1"
         app.launchArguments += ["-dashboardLayoutMode", "cards", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.onboardingShortcut("onboarding-demo").tap()
@@ -2968,6 +3001,10 @@ final class TesseraeCompanionUITests: XCTestCase {
         XCTAssertTrue(details.waitForExistence(timeout: 2))
         XCTAssertTrue(details.label.contains("Desk"))
         XCTAssertLessThanOrEqual(details.frame.maxX, progress.frame.minX + 1)
+        let upload = app.buttons["gallery-upload-button"]
+        XCTAssertTrue(upload.isHittable)
+        XCTAssertLessThanOrEqual(upload.frame.maxX, details.frame.minX)
+        XCTAssertEqual(upload.frame.midY, progress.frame.midY, accuracy: 1)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Dashboard Push status"
         screenshot.lifetime = .keepAlways

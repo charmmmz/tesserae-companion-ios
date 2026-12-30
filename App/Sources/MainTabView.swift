@@ -37,6 +37,7 @@ struct TesseraeSettingsToolbarButton: View {
 struct TesseraeSendButton: View {
     @Environment(CompanionPresentation.self) private var presentation
     @State private var hapticEvent = TesseraeHapticEvent()
+    var serverOffline = false
 
     var body: some View {
         Button("Send", systemImage: "paperplane.fill") {
@@ -44,6 +45,7 @@ struct TesseraeSendButton: View {
             presentation.sheet = .send
         }
         .tesseraeHapticFeedback(trigger: hapticEvent)
+        .accessibilityValue(serverOffline ? Text("Server connection issue") : Text(""))
         .accessibilityHint("Opens the Send composer.")
         .accessibilityIdentifier("root-send-action")
         .disabled(presentation.sendSubmission.isSubmitting)
@@ -81,7 +83,8 @@ struct MainTabView: View {
 
     var body: some View {
         tabs
-            .tesseraeTabSendChrome(isEnabled: selection != .dashboards || dashboardRoute == nil)
+            .tesseraeTabSendChrome(isEnabled: selection != .dashboards || dashboardRoute == nil,
+                                    serverOffline: model.isServerOffline)
             .sheet(isPresented: presentation.isPresented(.send)) {
                 SendComposerSheet { presentation.sheet = nil }
             }
@@ -176,10 +179,7 @@ struct MainTabView: View {
         let kind: TesseraeMessageKind
         let priority: TesseraeMessagePriority
         if galleryUploads.isWorking {
-            let fraction = counts.finished == 0
-                ? nil
-                : Double(counts.finished) / Double(max(counts.total, 1))
-            kind = .progress(fraction: fraction)
+            kind = .progress(fraction: Double(counts.finished) / Double(max(counts.total, 1)))
             priority = .normal
         } else if counts.failed > 0 {
             kind = .error
@@ -196,7 +196,9 @@ struct MainTabView: View {
                 kind: kind,
                 lifetime: .persistent,
                 priority: priority,
-                accessibilityIdentifier: "gallery-upload-capsule",
+                systemImage: galleryUploads.isWorking ? "tray.and.arrow.up"
+                    : counts.failed > 0 ? "exclamationmark.triangle.fill" : "checkmark",
+                accessibilityIdentifier: "gallery-upload-button",
                 accessibilityHint: String(localized: "Show Upload Details"),
                 haptic: galleryUploads.isWorking
                     ? nil

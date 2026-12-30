@@ -65,7 +65,7 @@ Tesserae Companion connects directly to your own Tesserae server, with a built-i
     <td align="center"><a href="docs/images/readme/dashboard-component-paper-sections.png"><img src="docs/images/readme/dashboard-component-paper-sections.png" width="220" alt="Dashboard widget settings grouped into selections, text, and numbers"></a></td>
     <td align="center"><a href="docs/images/readme/lineup-selection-paper-sections.png"><img src="docs/images/readme/lineup-selection-paper-sections.png" width="220" alt="Lineup Dashboard selection with shared Done action and two saved Dashboards in playback order"></a></td>
     <td align="center"><a href="docs/images/readme/offline-album-display-check.png"><img src="docs/images/readme/offline-album-display-check.png" width="220" alt="Offline Album review with a photo summary and display readiness checks"></a></td>
-    <td align="center"><a href="docs/images/readme/gallery-upload-details-paper-grid.png"><img src="docs/images/readme/gallery-upload-details-paper-grid.png" width="220" alt="Photo upload details grouped by Gallery folder"></a></td>
+    <td align="center"><a href="docs/images/readme/gallery-upload-details-clear-title.png"><img src="docs/images/readme/gallery-upload-details-clear-title.png" width="220" alt="Photo upload details grouped by Gallery folder"></a></td>
   </tr>
   <tr>
     <td align="center"><sub><strong>Widget settings</strong><br>Edit individual controls</sub></td>
@@ -133,8 +133,12 @@ for retries.
 
 ### Bluetooth and offline access
 
-Cached screens appear while Companion reconnects. **Other Servers** and
-**Bluetooth Maintenance** remain available when your server cannot be reached.
+If a self-hosted server or Cloud is unreachable, Send briefly shows
+**Server connection issue** and keeps an orange offline badge. Tap the paper
+plane as usual. Nearby Bluetooth displays can still receive photos, while
+targets that need the server are dimmed. Companion keeps cached screens
+visible and reconnects automatically. Pull down on Displays to refresh now.
+Use **Settings** to switch connections or open **Nearby Setup & Maintenance**.
 On supported firmware, nearby Bluetooth setup, diagnostics, restart and Wi-Fi
 repair work without a server connection. Wi-Fi repair retains the display's
 saved server settings. New device registration still needs a reachable server.
@@ -149,7 +153,9 @@ On self-hosted servers and Tesserae Cloud, the floating Send button shows a
 spinner while a submission is in progress. Tap it to view the status. If the
 result is uncertain, choose **View** to check Activity before sending again.
 
-Activity shows data errors
+Gallery uploads and account notices appear in a separate circle to the left
+of Send. Tap it for upload details or connection options. If several notices
+arrive together, tap the count to choose one. Activity shows data errors
 on the affected task, or in the list when an entire queue cannot load.
 
 **Manual (Bluetooth)** hides Wi-Fi and server controls on all supported

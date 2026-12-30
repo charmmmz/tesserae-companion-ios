@@ -67,9 +67,15 @@ capabilities.
 
 ### Changed
 
+- Gallery uploads, pairing, Cloud access and sign-out notices now appear
+  beside Send or on their own at the bottom right. They no longer cover
+  navigation or move the page. Tap a notice to see its details or options.
 - Activity now shows data errors on the affected task, even when it is
   collapsed. If an entire queue cannot load, Activity names the affected
   queue without interrupting other screens.
+- Self-hosted and Cloud connection problems now appear on the Send button.
+  Open Send as usual to choose an available Bluetooth display. Server
+  targets become selectable again when the connection recovers.
 - While Displays is active, Companion checks Cloud display status every
   15 seconds. The Share Sheet follows the saved display order for each
   Cloud workspace without changing the default recipient.

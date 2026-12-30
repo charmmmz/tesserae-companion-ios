@@ -38,10 +38,6 @@ struct DisplaysView: View {
         isActive && !lineupsPresented && scenePhase == .active
     }
 
-    private var usesCompactOfflineHeader: Bool {
-        model.connectionHealth == .restoring || model.connectionHealth == .offline
-    }
-
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
             displayList
@@ -78,7 +74,10 @@ struct DisplaysView: View {
             displayRow(display, lifted: lifted)
         }
         .overlay {
-            if model.displays.isEmpty &&
+            if model.displays.isEmpty && model.isServerOffline {
+                ContentUnavailableView("Server connection issue", systemImage: "icloud.slash")
+                    .allowsHitTesting(false)
+            } else if model.displays.isEmpty &&
                 (model.isRefreshing || model.isRestoringConnection || model.activeOperationIDs.contains("pair")) {
                 ProgressView("Loading displays…")
             } else if model.displays.isEmpty {
@@ -97,7 +96,8 @@ struct DisplaysView: View {
             }
         }
         .refreshable {
-            await model.refreshDisplays()
+            if model.isServerOffline { await model.refresh() }
+            else { await model.refreshDisplays() }
         }
         .navigationDestination(isPresented: $lineupsPresented) {
             LineupsView(isActive: isActive && lineupsPresented)
@@ -127,7 +127,7 @@ struct DisplaysView: View {
                 } catch {
                     return
                 }
-                guard draggedDisplayID == nil else { continue }
+                guard draggedDisplayID == nil, !model.isServerOffline else { continue }
                 await model.refreshDisplays(
                     showErrors: false,
                     saveSnapshot: false

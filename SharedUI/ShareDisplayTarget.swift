@@ -27,6 +27,10 @@ struct ShareDisplayTarget: Identifiable, Equatable {
     }
     var isBluetooth: Bool { record?.mode == .bluetooth || nearby != nil }
     var isAvailable: Bool { isBluetooth ? nearby != nil : cloudGeometryIsSupported }
+
+    func canSelectForSend(serverOffline: Bool, bluetoothAvailable: Bool) -> Bool {
+        isAvailable && (isBluetooth ? bluetoothAvailable : !serverOffline)
+    }
     var unavailableReason: String? {
         !isBluetooth && cloudDeviceID != nil && !cloudGeometryIsSupported
             ? String(localized: "This display's panel configuration is not supported.") : nil

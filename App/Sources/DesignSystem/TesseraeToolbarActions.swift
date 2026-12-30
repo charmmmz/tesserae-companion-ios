@@ -59,6 +59,7 @@ private struct TesseraeTabSendViewport: ViewModifier {
 
 private struct TesseraeTabSendChrome: ViewModifier {
     let isEnabled: Bool
+    let serverOffline: Bool
     @State private var position = TesseraeTabSendPosition()
 
     func body(content: Content) -> some View {
@@ -69,7 +70,7 @@ private struct TesseraeTabSendChrome: ViewModifier {
             .overlay {
                 GeometryReader { geometry in
                     if let contentBottom = position.contentBottom {
-                        TesseraeFloatingSendAction(showsComposerButton: isEnabled)
+                        TesseraeFloatingSendAction(showsComposerButton: isEnabled, serverOffline: serverOffline)
                             .padding(.bottom, max(0, geometry.frame(in: .global).maxY - contentBottom))
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     }
@@ -95,16 +96,56 @@ struct TesseraeFloatingSendAction: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var expandedID: String?
+    @State private var showsConnectionNotice = false
     var showsComposerButton = true
+    var serverOffline = false
+    var showsNotices = true
 
     var body: some View {
         let message = messages.sendButtonMessage
-        let expanded = expandedID != nil && expandedID == message?.id
+        let showNotice = showsConnectionNotice && showsComposerButton && message == nil
+        let expanded = showNotice || (expandedID != nil && expandedID == message?.id)
+        let hasButton = showsComposerButton || message != nil
+        HStack(alignment: .bottom, spacing: 0) {
+            if showsNotices, !messages.notices.isEmpty {
+                TesseraeNoticeButton(canExpand: !expanded, standalone: !hasButton)
+                    .padding(.trailing, hasButton ? 10 : 0)
+                    .padding(.bottom, hasButton ? 4 : 0)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
+            }
+            sendControl(message, expanded: expanded, showNotice: showNotice)
+                .layoutPriority(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.22), value: messages.notices.isEmpty)
+        .animation(panelAnimation(expanded: expanded), value: expanded)
+        .padding(.horizontal, TesseraeFloatingSendMetrics.horizontalPadding)
+        .padding(.bottom, TesseraeFloatingSendMetrics.bottomPadding)
+    }
+
+    private func sendControl(_ message: TesseraeMessage?, expanded: Bool, showNotice: Bool) -> some View {
         let size = TesseraeFloatingSendMetrics.size
+        let minimum = showsComposerButton || message != nil ? size : 0
         // The tab overlay outlives the message, so expiry and manual collapse
         // can use the same transition without retaining a dismissed action.
-        ZStack(alignment: .bottomTrailing) {
-            if expanded, let message {
+        return ZStack(alignment: .bottomTrailing) {
+            if showNotice {
+                Label {
+                    Text(serverOffline ? String(localized: "Server connection issue") : String(localized: "Back online"))
+                } icon: {
+                    Image(systemName: serverOffline ? "icloud.slash" : "checkmark")
+                        .foregroundStyle(serverOffline ? TesseraeTheme.warning : TesseraeTheme.success)
+                }
+                .font(.footnote.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .frame(minHeight: size)
+                .padding(.trailing, size)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+                .transition(detailsTransition)
+            } else if expanded, let message {
                 SendStatusDetails(message: message) { expandedID = nil }
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 440 : 232, minHeight: size)
                     .padding(.trailing, size)
@@ -126,12 +167,27 @@ struct TesseraeFloatingSendAction: View {
                 .transition(.opacity.animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.17)))
                 .zIndex(1)
             } else if showsComposerButton {
-                TesseraeSendButton()
+                TesseraeSendButton(serverOffline: serverOffline)
                     .buttonStyle(TesseraeFloatingSendButtonStyle())
                     .transition(.identity)
             }
         }
-        .frame(minWidth: size, minHeight: size, alignment: .bottomTrailing)
+        .frame(minWidth: minimum, minHeight: minimum, alignment: .bottomTrailing)
+        .overlay(alignment: .bottomTrailing) {
+            if serverOffline && !showNotice && (showsComposerButton || message != nil) {
+                Image(systemName: "icloud.slash.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(width: 23, height: 23)
+                    .background(.orange, in: Circle())
+                    .overlay { Circle().strokeBorder(.background, lineWidth: 1.5) }
+                    .frame(width: size, height: size, alignment: .topTrailing)
+                    .offset(x: 3, y: -3)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+        }
         .background {
             // Keep the material in the layout so it resizes around the fixed
             // button. With Reduce Motion, fade it at its full size instead.
@@ -145,13 +201,19 @@ struct TesseraeFloatingSendAction: View {
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .animation(panelAnimation(expanded: expanded), value: expanded)
+        // Never put connection feedback into the send queue. A transfer keeps
+        // its own controls, progress and dismissal timer through an outage.
+        .onChange(of: serverOffline, initial: true) { previous, offline in
+            showsConnectionNotice = (previous != offline || offline) && message == nil && showsComposerButton
+        }
+        .task(id: serverOffline) {
+            do { try await Task.sleep(for: .milliseconds(2400)) } catch { return }
+            showsConnectionNotice = false
+        }
         .onChange(of: message?.id) { _, id in
+            showsConnectionNotice = false
             if id == nil { expandedID = nil }
         }
-        .padding(.horizontal, TesseraeFloatingSendMetrics.horizontalPadding)
-        .padding(.bottom, TesseraeFloatingSendMetrics.bottomPadding)
     }
 
     private func panelAnimation(expanded: Bool) -> Animation {
@@ -349,7 +411,7 @@ extension View {
     }
 
     /// Keep one Send action above the tab content throughout navigation transitions.
-    func tesseraeTabSendChrome(isEnabled: Bool = true) -> some View {
-        modifier(TesseraeTabSendChrome(isEnabled: isEnabled))
+    func tesseraeTabSendChrome(isEnabled: Bool = true, serverOffline: Bool = false) -> some View {
+        modifier(TesseraeTabSendChrome(isEnabled: isEnabled, serverOffline: serverOffline))
     }
 }

@@ -134,6 +134,18 @@ final class ConnectionRecoveryTests: XCTestCase {
         XCTAssertNil(fixture.model.lastError)
     }
 
+    func testBackgroundDisplayRefreshKeepsCachedTargetsWhileReportingAnOutage() async throws {
+        let fixture = try await makeFixture(delay: .zero)
+        fixture.model.activeInstance = fixture.snapshot.activeInstance
+        fixture.model.connectionMode = .live
+        fixture.model.displays = fixture.snapshot.displays
+        fixture.model.connectionHealth = .connected
+        await fixture.model.refreshDisplays(showErrors: false, saveSnapshot: false)
+        XCTAssertTrue(fixture.model.isServerOffline)
+        XCTAssertEqual(fixture.model.displays.map(\.id), fixture.snapshot.displays.map(\.id))
+        XCTAssertNil(fixture.model.lastError)
+    }
+
     func testLocalActivityRefreshCannotMarkAnOfflineServerConnected() async throws {
         let fixture = try await makeFixture(delay: .zero)
         fixture.model.activeInstance = fixture.snapshot.activeInstance

@@ -236,24 +236,33 @@ offers Close without a Settings shortcut.
 Pressing Send darkens its solid fill and lowers the shadow, with a brief scale
 and spring return unless Reduce Motion is enabled. Opening the composer gives
 one light impact when haptic feedback is enabled; the 56-point target stays fixed.
-Message hosts belong to page content inside navigation containers,
-including modal stacks. Capsules float 8 points below the window's top safe area,
-directly below the Dynamic Island/status bar. A non-key window presents them above
-navigation and sheets; touches outside an actionable capsule pass through.
-The independent Send button keeps a fixed position when messages appear.
+Keep Send fixed at the bottom right. A gallery upload, pairing, Cloud access
+or sign-out notice appears in a separate 48-point circle 10 points to its
+left. Briefly expand the notice to the left on a new status, never on each
+progress update. Give expanded Send details priority. Tap an upload to open
+Upload Details, or a pairing or access notice to choose a connection.
+Multiple notices share one count and a menu. When there is no Send control,
+show the notice alone at the bottom right. Never inset the top of the page
+or cover the navigation bar with a message.
+
 Display details scroll behind Send. Reserve space at the end of the content
 so the last row can scroll clear of the button. Dashboard editing
 and Cloud Dashboard details with Push hide the composer shortcut but can
-still show an active submission's status. Transient confirmations do not move
-content. Persistent/actionable messages reserve only their measured overlap with
-page content. Keep navigation titles and toolbars fixed. Send feedback uses
-the floating Send button position and never reserves a top inset. Page notices
-and send feedback have independent timers, so an upload notice cannot hide
-a send. Outside the tabs, Nearby Devices and Settings show the same control
-above the bottom safe area only while there is transfer feedback.
+still show an active submission's status. Notices and send feedback have
+independent timers. Nearby Devices and Settings show transfer feedback
+above their bottom safe area.
+
 Keep data errors with the affected Activity entry, including in its collapsed
 state and the Needs Attention filter. If a whole queue or shared history is
 unreadable, show the issue inside Activity until that source loads again.
+
+In a saved workspace, a server outage briefly expands a passive notice
+from Send, then leaves an offline badge on the paper plane. Keep the same
+button and tap action in both workspaces, regardless of nearby devices.
+An active send keeps its progress and receipt controls. The composer checks
+Bluetooth availability independently and disables server destinations until
+reconnected. Foreground recovery and pull-to-refresh only read server data.
+Sign-in and permission errors keep their own recovery paths.
 
 Gallery density follows the available width without
 overwriting the saved preference. Resizing cancels an unfinished display
@@ -302,9 +311,9 @@ Each tab container uses `.tesseraeTabSendChrome()` for one floating Send button.
 The selected tab's `.tesseraeTabSendViewport(isSelected:)` reports the bottom
 edge above the tab bar and reserves space for the action. Pushing or popping a
 page leaves the button in place. Sheets and full-screen covers appear above it.
-Pages use `.tesseraeMessageCenter()` for message lifetime and spacing. The window
-presents messages through `.tesseraeWindowMessageOverlay(center:)`.
-The component owns the single native capsule, icon-only labels, 44 × 44-point
+Pages use `.tesseraeMessageCenter()` for message lifetimes and haptics.
+`TesseraeFloatingSendAction` positions notices alongside Send.
+`TesseraeToolbarActions` owns the single native capsule, icon-only labels, 44 × 44-point
 targets, 4-point spacing, symbol sizing, accent tint, and muted disabled state.
 Feature views supply action semantics and availability; they do not override
 button style, font, size, or capsule background.

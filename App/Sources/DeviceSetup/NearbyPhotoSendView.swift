@@ -22,13 +22,19 @@ struct BluetoothPhotoPresentation: ViewModifier {
     @Environment(NearbyDeviceManager.self) private var nearby
     var isActive = true
     var hasTabSendButton = false
+    var showsNotices = false
 
     func body(content: Content) -> some View {
         let submission = presentation.sendSubmission
         content
-            .overlay(alignment: .bottomTrailing) {
+            .overlayPreferenceValue(OnboardingActionsBounds.self) { actions in
                 if isActive && !hasTabSendButton {
-                    TesseraeFloatingSendAction(showsComposerButton: false)
+                    GeometryReader { geometry in
+                        // Keep both onboarding shortcuts accessible, including with larger text.
+                        let bottom = actions.map { geometry[$0].minY } ?? geometry.size.height
+                        TesseraeFloatingSendAction(showsComposerButton: false, showsNotices: showsNotices)
+                            .frame(maxHeight: max(0, bottom), alignment: .bottom)
+                    }
                 }
             }
             .sheet(item: Binding(

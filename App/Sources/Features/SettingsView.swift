@@ -104,11 +104,11 @@ struct SettingsView: View {
             let account = cloud.snapshot?.account
             ConnectionSummary(
                 name: account?.tenant.name ?? String(localized: "Cloud Account"),
-                detail: cloud.problem ?? account.map {
+                detail: cloud.connectionProblem ?? account.map {
                     let role = String(localized: $0.role == "owner" ? "Owner" : "Member")
                     return "Tesserae Cloud · \(role)"
                 } ?? String(localized: "Loading Cloud…"),
-                connected: account != nil && cloud.problem == nil,
+                connected: account != nil && cloud.connectionProblem == nil,
                 identifier: "cloud-account-settings",
                 showDetails: { detailsPresented = true },
                 choose: { serversPresented = true }
@@ -425,7 +425,7 @@ private extension AppModel.ConnectionHealth {
         case .connected:
             String(localized: "Connected")
         case .offline:
-            String(localized: "Saved for retry")
+            String(localized: "Server connection issue")
         case .requiresPairing:
             String(localized: "Pair again")
         }

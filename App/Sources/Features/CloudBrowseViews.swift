@@ -103,7 +103,7 @@ struct CloudResourceList: View {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
                 guard pollsDisplays else { return }
-                await model.refreshDisplayStatus()
+                if !model.isServerOffline { await model.refreshDisplayStatus() }
             }
         }
     }
@@ -131,7 +131,7 @@ struct CloudResourceList: View {
                     displays: model.sortedDisplays, name: { $0.name }, move: model.moveDisplay,
                     draggedDisplayID: $draggedDisplayID
                 ) {
-                    if let problem = model.problem { readProblem(problem) }
+                    if let problem = model.problem, !model.isServerOffline { readProblem(problem) }
                     if ids.isEmpty { emptyState }
                 } row: { device, lifted in
                     displayRow(device, lifted: lifted)
@@ -139,7 +139,7 @@ struct CloudResourceList: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        if let problem = model.problem { readProblem(problem) }
+                        if let problem = model.problem, !model.isServerOffline { readProblem(problem) }
                         if ids.isEmpty { emptyState } else { dashboards }
                     }
                     .padding(16)
@@ -226,7 +226,9 @@ struct CloudResourceList: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if model.isLoading {
+        if model.isServerOffline {
+            ContentUnavailableView("Server connection issue", systemImage: "icloud.slash")
+        } else if model.isLoading {
             ProgressView("Loading Cloud…").frame(maxWidth: .infinity, minHeight: 150)
         } else if model.problem == nil {
             ContentUnavailableView {
@@ -243,19 +245,28 @@ struct CloudResourceList: View {
         }
     }
 
-    private func readProblem(_ problem: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(problem, systemImage: "exclamationmark.triangle")
-            if let date = model.fetchedAt, model.snapshot != nil {
-                Text("Last updated: \(date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary)
+    @ViewBuilder private func readProblem(_ problem: String) -> some View {
+        if model.needsSignIn || model.isRestricted {
+            // The workspace notice opens the connection chooser for both tabs.
+            ContentUnavailableView {
+                Label(problem, systemImage: "key.fill")
+                    .font(.headline)
             }
-            Button("Choose Connection", systemImage: "arrow.triangle.swap") { connectionsPresented = true }
-                .frame(minHeight: 44)
+            .accessibilityIdentifier("cloud-read-problem")
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                if let date = model.fetchedAt, model.snapshot != nil {
+                    Text("Last updated: \(date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Choose Connection", systemImage: "arrow.triangle.swap") { connectionsPresented = true }
+                    .frame(minHeight: 44)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tesseraeCard()
+            .accessibilityIdentifier("cloud-read-problem")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tesseraeCard()
-        .accessibilityIdentifier("cloud-read-problem")
     }
 
     private func openDisplay(_ device: CloudDevice) {
@@ -569,7 +580,7 @@ private struct CloudResourceDetail: View {
             ProgressView("Loading Preview…").frame(maxWidth: .infinity, minHeight: 180)
         } else {
             ContentUnavailableView("Item Unavailable", systemImage: "rectangle.slash",
-                description: Text(model.problem ?? String(localized: "This item is no longer available.")))
+                description: Text(model.connectionProblem ?? String(localized: "This item is no longer available.")))
         }
     }
 

@@ -324,7 +324,7 @@ struct SendView: View {
             normalizeLinkSelection()
         }
         .onChange(of: sendPreferenceSelection) { _, selection in
-            guard didLoadSendPreferences, bluetoothTargetID == nil else { return }
+            guard didLoadSendPreferences, bluetoothTargetID == nil, !model.isServerOffline else { return }
             Task {
                 await model.saveSendPreferences(
                     deviceIDs: selection.deviceIDs,
@@ -397,13 +397,13 @@ struct SendView: View {
         if bluetoothTargetID != nil {
             return bluetoothTarget?.isAvailable == true && bluetoothSession?.canSend == true
         }
-        return !selectedDeviceIDs.isEmpty
+        return !model.isServerOffline && !selectedDeviceIDs.isEmpty
             && selectedDeviceIDs.isSubset(of: Set(sendTargets.filter { !$0.isBluetooth }.map(\.id)))
     }
 
     private func canSelect(_ target: ShareDisplayTarget) -> Bool {
-        target.isAvailable && (!target.isBluetooth ||
-            (source == .photo && bluetoothSession?.nearby.bluetoothUnavailableMessage == nil))
+        target.canSelectForSend(serverOffline: model.isServerOffline,
+            bluetoothAvailable: source == .photo && bluetoothSession?.nearby.bluetoothUnavailableMessage == nil)
     }
 
     private func startBluetoothDiscovery() {
@@ -747,8 +747,8 @@ struct SendView: View {
 
 
     private var targetCard: some View {
-        SendDisplayTargetsCard {
-            if sendTargets.isEmpty {
+        SendDisplayTargetsCard(serverOffline: model.isServerOffline) {
+            if sendTargets.isEmpty && !model.isServerOffline {
                 SendNoDisplays {
                     Task { await model.refresh() }
                 }
@@ -961,7 +961,9 @@ struct SendView: View {
             .intersection(availableIDs)
 
         guard !Task.isCancelled, bluetoothTargetID == nil else { return }
-        if !preferredIDs.isEmpty {
+        if model.isServerOffline {
+            selectedDeviceIDs = []
+        } else if !preferredIDs.isEmpty {
             selectedDeviceIDs = preferredIDs
         } else {
             selectedDeviceIDs = Set(sendTargets.filter { !$0.isBluetooth }.prefix(1).map(\.id))
@@ -1103,16 +1105,31 @@ struct SendPreviewTargetPicker: View {
 }
 
 struct SendDisplayTargetsCard<Content: View>: View {
+    var serverOffline = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: TesseraeComposerLayout.selectionCardSpacing) {
-            Text("Displays").font(.headline)
+            ViewThatFits(in: .horizontal) {
+                HStack { heading }
+                VStack(alignment: .leading) { heading }
+            }
             content()
         }
         .tesseraeCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("send-displays-card")
+    }
+
+    @ViewBuilder private var heading: some View {
+        Text("Displays").font(.headline)
+        if serverOffline {
+            Spacer(minLength: 4)
+            Label("Server connection issue", systemImage: "icloud.slash")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(TesseraeTheme.warning)
+                .accessibilityIdentifier("send-server-offline")
+        }
     }
 }
 

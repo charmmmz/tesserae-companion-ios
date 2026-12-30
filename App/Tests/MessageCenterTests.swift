@@ -24,6 +24,17 @@ final class MessageCenterTests: XCTestCase {
         XCTAssertEqual(center.sendButtonMessage?.text, "Sending to Desk")
     }
 
+    func testSecondaryNoticesStaySeparateFromAnActiveSend() {
+        let center = TesseraeMessageCenter()
+        center.post(.init(id: "gallery.uploads", text: "Uploading", lifetime: .persistent))
+        center.post(.sending(id: "send", targets: ["Desk"], identifier: "send-progress-button"))
+        center.post(.init(id: "auth", text: "Sign in", lifetime: .persistent, priority: .critical))
+        XCTAssertEqual(center.notices.map(\.id), ["auth", "gallery.uploads"])
+        center.dismiss(id: "auth")
+        XCTAssertEqual(center.notices.map(\.id), ["gallery.uploads"])
+        XCTAssertEqual(center.sendButtonMessage?.id, "send")
+    }
+
     func testHapticEventAdvancesForRepeatedSemanticFeedback() {
         var event = TesseraeHapticEvent()
 

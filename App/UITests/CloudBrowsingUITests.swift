@@ -82,9 +82,14 @@ final class CloudBrowsingUITests: XCTestCase {
         let (_, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
+    private func offlineSend(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@",
+            "root-send-action", "Server connection issue")).firstMatch
+    }
     private func waitForRecovery(_ app: XCUIApplication) {
+        let offline = offlineSend(app)
         let problem = app.descendants(matching: .any)["cloud-read-problem"].firstMatch
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !problem.exists }, object: nil)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !problem.exists && !offline.exists }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
         XCTAssertTrue(app.buttons["cloud-device-a2_shared"].exists)
     }
@@ -96,7 +101,8 @@ final class CloudBrowsingUITests: XCTestCase {
         for status in [402, 503, 429] {
             try await fault("status", status: status)
             app.scrollViews["cloud-resource-list"].swipeDown()
-            XCTAssertTrue(app.descendants(matching: .any)["cloud-read-problem"].firstMatch.waitForExistence(timeout: 15))
+            let notice = status == 503 ? offlineSend(app) : app.descendants(matching: .any)["cloud-read-problem"].firstMatch
+            XCTAssertTrue(notice.waitForExistence(timeout: 15))
             XCTAssertTrue(device.exists)
             capture(app, "cloud-injected-\(status)-kept-current-data")
             if status == 429 {
@@ -109,8 +115,14 @@ final class CloudBrowsingUITests: XCTestCase {
         }
         try await fault("offline")
         app.scrollViews["cloud-resource-list"].swipeDown()
-        XCTAssertTrue(app.descendants(matching: .any)["cloud-read-problem"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(offlineSend(app).waitForExistence(timeout: 15))
+        XCTAssertFalse(app.descendants(matching: .any)["cloud-read-problem"].firstMatch.exists)
         XCTAssertTrue(device.exists); capture(app, "cloud-injected-offline-with-correct-tenant")
+        offlineSend(app).tap()
+        let remote = app.buttons["send-display-a2_shared"]
+        XCTAssertTrue(remote.waitForExistence(timeout: 5))
+        XCTAssertFalse(remote.isEnabled)
+        app.buttons["root-send-close"].tap()
         try await fault("pass")
         app.scrollViews["cloud-resource-list"].swipeDown(); waitForRecovery(app)
         for status in [401, 403] {
@@ -119,6 +131,8 @@ final class CloudBrowsingUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["cloud-read-problem"].firstMatch.waitForExistence(timeout: 15))
             XCTAssertFalse(device.exists)
             XCTAssertFalse(app.images["cloud-preview-image"].exists)
+            XCTAssertTrue(app.buttons["cloud-authorization-message"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Choose Connection"].exists)
             capture(app, "cloud-injected-\(status)-private-data-hidden")
             try await fault("pass")
             app.scrollViews["cloud-resource-list"].swipeDown(); waitForRecovery(app)
@@ -630,9 +644,17 @@ final class CloudBrowsingUITests: XCTestCase {
         XCTAssertTrue(demo.waitForExistence(timeout: 10)); reveal(demo, app: app); demo.tap()
         XCTAssertTrue(app.buttons["root-send-action"].waitForExistence(timeout: 30))
         XCUIDevice.shared.system.open(URL(string: "com.charmmmz.tesseraecompanion:/oauth/callback?state=another-device&code=synthetic-invalid")!)
-        XCTAssertTrue(app.descendants(matching: .any)["cloud-authorization-message"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["root-send-action"].exists)
+        let notice = app.buttons["cloud-authorization-message"]
+        let send = app.buttons["root-send-action"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertTrue(send.isHittable)
+        XCTAssertEqual(notice.frame.midY, send.frame.midY, accuracy: 1)
+        XCTAssertEqual(notice.frame.maxX, send.frame.minX - 10, accuracy: 1)
         capture(app, "cloud-unknown-callback-kept-demo")
+        notice.tap()
+        XCTAssertTrue(app.navigationBars["Tesserae Connections"].waitForExistence(timeout: 5))
+        app.navigationBars["Tesserae Connections"].buttons["Cancel"].tap()
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
     }
     func testDashboardListKeepsThumbnailWhenReturningAndRefreshing() async throws {
         try await selectBrowserAccount("owner_a")
@@ -672,7 +694,7 @@ final class CloudBrowsingUITests: XCTestCase {
         let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
         let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))
         start.press(forDuration: 0.05, thenDragTo: end)
-        XCTAssertTrue(app.descendants(matching: .any)["cloud-read-problem"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(offlineSend(app).waitForExistence(timeout: 10))
         XCTAssertTrue(thumbnail.isEnabled)
         try await fault("pass")
     }

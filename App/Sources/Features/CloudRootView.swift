@@ -36,7 +36,7 @@ struct CloudRootView: View {
                 .tabItem { Label("Activity", systemImage: "clock.arrow.circlepath").accessibilityIdentifier("cloud-activity-tab") }
                 .tag(Tab.activity)
         }
-        .tesseraeTabSendChrome(isEnabled: canSend && !showingDashboardPush)
+        .tesseraeTabSendChrome(isEnabled: canSend && !showingDashboardPush, serverOffline: model.isServerOffline)
         .sheet(isPresented: presentation.isPresented(.send)) {
             if let context {
                 CloudSendSheet(model: model, context: context, mode: .compose { draft in
@@ -63,7 +63,7 @@ struct CloudRootView: View {
         } else {
             NavigationStack {
                 ContentUnavailableView("Activity Unavailable", systemImage: "clock",
-                    description: Text(model.problem ?? String(localized: "Connect to Tesserae Cloud to see your activity.")))
+                    description: Text(model.connectionProblem ?? String(localized: "Connect to Tesserae Cloud to see your activity.")))
                     .tesseraeScreenBackground()
                     .toolbar { TesseraeRootToolbar { EmptyView() } }
                     .navigationTitle(cloudNavigationTitle(String(localized: "Activity")))
@@ -78,7 +78,8 @@ struct CloudRootView: View {
 
     private var canSend: Bool {
         guard context != nil else { return false }
-        return (model.canSendPhotos && !model.devices.isEmpty)
+        // The composer discovers nearby displays even when the first Cloud read failed.
+        return model.isServerOffline || (model.canSendPhotos && !model.devices.isEmpty)
             || nearby.displayRecords.records.contains { $0.mode == .bluetooth }
             || nearby.nearbyDevices.contains { $0.mode == .photo }
     }
@@ -187,7 +188,7 @@ struct CloudAccountSettings: View {
 
     var body: some View {
         Form {
-            if let problem = model.problem {
+            if let problem = model.connectionProblem {
                 TesseraeSettingsSection {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.subheadline)
@@ -214,7 +215,7 @@ struct CloudAccountSettings: View {
 
                 TesseraeSettingsSection("Connection") {
                     if !model.needsSignIn && !model.isRestricted {
-                        if model.problem == nil {
+                        if model.connectionProblem == nil {
                             TesseraeSettingsLabel(title: "Status", symbol: "checkmark.circle",
                                 value: String(localized: "Connected"), valueColor: TesseraeTheme.success)
                         }
@@ -238,7 +239,7 @@ struct CloudAccountSettings: View {
                         TesseraeSettingsLabel(title: "Cloud Usage & Features", symbol: "chart.bar")
                     }
                 }
-            } else if model.problem == nil {
+            } else if model.connectionProblem == nil {
                 TesseraeSettingsSection {
                     ProgressView("Loading Cloud…")
                 }
@@ -370,11 +371,11 @@ private struct CloudUsageSettings: View {
 
     var body: some View {
         Form {
-            if model.isLoading || model.problem != nil || model.fetchedAt != nil {
+            if model.isLoading || model.connectionProblem != nil || model.fetchedAt != nil {
                 TesseraeSettingsSection {
                     if model.isLoading {
                         ProgressView("Updating Usage…")
-                    } else if let problem = model.problem {
+                    } else if let problem = model.connectionProblem {
                         Label(problem, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.secondary)
                     }

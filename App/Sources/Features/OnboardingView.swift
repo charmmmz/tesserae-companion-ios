@@ -2,6 +2,14 @@ import SwiftUI
 import TesseraeKit
 import UIKit
 
+struct OnboardingActionsBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct OnboardingView: View {
     private enum ConnectionType {
         case cloud, selfHosted
@@ -33,6 +41,7 @@ struct OnboardingView: View {
 
     private var connectionType: ConnectionType {
         if let selectedConnectionType { return selectedConnectionType }
+        if model.connectionHealth == .requiresPairing && connectionHost.cloud == nil { return .selfHosted }
         if isChoosingServer { return model.connectionMode == .live ? .selfHosted : .cloud }
         return availableSavedConnections(for: .cloud).isEmpty ? .selfHosted : .cloud
     }
@@ -240,6 +249,7 @@ struct OnboardingView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isChoosingServer && !connectionHost.isSigningIn {
                 onboardingAlternatives
+                    .anchorPreference(key: OnboardingActionsBounds.self, value: .bounds) { $0 }
                     .padding(.horizontal, horizontalPadding)
                     .padding(.bottom, 20)
             }

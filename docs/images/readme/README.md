@@ -8,6 +8,10 @@ The three-line Activity summary was captured on 15 December 2026 on the
 iPhone 17 simulator running iOS 26.5, from the development tree based on
 [`91f85b4`](https://github.com/charmmmz/tesserae-companion-ios/commit/91f85b46a08ac42dc8de6dfab4c44ed132c75a96).
 
+Upload Details was captured on 30 December 2026 on the iPhone 17 Pro
+simulator running iOS 26.5, from local changes based on
+[`409e133`](https://github.com/charmmmz/tesserae-companion-ios/commit/409e13394c9879b642e4d3dcbdd404a99b213c55).
+
 PicPak Maintenance was captured on 29 December 2026 from local changes based on
 [`03f2bbc`](https://github.com/charmmmz/tesserae-companion-ios/commit/03f2bbc33b46a623f3afe9a726efdc4dd1aafe5d).
 
@@ -37,7 +41,7 @@ captured on 20 December 2026 after integrating the settings redesign with
 | `dashboard-component-paper-sections.png` | Pantry → Reminders component settings | `DashboardSettingsUITests.testCompactSettingsHierarchyAndFieldDetails` · Dashboard component paper background |
 | `lineup-selection-paper-sections.png` | Manual Lineup → selected Dashboards in playback order | `LineupsUITests.testCreateManualLineupFlow` · Lineup Dashboard selection paper background |
 | `offline-album-display-check.png` | Library → Offline Album → display capacity and storage | `AlbumsAndActivityUITests.testAlbumReviewBackSaveAndCleanReopen` · Album readiness paper background |
-| `gallery-upload-details-paper-grid.png` | Library → simulated upload details | `TesseraeCompanionUITests.testDemoGalleryUploadStartsCollapsedAndOpensDetailsOnTap` · Upload details paper background |
+| `gallery-upload-details-clear-title.png` | Displays → tap the simulated upload circle beside Send (iPhone 17 Pro) | `TesseraeCompanionUITests.testDemoGalleryUploadStartsCollapsedAndOpensDetailsOnTap` · Upload details paper background |
 | `dashboard-choices-collapsed-help.png` | Album widget → Media players with the field description collapsed | `DashboardSettingsUITests.testComponentChoicesAndPrioritySurviveNavigationAndSave` · Component media priority saved |
 | `lineup-duration-presets.png` | Cycle Lineup → Photo Frame duration over the compact playback list (dark) | `LineupsUITests.testCycleSetupRevealsDashboardsAndPreservesTimingWhenChangingDisplay` · Duration sheet — compact, dark |
 

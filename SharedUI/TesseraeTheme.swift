@@ -383,45 +383,6 @@ struct TesseraeDisplaySelectionRow: View {
     }
 }
 
-struct TesseraeMessageCapsule<Leading: View, Trailing: View>: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let message: String
-    var canWrap = false
-    @ViewBuilder let leading: Leading
-    @ViewBuilder let trailing: Trailing
-
-    var body: some View {
-        HStack(spacing: 10) {
-            leading
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .frame(width: 20, height: 20)
-
-            title
-
-            trailing
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 8)
-        .frame(minHeight: 44)
-        .background(.thinMaterial, in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(.primary.opacity(0.08))
-        }
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-    }
-
-    private var title: some View {
-        Text(message)
-            .font(.subheadline.weight(.semibold))
-            .lineLimit(canWrap ? 2 : 1)
-            .minimumScaleFactor(canWrap && dynamicTypeSize.isAccessibilitySize ? 0.7 : 1)
-            .truncationMode(.tail)
-            .layoutPriority(1)
-    }
-}
-
 enum BluetoothPhotoProgress: Equatable {
     case preparing(chroma: Bool)
     case sending(percent: Int)
@@ -535,15 +496,13 @@ final class TesseraeMessageCenter {
 
     @ObservationIgnored private var pageDismissal: Dismissal?
     @ObservationIgnored private var sendDismissal: Dismissal?
-    var windowMessageFrame: CGRect = .zero
-
-    var hasActiveHost: Bool { !activeHostIDs.isEmpty }
 
     var currentMessage: TesseraeMessage? { orderedEntries.first?.message }
 
     // A persistent upload or connection notice must not hide the send button's status.
     private var pageEntry: Entry? { orderedEntries.first { !$0.message.usesSendButton } }
     private var sendEntry: Entry? { orderedEntries.first { $0.message.usesSendButton } }
+    var notices: [TesseraeMessage] { orderedEntries.map(\.message).filter { !$0.usesSendButton } }
     var pageMessage: TesseraeMessage? { pageEntry?.message }
     var sendButtonMessage: TesseraeMessage? { sendEntry?.message }
 
@@ -652,41 +611,28 @@ final class TesseraeMessageCenter {
     }
 }
 
-private struct TesseraeMessageCenterHost: View {
-    let verticalPadding: CGFloat
+// Page hosts manage timers and feedback only. The workspace draws the
+// controls together at its bottom edge, outside the navigation layout.
+private struct TesseraeMessageCenterModifier: ViewModifier {
     @Environment(TesseraeMessageCenter.self) private var center
-    @Environment(\.tesseraeWindowMessagesEnabled) private var windowMessagesEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hostID = UUID()
     @State private var hapticEvent = TesseraeHapticEvent()
 
-    var body: some View {
-        ZStack {
-            if !windowMessagesEnabled, center.isActiveHost(id: hostID),
-               let message = center.pageMessage
-            {
-                TesseraePresentedMessage(message: message)
-                    .padding(.vertical, verticalPadding)
-                    .id(message.id)
-                    .transition(messageTransition)
+    func body(content: Content) -> some View {
+        content
+            .tesseraeHapticFeedback(trigger: hapticEvent)
+            .onAppear {
+                center.activateHost(id: hostID)
             }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: !windowMessagesEnabled && center.isActiveHost(id: hostID) && center.pageMessage != nil ? nil : 0)
-        .animation(.easeOut(duration: 0.18), value: center.pageMessage?.id)
-        .tesseraeHapticFeedback(trigger: hapticEvent)
-        .onAppear {
-            center.activateHost(id: hostID)
-        }
-        .onDisappear {
-            center.deactivateHost(id: hostID)
-        }
-        .onChange(of: presentationRevision(center.pageMessage)) { _, _ in
-            triggerHaptic(for: center.pageMessage)
-        }
-        .onChange(of: presentationRevision(center.sendButtonMessage)) { _, _ in
-            triggerHaptic(for: center.sendButtonMessage)
-        }
+            .onDisappear {
+                center.deactivateHost(id: hostID)
+            }
+            .onChange(of: presentationRevision(center.pageMessage)) { _, _ in
+                triggerHaptic(for: center.pageMessage)
+            }
+            .onChange(of: presentationRevision(center.sendButtonMessage)) { _, _ in
+                triggerHaptic(for: center.sendButtonMessage)
+            }
     }
 
     private func triggerHaptic(for message: TesseraeMessage?) {
@@ -698,164 +644,13 @@ private struct TesseraeMessageCenterHost: View {
         guard let message, message.haptic != nil else { return nil }
         return "\(message.id)|\(message.text)|\(String(describing: message.kind))"
     }
-
-    private var messageTransition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        return .opacity.combined(with: .scale(scale: 0.97, anchor: .top))
-    }
-}
-
-struct TesseraePresentedMessage: View {
-    let message: TesseraeMessage
-    var frameChanged: ((CGRect) -> Void)? = nil
-
-    var body: some View { presentedMessage(message) }
-
-    @ViewBuilder
-    private func presentedMessage(_ message: TesseraeMessage) -> some View {
-        if let tapAction = message.tapAction {
-            Button(action: tapAction) {
-                capsule(message, showsDisclosure: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(
-                Text(message.accessibilityText ?? message.text)
-            )
-            .accessibilityHint(Text(message.accessibilityHint ?? ""))
-            .accessibilityIdentifier(message.accessibilityIdentifier ?? message.id)
-        } else {
-            capsule(message, showsDisclosure: false)
-                .allowsHitTesting(message.action != nil)
-                .accessibilityElement(children: message.action == nil ? .combine : .contain)
-                .accessibilityLabel(
-                    Text(message.accessibilityText ?? message.text)
-                )
-                .accessibilityIdentifier(message.accessibilityIdentifier ?? message.id)
-        }
-    }
-
-    private func capsule(
-        _ message: TesseraeMessage,
-        showsDisclosure: Bool
-    ) -> some View {
-        TesseraeMessageCapsule(
-            message: message.text, canWrap: message.text.contains("\n")
-        ) {
-            statusGlyph(for: message)
-        } trailing: {
-            if let action = message.action {
-                Button(action: action.perform) {
-                    Text(action.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(TesseraeTheme.accent)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.vertical, -8)
-            } else if showsDisclosure {
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged?($0) }
-        .frame(maxWidth: 400)
-    }
-
-    @ViewBuilder
-    private func statusGlyph(for message: TesseraeMessage) -> some View {
-        if let systemImage = message.systemImage {
-            Image(systemName: systemImage)
-                .foregroundStyle(color(for: message.kind))
-        } else {
-            switch message.kind {
-            case .info:
-                Image(systemName: "info.circle.fill")
-                    .foregroundStyle(TesseraeTheme.info)
-            case .success:
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(TesseraeTheme.success)
-            case .photoTransfer:
-                Image(systemName: "paperplane.fill")
-                    .foregroundStyle(TesseraeTheme.accent)
-            case let .progress(fraction):
-                if let fraction {
-                    ProgressView(value: fraction)
-                        .progressViewStyle(.circular)
-                        .tint(TesseraeTheme.accent)
-                } else {
-                    ProgressView()
-                        .tint(TesseraeTheme.accent)
-                }
-            case .warning:
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(TesseraeTheme.warning)
-            case .error:
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(TesseraeTheme.danger)
-            }
-        }
-    }
-
-    private func color(for kind: TesseraeMessageKind) -> Color {
-        switch kind {
-        case .info:
-            TesseraeTheme.info
-        case .progress, .photoTransfer:
-            TesseraeTheme.accent
-        case .success:
-            TesseraeTheme.success
-        case .warning:
-            TesseraeTheme.warning
-        case .error:
-            TesseraeTheme.danger
-        }
-    }
-}
-
-private struct TesseraeMessageCenterModifier: ViewModifier {
-    let verticalPadding: CGFloat
-    @Environment(TesseraeMessageCenter.self) private var center
-    @Environment(\.tesseraeWindowMessagesEnabled) private var windowMessagesEnabled
-    @State private var messageHeight: CGFloat = 0
-    @State private var contentTop: CGFloat = 0
-
-    private var reservesContentSpace: Bool {
-        guard let message = center.pageMessage else { return false }
-        if case .persistent = message.lifetime { return true }
-        return message.tapAction != nil || message.action != nil
-    }
-
-    private var reservedMessageHeight: CGFloat {
-        guard reservesContentSpace else { return 0 }
-        return windowMessagesEnabled
-            ? max(0, center.windowMessageFrame.maxY - contentTop)
-            : messageHeight
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { contentTop = $0 }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Color.clear.frame(height: reservedMessageHeight)
-            }
-            .overlay(alignment: .top) {
-                TesseraeMessageCenterHost(verticalPadding: verticalPadding)
-                    .padding(.horizontal, 16)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        messageHeight = height
-                    }
-            }
-    }
 }
 
 extension View {
-    func tesseraeMessageCenter(verticalPadding: CGFloat = 12) -> some View {
-        modifier(TesseraeMessageCenterModifier(verticalPadding: verticalPadding))
+    func tesseraeMessageCenter() -> some View {
+        modifier(TesseraeMessageCenterModifier())
     }
 }
-
 
 private struct TesseraeScreenBackgroundModifier: ViewModifier {
     let emphasizeGrid: Bool

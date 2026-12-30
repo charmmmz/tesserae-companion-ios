@@ -32,6 +32,10 @@ final class CloudBrowseModel {
     private(set) var fetchedAt: Date?
     private(set) var isLoading = false
     private(set) var problem: String?
+    private(set) var isServerOffline = false
+    var connectionProblem: String? {
+        isServerOffline ? String(localized: "Server connection issue") : problem
+    }
     private(set) var needsSignIn = false
     private(set) var isRestricted = false
     private(set) var deviceCardFrames: [String: Data] = [:]
@@ -142,6 +146,7 @@ final class CloudBrowseModel {
                 let value = try await client.bootstrap()
                 guard self.generation == generation, !Task.isCancelled else { return }
                 snapshot = value; fetchedAt = now(); problem = nil
+                isServerOffline = false
                 hasRateLimitProblem = false
                 previews = previews.filter { key, preview in
                     value.devices.contains { key == "device:\($0.id)" } || value.pages.contains {
@@ -180,14 +185,19 @@ final class CloudBrowseModel {
             guard !Task.isCancelled, self.generation == generation, deviceReadRevision == revision,
                   let current = snapshot else { return }
             snapshot = CloudBootstrap(account: current.account, devices: devices, pages: current.pages)
-            if hasRateLimitProblem, retryAfter.map({ $0 <= now() }) != false {
+            if isServerOffline || (hasRateLimitProblem && retryAfter.map({ $0 <= now() }) != false) {
+                isServerOffline = false
                 problem = nil
                 retryAfter = nil
                 hasRateLimitProblem = false
             }
         } catch {
             guard !Task.isCancelled, self.generation == generation, deviceReadRevision == revision else { return }
-            handleCardPreviewError(error)
+            if Self.isConnectionFailure(error) {
+                isServerOffline = true
+            } else {
+                handleCardPreviewError(error)
+            }
         }
     }
 
@@ -363,7 +373,21 @@ final class CloudBrowseModel {
     }
     func reportReadAuthorizationError(_ error: Error) { handle(error) }
 
+    // Keep sign-in, permission and rate-limit recovery separate from network outages.
+    private static func isConnectionFailure(_ error: Error) -> Bool {
+        switch error {
+        case CloudReadError.unavailable, CloudReadError.unexpectedStatus(500...599),
+             ConnectionError.networkTimeout, ConnectionError.operationTimeout:
+            return true
+        case let failure as URLError:
+            return failure.code != .cancelled
+        default:
+            return false
+        }
+    }
+
     private func handle(_ error: Error) {
+        isServerOffline = Self.isConnectionFailure(error)
         problem = Self.message(error)
         hasRateLimitProblem = false
         switch error {
@@ -379,6 +403,7 @@ final class CloudBrowseModel {
         }
     }
     private func clearPrivateState() {
+        isServerOffline = false
         generation = UUID()
         refreshTask?.cancel(); refreshTask = nil
         previewTasks.values.forEach { $0.cancel() }; previewTasks = [:]

@@ -84,7 +84,7 @@ struct CloudSendSheet: View {
             guard let bluetooth, let target = bluetoothTarget, let device = target.nearby else { return false }
             return selectedIDs.isEmpty && bluetooth.selectedDevice?.id == device.id && bluetooth.canSend
         }
-        return cloudSelection.canSend(selectedIDs)
+        return !model.isServerOffline && cloudSelection.canSend(selectedIDs)
     }
 
     private var selected: [CloudDevice] { devices.filter { selectedIDs.contains($0.id) } }
@@ -164,7 +164,7 @@ struct CloudSendSheet: View {
                     }
                     .tesseraeCard()
                 } controls: {
-                    SendDisplayTargetsCard {
+                    SendDisplayTargetsCard(serverOffline: model.isServerOffline) {
                         if let savedDisplayWarning {
                             Text(savedDisplayWarning)
                                 .font(.footnote)
@@ -191,10 +191,10 @@ struct CloudSendSheet: View {
                                 }
                             }
                         }
-                        if targets.isEmpty {
+                        if targets.isEmpty && !model.isServerOffline {
                             SendNoDisplays(refresh: recovery == nil ? { Task { await model.refresh() } } : nil)
                         }
-                        if bluetoothTargetID == nil && (recovery != nil || model.canSendPhotos) {
+                        if !model.isServerOffline && bluetoothTargetID == nil && (recovery != nil || model.canSendPhotos) {
                             Text("A generated frame appears on each display's next wake. Its dashboard binding stays unchanged.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
@@ -293,8 +293,10 @@ struct CloudSendSheet: View {
             // Reordering the list must not silently change the default recipient.
             let selection = CloudShareSelection(devices: model.devices, preferredIDs: preferences?.deviceIDs ?? [],
                                                 targets: targets)
-            selectedIDs = selection.initialIDs
-            savedDisplayWarning = selection.selectionWarning
+            if !model.isServerOffline {
+                selectedIDs = selection.initialIDs
+                savedDisplayWarning = selection.selectionWarning
+            }
             if let savedFit = preferences?.imageFitMode, [.fit, .fill].contains(savedFit) { fit = savedFit }
             previewID = selected.first?.id
         } catch {
@@ -327,7 +329,7 @@ struct CloudSendSheet: View {
         } catch { self.error = error.localizedDescription }
     }
     private func savePreferences() {
-        guard didLoadPreferences, recovery == nil, bluetoothTargetID == nil,
+        guard didLoadPreferences, recovery == nil, bluetoothTargetID == nil, !model.isServerOffline,
               savedDisplayWarning == nil, cloudSelection.canSend(selectedIDs) else { return }
         let selected = selectedIDs, fit = fit
         Task { try? await host.saveCloudSendPreferences(targetIDs: selected, fit: fit, context: context) }
@@ -349,9 +351,14 @@ struct CloudSendSheet: View {
         } catch is CancellationError { }
         catch { if self.selection?.id == selectionID { self.error = error.localizedDescription } }
     }
+    private func canSelect(_ target: ShareDisplayTarget) -> Bool {
+        target.canSelectForSend(serverOffline: model.isServerOffline,
+            bluetoothAvailable: bluetooth?.nearby.bluetoothUnavailableMessage == nil)
+    }
+
     private func targetRow(_ target: ShareDisplayTarget) -> some View {
         let panel = bluetooth?.panel(for: target) ?? target.panel
-        let available = target.isAvailable && (!target.isBluetooth || bluetooth?.nearby.bluetoothUnavailableMessage == nil)
+        let available = canSelect(target)
         return Button {
             select(target)
         } label: {
@@ -366,7 +373,7 @@ struct CloudSendSheet: View {
     }
 
     private func select(_ target: ShareDisplayTarget) {
-        guard !isPreparing, didLoadPreferences, target.isAvailable else { return }
+        guard !isPreparing, didLoadPreferences, canSelect(target) else { return }
         hapticEvent.trigger(.selection)
         error = nil
         savedDisplayWarning = nil

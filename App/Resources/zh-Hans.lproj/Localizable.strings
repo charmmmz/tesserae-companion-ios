@@ -156,6 +156,7 @@
 "Couldn’t load queued links" = "无法读取待发送链接";
 "Couldn’t load send results" = "无法读取发送结果";
 "Couldn’t load pending items" = "无法读取待处理任务";
+"Dismiss" = "关闭";
 "Dashboard and photo sends will appear here." = "发送仪表盘和照片的记录会显示在这里。";
 "Dashboard, photo, and link sends will appear here." = "发送仪表盘、照片和链接的记录会显示在这里。";
 "Photo" = "照片";
@@ -251,6 +252,8 @@
 "Couldn’t update Tesserae data" = "无法更新 Tesserae 数据";
 "Restoring connection…" = "正在恢复连接…";
 "Connection unavailable" = "连接不可用";
+"Server connection issue" = "服务器连接异常";
+"Back online" = "已恢复连接";
 "Opens the Send composer." = "打开发送编辑器。";
 "Activity" = "活动";
 "Restoring Tesserae connection…" = "正在恢复 Tesserae 连接…";
@@ -368,6 +371,8 @@
 "%lld Photos Uploaded" = "已上传 %lld 张照片";
 "%lld Uploads Failed" = "%lld 张照片上传失败";
 "Show Upload Details" = "显示上传详情";
+"%lld notifications" = "%lld 条通知";
+"Check Cloud access" = "请检查云端授权";
 "Upload Details" = "上传详情";
 "Retry Failed Uploads" = "重试失败的上传";
 "Dismiss Failed Uploads" = "忽略失败的上传";

@@ -248,6 +248,12 @@ struct BluetoothDisplayStoreTests {
         let devices = [display, second]
         let rows = ShareDisplayTarget.cloudCatalog(displays: devices, connectionID: connection,
                                                    records: store, nearby: [nearby])
+        let local = try #require(rows.first { $0.isBluetooth })
+        let remote = try #require(rows.first { !$0.isBluetooth })
+        #expect(local.canSelectForSend(serverOffline: true, bluetoothAvailable: true))
+        #expect(!local.canSelectForSend(serverOffline: true, bluetoothAvailable: false))
+        #expect(!remote.canSelectForSend(serverOffline: true, bluetoothAvailable: true))
+        #expect(remote.canSelectForSend(serverOffline: false, bluetoothAvailable: false))
         let defaults = CloudShareSelection(devices: devices, preferredIDs: [], targets: rows)
         #expect(defaults.initialIDs.isEmpty)
         #expect(!defaults.canSend([display.id]))

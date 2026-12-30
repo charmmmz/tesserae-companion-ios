@@ -484,7 +484,12 @@ final class CloudConnectionTests: XCTestCase {
         await http.configure(status: -1)
         await model.refreshDisplayStatus()
         XCTAssertNil(model.problem)
+        XCTAssertTrue(model.isServerOffline)
+        XCTAssertEqual(model.connectionProblem, String(localized: "Server connection issue"))
         XCTAssertEqual(model.devices.first?.name, "Latest device name")
+        await http.configure(status: 200)
+        await model.refreshDisplayStatus()
+        XCTAssertFalse(model.isServerOffline)
     }
 
     func testStatusPollRespectsRateLimitAndLosingAccessClearsPrivateData() async throws {
@@ -494,6 +499,7 @@ final class CloudConnectionTests: XCTestCase {
         await http.configure(status: 429)
         await model.refreshDisplayStatus()
         XCTAssertNotNil(model.retryAfter)
+        XCTAssertFalse(model.isServerOffline)
         await http.configure(status: 200)
         await model.refreshDisplayStatus()
         let count = await http.count("/api/t/devices")
@@ -778,12 +784,13 @@ final class CloudConnectionTests: XCTestCase {
         XCTAssertNil(model.problem)
     }
     func testLimitServiceAndOfflineKeepCurrentDataWhilePermissionFailureClearsIt() async throws {
-        for status in [402, 503, -1, 403] {
+        for status in [402, 503, 502, -1, 403] {
             let (model, http) = try await fixture()
             await model.refresh(); await http.configure(status: status)
             await model.refresh()
             XCTAssertNotNil(model.problem)
             XCTAssertFalse(model.isLoading)
+            XCTAssertEqual(model.isServerOffline, [503, 502, -1].contains(status))
             if status == 403 {
                 XCTAssertNil(model.snapshot); XCTAssertTrue(model.isRestricted)
             } else {
@@ -793,8 +800,23 @@ final class CloudConnectionTests: XCTestCase {
             await http.configure(status: 200)
             await model.refresh()
             XCTAssertNotNil(model.snapshot, "A read error must not delete this grant")
+            XCTAssertFalse(model.isServerOffline)
         }
     }
+    func testFirstCloudReadCanRecoverWithoutCachedDisplays() async throws {
+        let (model, http) = try await fixture()
+        await http.configure(status: -1)
+        await model.refresh()
+        XCTAssertTrue(model.isServerOffline)
+        XCTAssertNil(model.snapshot)
+        XCTAssertFalse(model.needsSignIn)
+        await http.configure(status: 200)
+        await model.refresh()
+        XCTAssertNotNil(model.snapshot)
+        XCTAssertFalse(model.isServerOffline)
+        XCTAssertNil(model.problem)
+    }
+
     func testInactivePageCacheIsBoundedAndExpiredEntriesAreRemoved() async throws {
         let clock = CloudTestClock(); let (model, http) = try await fixture(clock: clock)
         await http.expandPages(20)

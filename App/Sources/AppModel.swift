@@ -3,6 +3,15 @@ import Observation
 import TesseraeKit
 import UIKit
 
+private extension TesseraeClientError {
+    var isServerConnectionFailure: Bool {
+        switch self {
+        case .transport, .unavailable, .httpStatus(500...599): true
+        default: false
+        }
+    }
+}
+
 enum SendOutcome: Equatable {
     case ready(String)
     case retry(String)
@@ -273,6 +282,7 @@ final class AppModel {
     }
     var connectionMode: ConnectionMode?
     var connectionHealth: ConnectionHealth = .restoring
+    var isServerOffline: Bool { activeInstance != nil && connectionHealth == .offline }
     var connectionNotice: String?
     var discoveredInstances: [DiscoveredInstance] = []
     var discoveryError: String?
@@ -1009,6 +1019,7 @@ final class AppModel {
         } catch let error as TesseraeClientError {
             guard connectionRevision == revision, !Task.isCancelled else { return }
             if showErrors
+                || error.isServerConnectionFailure
                 || error == .unauthorized
                 || error == .missingCredential
             {
@@ -1016,7 +1027,7 @@ final class AppModel {
             }
         } catch {
             guard connectionRevision == revision, !Task.isCancelled else { return }
-            if showErrors {
+            if showErrors || error is URLError {
                 connectionHealth = .offline
                 connectionNotice = error.localizedDescription
                 lastError = nil
@@ -1162,6 +1173,7 @@ final class AppModel {
         } catch let error as TesseraeClientError {
             guard connectionRevision == revision, !Task.isCancelled else { return }
             if showErrors
+                || error.isServerConnectionFailure
                 || error == .unauthorized
                 || error == .missingCredential
             {
@@ -1169,7 +1181,7 @@ final class AppModel {
             }
         } catch {
             guard connectionRevision == revision, !Task.isCancelled else { return }
-            if showErrors {
+            if showErrors || error is URLError {
                 connectionHealth = .offline
                 connectionNotice = error.localizedDescription
                 lastError = nil
@@ -1287,6 +1299,7 @@ final class AppModel {
         } catch let error as TesseraeClientError {
             guard connectionRevision == revision, !Task.isCancelled else { return }
             if showErrors
+                || error.isServerConnectionFailure
                 || error == .unauthorized
                 || error == .missingCredential
             {
@@ -1294,7 +1307,7 @@ final class AppModel {
             }
         } catch {
             guard connectionRevision == revision, !Task.isCancelled else { return }
-            if showErrors {
+            if showErrors || error is URLError {
                 connectionHealth = .offline
                 connectionNotice = error.localizedDescription
                 lastError = nil
@@ -1355,6 +1368,7 @@ final class AppModel {
                 return
             }
             if showErrors
+                || error.isServerConnectionFailure
                 || error == .unauthorized
                 || error == .missingCredential
             {
@@ -1363,7 +1377,7 @@ final class AppModel {
         } catch {
             guard connectionRevision == revision, !Task.isCancelled else { return }
             lineupsReadStatus = (revision, String(localized: "Lineups are unavailable. Pull to refresh."))
-            if showErrors {
+            if showErrors || error is URLError {
                 connectionHealth = .offline
                 connectionNotice = error.localizedDescription
                 lastError = nil
@@ -3657,9 +3671,7 @@ final class AppModel {
             lastError = error.localizedDescription
             return
         }
-        // Connection state is already presented persistently in RootView's
-        // top banner. Clear any modal error so one failure never produces
-        // both the banner and a blocking alert.
+        // The workspace already presents connection failures. Avoid a second, blocking alert.
         lastError = nil
         if error == .unauthorized || error == .missingCredential {
             isDisconnecting = true

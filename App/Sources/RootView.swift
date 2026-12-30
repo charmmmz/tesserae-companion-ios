@@ -85,7 +85,7 @@ struct RootView: View {
                 && model.capabilities?.features.contains("device_mode_observations") == true)
     }
 
-    var body: some View {
+    private var workspace: some View {
         Group {
             if let cloud = connectionHost.cloud {
                 CloudRootView(model: cloud)
@@ -106,15 +106,10 @@ struct RootView: View {
             } else if model.activeInstance == nil {
                 OnboardingView()
             } else {
-                VStack(spacing: 0) {
-                    if model.connectionHealth == .restoring || model.connectionHealth == .offline {
-                        connectionRecovery
-                    }
-                    MainTabView()
-                        .modifier(WorkspaceEntrance())
-                        .id(model.connectionRevision)
-                        .transition(.identity)
-                }
+                MainTabView()
+                    .modifier(WorkspaceEntrance())
+                    .id(model.connectionRevision)
+                    .transition(.identity)
             }
         }
         .fullScreenCover(isPresented: presentation.isPresented(.settings)) {
@@ -151,10 +146,25 @@ struct RootView: View {
             }
             .modifier(BluetoothPhotoPresentation())
         }
+    }
+
+    var body: some View {
+        workspace
         .task {
             await connectionHost.restore()
             model.openWebIfRequested()
-            synchronizeConnectionMessage()
+        }
+        .task(id: reconnectID) {
+            guard let id = reconnectID else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                guard reconnectID == id else { return }
+                if let cloud = connectionHost.cloud {
+                    await cloud.refresh()
+                } else {
+                    await model.refresh(showErrors: false)
+                }
+            }
         }
         .task(id: bluetoothAssociationContext) {
             let context = bluetoothAssociationContext
@@ -238,7 +248,8 @@ struct RootView: View {
         }
         .modifier(BluetoothPhotoPresentation(
             isActive: presentation.sheet == nil && !nearbyPresented && !serversPresented,
-            hasTabSendButton: connectionHost.cloud != nil || model.activeInstance != nil
+            hasTabSendButton: connectionHost.cloud != nil || model.activeInstance != nil,
+            showsNotices: true
         ))
         .environment(presentation)
         .onChange(of: connectionContext) { previous, _ in
@@ -254,18 +265,29 @@ struct RootView: View {
             presentation.sheet = nil
             presentation.isSendComposerPresented = false
         }
-        .onChange(of: connectionMessageRevision) { _, _ in
-            synchronizeConnectionMessage()
+        .onChange(of: pairingNotice, initial: true) { _, reason in
+            guard let reason else {
+                messageCenter.dismiss(id: "connection.status")
+                return
+            }
+            messageCenter.post(TesseraeMessage(
+                id: "connection.status", text: String(localized: "Pair again to reconnect"), kind: .warning,
+                lifetime: .persistent, priority: .high, systemImage: "link",
+                accessibilityIdentifier: "pairing-notice", accessibilityText: reason,
+                action: TesseraeMessageAction(title: String(localized: "Choose Connection")) { serversPresented = true }
+            ))
         }
-        .onChange(of: connectionHost.loginError) { _, error in
-            guard let error, model.activeInstance != nil || connectionHost.cloud != nil else {
+        .onChange(of: authorizationNotice, initial: true) { _, reason in
+            guard let reason else {
                 messageCenter.dismiss(id: "cloud.authorization")
                 return
             }
-            messageCenter.post(TesseraeMessage(id: "cloud.authorization", text: error, kind: .error,
-                lifetime: .persistent, priority: .high, systemImage: "person.crop.circle.badge.exclamationmark",
-                accessibilityIdentifier: "cloud-authorization-message",
-                action: TesseraeMessageAction(title: String(localized: "Choose Connection")) { serversPresented = true }))
+            messageCenter.post(TesseraeMessage(
+                id: "cloud.authorization", text: String(localized: "Check Cloud access"), kind: .warning,
+                lifetime: .persistent, priority: .high, systemImage: "key.fill",
+                accessibilityIdentifier: "cloud-authorization-message", accessibilityText: reason,
+                action: TesseraeMessageAction(title: String(localized: "Choose Connection")) { serversPresented = true }
+            ))
         }
         .onChange(of: connectionHost.unconfirmedSignOutID) { _, id in
             guard id != nil else { return }
@@ -276,7 +298,11 @@ struct RootView: View {
                 kind: .warning,
                 lifetime: .automatic(seconds: 6),
                 survivesPresentationChange: true,
-                accessibilityText: explanation
+                priority: .critical,
+                systemImage: "rectangle.portrait.and.arrow.right",
+                accessibilityIdentifier: "sign-out-unconfirmed",
+                accessibilityText: explanation,
+                accessibilityHint: String(localized: "Dismiss")
             ))
             AccessibilityNotification.Announcement(explanation).post()
         }
@@ -323,81 +349,28 @@ struct RootView: View {
         }
     }
 
-    private var connectionMessageRevision: String {
-        let health: String = switch model.connectionHealth {
-        case .idle: "idle"
-        case .restoring: "restoring"
-        case .connected: "connected"
-        case .offline: "offline"
-        case .requiresPairing: "requires-pairing"
+    // Keep recovery running even with the composer open. Only read from the
+    // current workspace and never replay a send when connectivity returns.
+    private var reconnectID: UUID? {
+        guard scenePhase == .active, !connectionHost.isSwitching, !connectionHost.isSigningIn else { return nil }
+        if let cloud = connectionHost.cloud {
+            return cloud.isServerOffline ? connectionHost.cloudContextRevision : nil
         }
-        return [model.connectionNotice ?? "", health, model.activeStorageID ?? ""]
-            .joined(separator: "|")
+        return model.isServerOffline ? model.connectionRevision : nil
     }
 
-    private func synchronizeConnectionMessage() {
-        if model.activeInstance != nil,
-            model.connectionHealth == .offline || model.connectionHealth == .restoring {
-            messageCenter.dismiss(id: "connection.status")
-            return
-        }
-        guard let notice = model.connectionNotice else {
-            messageCenter.dismiss(id: "connection.status")
-            return
-        }
-
-        let retryAction: TesseraeMessageAction? = if model.activeInstance != nil {
-            TesseraeMessageAction(title: String(localized: "Retry")) {
-                Task { await model.refresh() }
-            }
-        } else {
-            nil
-        }
-
-        messageCenter.post(
-            TesseraeMessage(
-                id: "connection.status",
-                text: connectionMessageText,
-                kind: model.connectionHealth == .requiresPairing
-                    ? .warning
-                    : .error,
-                lifetime: .persistent,
-                priority: .high,
-                systemImage: model.connectionHealth == .requiresPairing
-                    ? "key.slash"
-                    : "wifi.exclamationmark",
-                accessibilityIdentifier: "connection-message-capsule",
-                accessibilityText: notice,
-                action: retryAction
-            )
-        )
+    private var pairingNotice: String? {
+        guard connectionHost.cloud == nil, model.connectionHealth == .requiresPairing else { return nil }
+        return model.connectionNotice
     }
 
-    private var connectionRecovery: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                if model.connectionHealth == .restoring {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "wifi.exclamationmark")
-                }
-                Text(model.connectionHealth == .restoring
-                     ? "Reconnecting…" : "Server unavailable")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 0)
-                if model.connectionHealth == .offline {
-                    Button("Retry") { Task { await model.refresh(showErrors: false) } }
-                        .disabled(model.isRefreshing)
-                }
-            }
-            connectionActions
+    private var authorizationNotice: String? {
+        if let cloud = connectionHost.cloud, cloud.needsSignIn || cloud.isRestricted {
+            return cloud.connectionProblem
         }
-        .font(.subheadline)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(.regularMaterial)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("connection-recovery")
+        // The sign-in form already explains login errors without a workspace.
+        guard connectionHost.cloud != nil || model.activeInstance != nil else { return nil }
+        return connectionHost.loginError
     }
 
     private var connectionActions: some View {
@@ -413,20 +386,5 @@ struct RootView: View {
             .accessibilityIdentifier("choose-server")
         Button("Bluetooth Maintenance", systemImage: "dot.radiowaves.left.and.right") { nearbyPresented = true }
             .accessibilityIdentifier("offline-nearby-devices")
-    }
-
-    private var connectionMessageText: String {
-        switch model.connectionHealth {
-        case .requiresPairing:
-            String(localized: "Pair again to reconnect")
-        case .offline:
-            String(localized: "Unable to connect to Tesserae")
-        case .connected:
-            String(localized: "Couldn’t update Tesserae data")
-        case .restoring:
-            String(localized: "Restoring connection…")
-        case .idle:
-            String(localized: "Connection unavailable")
-        }
     }
 }
